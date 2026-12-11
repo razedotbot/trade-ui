@@ -40,6 +40,7 @@ import { SolanaError } from "./solana.mjs";
 import { EvmError } from "./evm.mjs";
 import { QuoteError } from "./quotes.mjs";
 import { LaunchError, MAX_WALLETS } from "./launch.mjs";
+import { EvmLaunchError } from "./launchEvm.mjs";
 import { MEDIA_MAX_BYTES, MediaError } from "./launchMedia.mjs";
 import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
 
@@ -516,7 +517,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
       else if (e instanceof SolanaError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof EvmError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof QuoteError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof LaunchError) sendError(res, e.status, e.code, e.message);
+      else if (e instanceof LaunchError || e instanceof EvmLaunchError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof MediaError) sendError(res, e.status, e.code, e.message);
       else {
         console.error("[trade-ui] request failed:", e);

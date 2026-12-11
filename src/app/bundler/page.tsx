@@ -6,9 +6,13 @@
  *
  * Solana: Pump.fun, Raydium LaunchLab (LetsBonk and its modes, USD1) and
  * Meteora DBC through Bags; the creator buys inside the create, then one buy
- * per bundle wallet. Robinhood Chain: pons.family, the deployer's dev buy (the
- * other wallets are only exempted from the snipe tax). Builds come from Raze,
- * keys stay in the vault, sends go through this server's RPC.
+ * per bundle wallet. The EVM chains: every launchpad the router builds whose
+ * request Trade UI can fill (server/launchEvm.mjs) — pons, Flap, Genius,
+ * Clanker, Raze's own Uniswap V2/V3/V4 factory, Doppler, LIFT — with the
+ * other wallets' buys inside the launch (Clanker) or right after it (Uniswap,
+ * Doppler, LIFT) where the launchpad builds them as plain transactions.
+ * Builds come from Raze, keys stay in the vault, sends go through this
+ * server's RPC.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -67,6 +71,42 @@ const PRIORITY = [
 ] as const;
 
 const FEE_PROVIDERS = ["twitter", "tiktok", "kick", "github", "instagram", "solana"];
+
+/**
+ * The EVM launchpads (server/launchEvm.mjs `EVM_LAUNCHPADS`, plus pons).
+ * `coBuys`: `bundled` inside the launch, `after` each wallet's own buy once
+ * the launch landed, `exempt` (pons: exempt from the snipe tax only), `none`.
+ */
+type EvmPad = {
+  label: string;
+  note: string;
+  coBuys: "bundled" | "after" | "exempt" | "none";
+  quote: "native" | "usdc" | "genius" | "pons";
+  needs: Array<"image" | "description" | "metadataUri">;
+  /** How many transactions, as the summary says it. */
+  txs: string;
+};
+const EVM_PADS: Record<string, EvmPad> = {
+  pons: { label: "pons", note: "pons.family V2 curve: the deployer's launch; other wallets are exempt from the snipe tax", coBuys: "exempt", quote: "pons", needs: ["image", "description"], txs: "1–2 (approve, launch)" },
+  flap: { label: "Flap", note: "Flap bonding curve, a tax token: the buy and sell tax go to you; Flap pins the metadata", coBuys: "none", quote: "native", needs: ["image"], txs: "1 (launch with the dev buy)" },
+  genius: { label: "Genius", note: "Genius bonding curve, quoted in BNB, USDT or USDC", coBuys: "none", quote: "genius", needs: ["image", "description"], txs: "1–2 (approve, launch)" },
+  clanker: { label: "Clanker", note: "Clanker v4 on Uniswap V4: every wallet's buy is inside the deploy, paid by the deployer", coBuys: "bundled", quote: "native", needs: ["image"], txs: "1 (deploy with every buy)" },
+  uniswapv2: { label: "Uniswap V2", note: "Raze's own factory: a V2 pair opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
+  uniswapv3: { label: "Uniswap V3", note: "Raze's own factory: a V3 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
+  uniswapv4: { label: "Uniswap V4", note: "Raze's own factory: a V4 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
+  doppler: { label: "Doppler", note: "Doppler multicurve on Uniswap V4; needs your metadata JSON's URL", coBuys: "after", quote: "native", needs: ["metadataUri"], txs: "wrap and approve, launch, then one buy per wallet" },
+  lift: { label: "LIFT", note: "LIFT on Uniswap V4, quoted in USDC; needs your metadata JSON's URL", coBuys: "after", quote: "usdc", needs: ["metadataUri"], txs: "approve, launch, then one buy per wallet" },
+};
+/** Launchpads the router builds that Trade UI cannot fill, and why. */
+const EVM_UNSUPPORTED: Record<string, string> = {
+  fourmeme: "Four.meme: needs a create signed by Four.meme's own API (their login)",
+  ignix: "IGNIX: needs a launch signed by IGNIX's own service with an IGNIX API key",
+  montra: "Montra: the launch router does not publish its request yet",
+};
+/** The router's launchpad ids on `chain` that this page offers, in the router's order. */
+function evmPadsOn(chain: LaunchChain | null): string[] {
+  return (chain?.platforms ?? []).filter((p) => Object.hasOwn(EVM_PADS, p));
+}
 
 // ── styles (the swap card's) ────────────────────────────────────────────
 
@@ -208,6 +248,15 @@ interface Draft {
   bonkType: string;
   pairToken: string;
   creatorTaxPct: string;
+  /** The launchpad picked on each EVM chain. */
+  evmPlatform: Record<string, string>;
+  flapBuyTaxPct: string;
+  flapSellTaxPct: string;
+  flapTaxDays: string;
+  flapAntiFarmerMin: string;
+  geniusQuote: "bnb" | "usdt" | "usdc";
+  liquidity: string;
+  lp: "burn" | "creator";
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -229,6 +278,14 @@ const EMPTY_DRAFT: Draft = {
   bonkType: "standard",
   pairToken: "eth",
   creatorTaxPct: "0",
+  evmPlatform: {},
+  flapBuyTaxPct: "1",
+  flapSellTaxPct: "1",
+  flapTaxDays: "365",
+  flapAntiFarmerMin: "0",
+  geniusQuote: "bnb",
+  liquidity: "0.5",
+  lp: "burn",
 };
 
 function loadDraft(): Draft {
@@ -310,10 +367,17 @@ export default function BundlerPage() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<LaunchJob | null>(null);
 
-  const isEvm = chainId === "robinhood";
+  const isEvm = chainId !== "sol";
   const launchChain = catalog?.find((c) => c.slug === chainId) ?? null;
-  const hasBuilder = chainId === "sol" || chainId === "robinhood";
-  const platform: string = isEvm ? "pons" : draft.platform;
+  const evmPads = evmPadsOn(launchChain);
+  const evmPlatform = evmPads.includes(draft.evmPlatform[chainId] ?? "") ? draft.evmPlatform[chainId] : (evmPads[0] ?? "");
+  const pad: EvmPad | null = isEvm ? EVM_PADS[evmPlatform] ?? null : null;
+  const isPons = evmPlatform === "pons" && isEvm;
+  const hasBuilder = chainId === "sol" || evmPads.length > 0;
+  const platform: string = isEvm ? evmPlatform : draft.platform;
+  /** The other wallets buy in (or right after) the launch: their amounts count. */
+  const withBuys = !isEvm || pad?.coBuys === "bundled" || pad?.coBuys === "after";
+  const liquidity = pad && /^uniswapv/.test(evmPlatform) ? parseAmount(draft.liquidity) : 0;
 
   // The creator: the first wallet unless one was picked.
   useEffect(() => {
@@ -325,15 +389,21 @@ export default function BundlerPage() {
   const bundle = wallets.filter((w) => w.id !== creatorId);
   const picked = bundle.filter((w) => rows[w.id]?.on);
 
-  const quoteLabel = isEvm
-    ? (draft.pairToken.toLowerCase() === "eth" ? "ETH" : draft.pairToken.toUpperCase())
-    : draft.platform === "usd1" ? "USD1" : draft.platform === "pump" && draft.quoteUsdc ? "USDC" : "SOL";
-  const nativeQuote = quoteLabel === "SOL" || quoteLabel === "ETH";
+  const native = CHAINS[chainId].symbol;
+  const quoteLabel = !isEvm
+    ? draft.platform === "usd1" ? "USD1" : draft.platform === "pump" && draft.quoteUsdc ? "USDC" : "SOL"
+    : pad?.quote === "pons" ? (draft.pairToken.toLowerCase() === "eth" ? "ETH" : draft.pairToken.toUpperCase())
+    : pad?.quote === "usdc" ? "USDC"
+    : pad?.quote === "genius" ? draft.geniusQuote.toUpperCase()
+    : native;
+  const nativeQuote = quoteLabel === native;
 
   const devBuy = parseAmount(draft.devBuy);
-  const amountOf = (w: UserWallet) => (isEvm ? 0 : parseAmount(rows[w.id]?.amount ?? ""));
+  const amountOf = (w: UserWallet) => (withBuys ? parseAmount(rows[w.id]?.amount ?? "") : 0);
   const badAmount = devBuy === null || picked.some((w) => amountOf(w) === null);
   const total = (devBuy ?? 0) + picked.reduce((s, w) => s + (amountOf(w) ?? 0), 0);
+  // Clanker: the deployer pays every buy of the deploy.
+  const deployerSpends = (devBuy ?? 0) + (pad?.coBuys === "bundled" ? total - (devBuy ?? 0) : 0) + (liquidity ?? 0);
 
   /** A wallet whose native balance looks short of its buy and fees. */
   const short = (w: UserWallet, buy: number, isCreator: boolean): boolean => {
@@ -349,8 +419,12 @@ export default function BundlerPage() {
   if (!creator) missing.push("a creator wallet");
   if (!draft.name.trim()) missing.push("a name");
   if (!draft.symbol.trim()) missing.push("a ticker");
-  if (!draft.image.trim() && !metadataUri.trim()) missing.push("an image URL");
-  if (isEvm && !draft.description.trim()) missing.push("a description");
+  const needs = isEvm ? pad?.needs ?? [] : ["image" as const];
+  if (needs.includes("image") && !draft.image.trim() && !metadataUri.trim()) missing.push("an image URL");
+  if (needs.includes("description") && !draft.description.trim()) missing.push("a description");
+  if (needs.includes("metadataUri") && !metadataUri.trim()) missing.push("the metadata JSON's URL");
+  if (liquidity === null || (pad && /^uniswapv/.test(evmPlatform) && !(liquidity > 0))) missing.push("the pool's liquidity");
+  if (evmPlatform === "flap" && isEvm && !(Number(draft.flapBuyTaxPct) > 0 || Number(draft.flapSellTaxPct) > 0)) missing.push("a buy or a sell tax");
   const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !(job && !job.done);
 
   const setRow = (id: string, patch: Partial<Row>) =>
@@ -400,8 +474,10 @@ export default function BundlerPage() {
   }
 
   function form(): LaunchForm {
-    const ids = [creator!.id, ...picked.map((w) => w.id)];
-    const amounts = [devBuy ?? 0, ...picked.map((w) => amountOf(w) ?? 0)];
+    // Launchpads without co-buys (Flap, Genius) take the deployer alone.
+    const others = withBuys || isPons ? picked : [];
+    const ids = [creator!.id, ...others.map((w) => w.id)];
+    const amounts = [devBuy ?? 0, ...others.map((w) => amountOf(w) ?? 0)];
     const slip = draft.slippagePct.trim() ? Math.round(Number(draft.slippagePct) * 100) : undefined;
     const token: LaunchForm["token"] = {
       name: draft.name.trim(),
@@ -422,9 +498,25 @@ export default function BundlerPage() {
       slippageBps: slip != null && Number.isFinite(slip) ? slip : undefined,
       sendMode: draft.sendMode,
     };
-    if (isEvm) {
+    if (isPons) {
       f.pairToken = draft.pairToken.trim() || "eth";
       f.creatorTaxBps = Math.round((Number(draft.creatorTaxPct) || 0) * 100);
+      return f;
+    }
+    if (isEvm) {
+      if (evmPlatform === "flap") {
+        f.flap = {
+          buyTaxPct: Number(draft.flapBuyTaxPct) || 0,
+          sellTaxPct: Number(draft.flapSellTaxPct) || 0,
+          taxDays: Math.round(Number(draft.flapTaxDays) || 365),
+          antiFarmerMinutes: Math.round(Number(draft.flapAntiFarmerMin) || 0),
+        };
+      }
+      if (evmPlatform === "genius") f.quote = draft.geniusQuote;
+      if (/^uniswapv/.test(evmPlatform)) {
+        f.liquidity = liquidity ?? 0;
+        f.lp = draft.lp;
+      }
       return f;
     }
     f.computeUnitPrice = PRIORITY.find((p) => p.id === draft.priority)?.value;
@@ -477,12 +569,21 @@ export default function BundlerPage() {
         <Header chainId={chainId} />
         <div style={{ ...box, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 13, color: "var(--paper-2)", lineHeight: 1.5 }}>
-            Raze&apos;s launch router has no builder on {CHAINS[chainId].name} yet
-            {launchChain?.unwired?.length ? ` (catalogued: ${launchChain.unwired.join(", ")})` : ""}.
-            Launches run on Solana and Robinhood Chain.
+            {!catalog && !catalogError
+              ? "Reading the launch router's launchpads…"
+              : <>No launchpad on {CHAINS[chainId].name} that Trade UI can launch on.</>}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          {(launchChain?.platforms ?? []).filter((p) => EVM_UNSUPPORTED[p]).map((p) => (
+            <div key={p} style={{ fontSize: 12, color: "var(--paper-3)" }}>{EVM_UNSUPPORTED[p]}.</div>
+          ))}
+          {launchChain?.unwired?.length ? (
+            <div style={{ fontSize: 12, color: "var(--paper-4)" }}>
+              Catalogued by the router without a builder yet: {launchChain.unwired.join(", ")}.
+            </div>
+          ) : null}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Btn tone="primary" onClick={() => setChain("sol")}>Switch to Solana</Btn>
+            <Btn onClick={() => setChain("base")}>Switch to Base</Btn>
             <Btn onClick={() => setChain("robinhood")}>Switch to Robinhood Chain</Btn>
           </div>
         </div>
@@ -510,7 +611,19 @@ export default function BundlerPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <Section title="Launchpad">
             {isEvm ? (
-              <div style={{ fontSize: 12.5, color: "var(--paper-2)" }}>pons.family V2 on Robinhood Chain</div>
+              <>
+                <Seg
+                  value={evmPlatform}
+                  options={[
+                    ...evmPads.map((id) => ({ id, label: EVM_PADS[id].label, title: EVM_PADS[id].note })),
+                    ...(launchChain?.platforms ?? []).filter((p) => EVM_UNSUPPORTED[p]).map((id) => ({
+                      id, label: id === "fourmeme" ? "Four.meme" : id === "ignix" ? "IGNIX" : "Montra", disabled: true, title: EVM_UNSUPPORTED[id],
+                    })),
+                  ]}
+                  onChange={(v) => setDraft((d) => ({ ...d, evmPlatform: { ...d.evmPlatform, [chainId]: v } }))}
+                />
+                <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 8, lineHeight: 1.5 }}>{pad?.note}</div>
+              </>
             ) : (
               <>
                 <Seg value={draft.platform} options={solPlatforms} onChange={(v) => set("platform", v)} />
@@ -560,7 +673,43 @@ export default function BundlerPage() {
                   </span>
                 </div>
               )}
-              {isEvm && (
+              {isEvm && evmPlatform === "flap" && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
+                  <Label text="Buy tax" hint="%">
+                    <input value={draft.flapBuyTaxPct} inputMode="decimal" onChange={(e) => set("flapBuyTaxPct", e.target.value.replace(/[^0-9.]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                  <Label text="Sell tax" hint="%">
+                    <input value={draft.flapSellTaxPct} inputMode="decimal" onChange={(e) => set("flapSellTaxPct", e.target.value.replace(/[^0-9.]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                  <Label text="Tax for" hint="days">
+                    <input value={draft.flapTaxDays} inputMode="numeric" onChange={(e) => set("flapTaxDays", e.target.value.replace(/[^0-9]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                  <Label text="Anti-farmer" hint="min">
+                    <input value={draft.flapAntiFarmerMin} inputMode="numeric" onChange={(e) => set("flapAntiFarmerMin", e.target.value.replace(/[^0-9]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                </div>
+              )}
+              {isEvm && evmPlatform === "genius" && (
+                <Label text="Quote">
+                  <Seg value={draft.geniusQuote} options={[{ id: "bnb", label: "BNB" }, { id: "usdt", label: "USDT" }, { id: "usdc", label: "USDC" }]} onChange={(v) => set("geniusQuote", v)} />
+                </Label>
+              )}
+              {isEvm && /^uniswapv/.test(evmPlatform) && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <Label text={`Liquidity (${native})`} hint="the pool opens with it">
+                    <input value={draft.liquidity} inputMode="decimal" onChange={(e) => set("liquidity", e.target.value.replace(/[^0-9.]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                  <Label text="LP tokens">
+                    <Seg value={draft.lp} options={[{ id: "burn", label: "Burn" }, { id: "creator", label: "To the deployer" }]} onChange={(v) => set("lp", v)} />
+                  </Label>
+                </div>
+              )}
+              {isEvm && pad?.needs.includes("metadataUri") && (
+                <Label text="Metadata URL" hint="the token's metadata JSON (name, symbol, image…), https:// or ipfs://">
+                  <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
+                </Label>
+              )}
+              {isPons && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <Label text="Pair" hint="eth, USDG, a stock ticker…">
                     <input value={draft.pairToken} onChange={(e) => set("pairToken", e.target.value)} style={input} />
@@ -602,9 +751,13 @@ export default function BundlerPage() {
               )}
               <Label
                 text="Image URL"
-                hint={uploads
-                  ? "click the logo to upload, or a public http(s) / ipfs URL; Raze puts it on IPFS"
-                  : "a public http(s) or ipfs URL; Raze downloads it and puts it on IPFS"}
+                hint={isEvm
+                  ? evmPlatform === "flap"
+                    ? "a public https URL; pinned on Flap's IPFS with the description and links"
+                    : uploads ? "click the logo to upload, or a public http(s) / ipfs URL" : "a public http(s) or ipfs URL"
+                  : uploads
+                    ? "click the logo to upload, or a public http(s) / ipfs URL; Raze puts it on IPFS"
+                    : "a public http(s) or ipfs URL; Raze downloads it and puts it on IPFS"}
               >
                 <input
                   ref={imageUrlRef}
@@ -614,7 +767,7 @@ export default function BundlerPage() {
                   placeholder="https://…/logo.png"
                 />
               </Label>
-              <Label text="Description" hint={isEvm ? "required on pons" : "optional"}>
+              <Label text="Description" hint={pad?.needs.includes("description") ? `required on ${pad.label}` : "optional"}>
                 <textarea value={draft.description} rows={3} maxLength={1000} onChange={(e) => set("description", e.target.value)}
                   style={{ ...input, resize: "vertical", fontFamily: "inherit" }} />
               </Label>
@@ -661,9 +814,9 @@ export default function BundlerPage() {
               </div>
               {showAdvanced && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <Label text="Metadata URI" hint="skips Raze's IPFS upload">
+                  {!pad?.needs.includes("metadataUri") && <Label text="Metadata URI" hint="skips Raze's IPFS upload">
                     <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
-                  </Label>
+                  </Label>}
                   {!isEvm && draft.platform !== "meteora" && (
                     <Label text="Mint key" hint="a vanity mint's 64-byte secret, base58; empty: a fresh mint">
                       <input value={mintKey} onChange={(e) => setMintKey(e.target.value.trim())} type="password" autoComplete="off" spellCheck={false} style={{ ...input, ...mono }} />
@@ -693,19 +846,28 @@ export default function BundlerPage() {
                 </Label>
                 <Label text={`Buy (${quoteLabel})`}>
                   <input value={draft.devBuy} inputMode="decimal" onChange={(e) => set("devBuy", e.target.value.replace(/[^0-9.]/g, ""))}
-                    style={{ ...input, ...mono, color: creator && short(creator, devBuy ?? 0, true) ? "var(--sell)" : "var(--paper)" }} />
+                    style={{ ...input, ...mono, color: creator && short(creator, isEvm ? deployerSpends : devBuy ?? 0, true) ? "var(--sell)" : "var(--paper)" }} />
                 </Label>
               </div>
             )}
-            {creator && short(creator, devBuy ?? 0, true) && (
+            {creator && short(creator, isEvm ? deployerSpends : devBuy ?? 0, true) && (
               <div style={{ fontSize: 11, color: "var(--sell)", marginTop: 8 }}>
-                This wallet looks short of {quoteLabel} for its buy and the create&apos;s rent and fees.
+                {isEvm
+                  ? <>This wallet looks short of {native} for what it pays here, the launch fee and gas.</>
+                  : <>This wallet looks short of {quoteLabel} for its buy and the create&apos;s rent and fees.</>}
               </div>
             )}
           </Section>
 
+          {isEvm && pad?.coBuys === "none" ? (
+            <Section title="Other wallets">
+              <div style={{ fontSize: 11.5, color: "var(--paper-3)", lineHeight: 1.55 }}>
+                {pad.label} builds the deployer&apos;s launch only: other wallets buy right after it, from the token page (Instant Trade buys with every active wallet at once).
+              </div>
+            </Section>
+          ) : (
           <Section
-            title={isEvm ? `Snipe-tax exempt (${picked.length})` : `Bundle wallets (${picked.length}/${MAX_WALLETS - 1})`}
+            title={isPons ? `Snipe-tax exempt (${picked.length})` : `Bundle wallets (${picked.length}/${MAX_WALLETS - 1})`}
             extra={
               <span style={{ display: "inline-flex", gap: 6 }}>
                 <button type="button" style={{ ...chip, padding: "2px 8px" }} onClick={() => selectAll(true)}>All</button>
@@ -713,12 +875,22 @@ export default function BundlerPage() {
               </span>
             }
           >
-            {isEvm && (
+            {isPons && (
               <div style={{ fontSize: 11, color: "var(--paper-4)", marginBottom: 8, lineHeight: 1.5 }}>
                 pons builds the deployer&apos;s launch only: these wallets do not buy in the launch, they are exempt from the snipe tax when they buy after it.
               </div>
             )}
-            {!isEvm && (
+            {isEvm && pad?.coBuys === "bundled" && (
+              <div style={{ fontSize: 11, color: "var(--paper-4)", marginBottom: 8, lineHeight: 1.5 }}>
+                Every buy is inside the deploy, paid by the deployer: each wallet only receives its tokens.
+              </div>
+            )}
+            {isEvm && pad?.coBuys === "after" && (
+              <div style={{ fontSize: 11, color: "var(--paper-4)", marginBottom: 8, lineHeight: 1.5 }}>
+                Each wallet sends its own buy once the launch has landed and its receipt is checked, with the slippage below as its floor.
+              </div>
+            )}
+            {withBuys && (
               <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginBottom: 10 }}>
                 <input value={bulkAmount} inputMode="decimal" onChange={(e) => setBulkAmount(e.target.value.replace(/[^0-9.]/g, ""))}
                   style={{ ...input, ...mono, width: 80 }} aria-label="Amount for each wallet" />
@@ -738,7 +910,7 @@ export default function BundlerPage() {
                 const low = on && short(w, amt ?? 0, false);
                 return (
                   <div key={w.id} style={{
-                    display: "grid", gridTemplateColumns: isEvm ? "22px minmax(0,1fr) 90px" : "22px minmax(0,1fr) 90px 90px",
+                    display: "grid", gridTemplateColumns: !withBuys ? "22px minmax(0,1fr) 90px" : "22px minmax(0,1fr) 90px 90px",
                     gap: 8, alignItems: "center", padding: "5px 6px", borderRadius: 6,
                     background: on ? "var(--ink-2)" : "transparent",
                   }}>
@@ -750,7 +922,7 @@ export default function BundlerPage() {
                     <span style={{ ...mono, fontSize: 11, textAlign: "right", color: low ? "var(--sell)" : "var(--paper-3)" }}>
                       {balances[w.id]?.loading ? "…" : fmtAmt(balances[w.id]?.sol ?? 0, 3)}
                     </span>
-                    {!isEvm && (
+                    {withBuys && (
                       <input value={row?.amount ?? bulkAmount} disabled={!on} inputMode="decimal"
                         onChange={(e) => setRow(w.id, { amount: e.target.value.replace(/[^0-9.]/g, "") })}
                         style={{ ...input, ...mono, padding: "5px 8px", fontSize: 12, opacity: on ? 1 : 0.4, color: amt === null ? "var(--sell)" : "var(--paper)" }} />
@@ -767,14 +939,18 @@ export default function BundlerPage() {
               <span style={{ fontSize: 10.5, color: "var(--paper-4)" }}>then fund them from Portfolio</span>
             </div>
           </Section>
+          )}
 
           <Section title="Summary">
-            <SRow label="Wallets">{1 + (isEvm ? 0 : picked.length)} buying{isEvm && picked.length ? ` · ${picked.length} exempt` : ""}</SRow>
+            <SRow label="Wallets">{1 + (withBuys ? picked.length : 0)} buying{isPons && picked.length ? ` · ${picked.length} exempt` : ""}</SRow>
             <SRow label="Total buys">{badAmount ? "—" : `${fmtAmt(total)} ${quoteLabel}`}</SRow>
+            {isEvm && (liquidity ?? 0) > 0 && <SRow label="Pool liquidity">{fmtAmt(liquidity ?? 0)} {native}</SRow>}
+            {isEvm && pad?.coBuys === "bundled" && picked.length > 0 && <SRow label="Deployer pays">{fmtAmt(deployerSpends)} {quoteLabel}</SRow>}
             {!isEvm && nativeQuote && (
               <SRow label="Plus network costs">≈ {fmtAmt(SOL_CREATE_OVERHEAD + SOL_OVERHEAD * (1 + picked.length), 3)} SOL</SRow>
             )}
-            <SRow label="Transactions">{isEvm ? "1–2 (approve, launch)" : `${1 + picked.filter((w) => (amountOf(w) ?? 0) > 0).length}`}</SRow>
+            <SRow label="Transactions">{isEvm ? pad?.txs ?? "—" : `${1 + picked.filter((w) => (amountOf(w) ?? 0) > 0).length}`}</SRow>
+            {isEvm && <SRow label="Plus">the launch fee and gas, in {native}</SRow>}
             {tooMany && <Warn>At most {MAX_WALLETS} wallets, the creator included.</Warn>}
             {bagsZero && <Warn>On Bags every bundle wallet must buy more than 0.</Warn>}
             {missing.length > 0 && <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 6 }}>Needs {missing.join(", ")}.</div>}
@@ -801,7 +977,7 @@ export default function BundlerPage() {
 
       <ConfirmModal
         open={confirming}
-        summary={`${1 + (isEvm ? 0 : picked.length)} wallet${picked.length || isEvm ? "s" : ""} · ${fmtAmt(total)} ${quoteLabel}`}
+        summary={`${pad?.label ?? ""}${pad ? " · " : ""}${1 + (withBuys ? picked.length : 0)} wallet${withBuys && picked.length ? "s" : ""} · ${fmtAmt(total)} ${quoteLabel}${(liquidity ?? 0) > 0 ? ` + ${fmtAmt(liquidity ?? 0)} ${native} liquidity` : ""}`}
         onClose={() => setConfirming(false)}
         onConfirm={async (password) => {
           const { id } = await launchApi.start(form(), password);

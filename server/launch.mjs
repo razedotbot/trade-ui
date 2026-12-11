@@ -25,6 +25,7 @@ import net from "node:net";
 import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
 import { fromBase58, isEvmAddress, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 import { EVM_CHAINS, evmAddressOfKey } from "./evm.mjs";
+import { EvmLaunchError, MAX_ROUNDS, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound } from "./launchEvm.mjs";
 
 export const MAX_WALLETS = 50;
 const BUILD_TIMEOUT_MS = 95_000;
@@ -37,7 +38,7 @@ const EVM_GAS_CEILING = 10_000_000n;
 const WEI = 10n ** 18n;
 
 /** Chains with a launch builder on the router, and the wallet family each takes. */
-export const LAUNCH_CHAINS = { sol: "sol", robinhood: "evm" };
+export const LAUNCH_CHAINS = Object.fromEntries([["sol", "sol"], ...Object.keys(EVM_CHAINS).map((c) => [c, "evm"])]);
 
 const SOL_PLATFORMS = new Set(["pump", "raydium", "usd1", "meteora"]);
 const BONK_TYPES = new Set(["standard", "bonkers", "balanced", "stonkfun", "stonkfun-reward"]);
@@ -92,7 +93,7 @@ function link(v, what) {
 }
 
 /** The token's metadata, the same on every launchpad. */
-function tokenOf(t) {
+function tokenOf(t, { image = true } = {}) {
   const o = t && typeof t === "object" ? t : {};
   const token = {
     name: text(o.name, "Name", { max: 32, required: true }),
@@ -105,9 +106,14 @@ function tokenOf(t) {
   };
   const uri = link(o.metadataUri, "Metadata URI");
   if (uri) token.metadataUri = uri;
-  if (!token.image && !uri) throw bad("An image URL is required");
+  if (image && !token.image && !uri) throw bad("An image URL is required");
   for (const k of Object.keys(token)) if (token[k] === "") delete token[k];
   return token;
+}
+
+/** An EVM launch on another launchpad than pons (launchEvm.mjs). */
+function isGenericEvm(form) {
+  return LAUNCH_CHAINS[form.chain] === "evm" && String(form.platform || "pons") !== "pons";
 }
 
 /**
@@ -122,6 +128,7 @@ export function launchBody(form, addresses) {
   const chain = form.chain;
   const amounts = (Array.isArray(form.amounts) ? form.amounts : []).map((a, i) => amount(a, `Amount ${i + 1}`));
   if (amounts.length !== addresses.length) throw bad("One amount per wallet");
+  if (isGenericEvm(form)) return evmLaunchBody(form, addresses, tokenOf(form.token, { image: false })).body;
   const token = tokenOf(form.token);
   const slippageBps = int(form.slippageBps, "Slippage", 0, 10_000, undefined);
 
@@ -515,6 +522,86 @@ export function createLaunch(config, deps) {
     }
   }
 
+  /**
+   * Any other EVM launchpad (launchEvm.mjs): build, check, sign and send the
+   * deployer's transactions in order, each confirmed before the next, again
+   * while the router answers `next`; then each co-buyer's own buys, only
+   * once the launch's receipt says it succeeded.
+   */
+  async function runEvmGeneric(job, wallets, body, plan, stillUnlocked) {
+    const chain = plan.chain;
+    const byAddress = new Map(wallets.map((w) => [w.address.toLowerCase(), w]));
+    for (const w of wallets) {
+      if (evmAddressOfKey(w.secret) !== w.address.toLowerCase()) throw new LaunchError("bad_key", "The stored key does not match its wallet", 500);
+    }
+    const catalog = await router(`/${chain}`, null).catch(() => null);
+    const entry = catalog?.platforms?.find((p) => p?.id === plan.platform) ?? null;
+    if (plan.platform === "flap") {
+      job.stage = "metadata";
+      const cid = await flapMetadata(body.tokenMeta ?? body.token);
+      body = { ...body, metadataUri: cid };
+      job.log.push(`Flap metadata pinned (${cid})`);
+    }
+    delete body.tokenMeta;
+    const send = async (wallet, txs, leg) => {
+      const hashes = await evm.signAndSend(chain, wallet, txs.map(({ to, data, value, gas }) => ({ to, data, value, gas })), {
+        maxFeePerGas: txs[0].maxFeePerGas,
+        maxPriorityFeePerGas: txs[0].maxPriorityFeePerGas,
+      }, { stillUnlocked, what: (i) => `transaction ${i + 1} (${txs[i].stage})` });
+      const legs = txs.map((t, i) => ({ kind: t.stage, wallet: wallet.address, walletId: wallet.id, signature: hashes[i], version: 2, status: "sent", error: null, ...leg }));
+      job.legs.push(...legs);
+      for (const l of legs) {
+        try {
+          await evm.confirm(chain, l.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
+          l.status = "confirmed";
+        } catch (e) {
+          l.status = "failed";
+          l.error = e instanceof Error ? e.message : String(e);
+          return false;
+        }
+      }
+      return true;
+    };
+
+    let coTxs = [];
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      job.stage = "build";
+      const data = await router(`/${chain}`, { ...body, rpcUrl: config.evmRpc[chain].http });
+      if (needsPrivateSend(data, plan.platform)) {
+        throw new LaunchError("private_send", "On this chain the launch must go out through a private relay, not a public RPC: Trade UI does not send it");
+      }
+      const txs = checkedEvmLaunchTxs(data, { chain, platform: plan.platform, wallets: body.wallets.map(String), budgets: plan.budgets, catalog: entry });
+      job.mint = job.mint ?? ((typeof data.mint === "string" && isEvmAddress(data.mint) ? data.mint : null) || (isEvmAddress(data.predictedToken) ? data.predictedToken : null));
+      const own = txs.filter((t) => t.walletIndex === 0);
+      coTxs = txs.filter((t) => t.walletIndex > 0);
+      if (!own.length) throw new LaunchError("bad_build", "The router built nothing for the deployer");
+      if (!stillUnlocked()) throw new LaunchError("locked", "Locked: the launch stopped", 401);
+      job.stage = "create";
+      const ok = await send(wallets[0], own);
+      if (!ok) {
+        throw new LaunchError("launch_failed", `The deployer's ${job.legs.at(-1)?.kind ?? "transaction"} did not land: ${job.legs.at(-1)?.error ?? "failed"}`, 422);
+      }
+      const launched = own.some((t) => !/^(approve|wrap)/i.test(t.stage));
+      if (launched || !nextRound(data, plan.platform)) break;
+      job.log.push(`${own.map((t) => t.stage).join(", ")} landed; building the launch`);
+      coTxs = [];
+    }
+    if (!plan.coBuyers || !coTxs.length) return;
+    job.stage = "buys";
+    const groups = new Map();
+    for (const t of coTxs) groups.set(t.from, [...(groups.get(t.from) ?? []), t]);
+    for (const [addr, txs] of groups) {
+      if (!stillUnlocked()) break;
+      const w = byAddress.get(addr);
+      if (!w) continue;
+      try {
+        await send(w, txs);
+      } catch (e) {
+        job.legs.push({ kind: "buy", wallet: w.address, walletId: w.id, signature: null, version: 2, status: "failed", error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  }
+
   function prune() {
     const cutoff = Date.now() - JOB_TTL_MS;
     for (const [id, j] of jobs) if (j.done && j.updatedAt < cutoff) jobs.delete(id);
@@ -543,7 +630,17 @@ export function createLaunch(config, deps) {
       if (!wallets.length) throw bad("Pick the creator wallet");
       if (wallets.length > MAX_WALLETS) throw bad(`At most ${MAX_WALLETS} wallets, the creator included`);
       if (wallets.some((w) => w.family !== family)) throw bad(chain === "sol" ? "Solana wallets only" : "EVM wallets only");
-      const body = launchBody({ ...form, chain }, wallets.map((w) => w.address));
+      const addresses = wallets.map((w) => w.address);
+      let body;
+      let plan = null;
+      if (isGenericEvm({ ...form, chain })) {
+        const token = tokenOf(form.token, { image: false });
+        ({ body, plan } = evmLaunchBody({ ...form, chain }, addresses, token));
+        // Flap pins the full metadata itself (description, links, image): kept for the run.
+        if (plan.platform === "flap") body.tokenMeta = token;
+      } else {
+        body = launchBody({ ...form, chain }, addresses);
+      }
       const mode = form.sendMode === "fast" ? "fast" : "safe";
       if (family === "sol") {
         if (!publicRpc(config.launchRpcUrl)) {
@@ -559,7 +656,9 @@ export function createLaunch(config, deps) {
         startedAt: Date.now(), updatedAt: Date.now(),
       };
       jobs.set(id, job);
-      const run = family === "sol" ? runSolana(job, wallets, body, mode, stillUnlocked) : runEvm(job, wallets, body, stillUnlocked);
+      const run = family === "sol" ? runSolana(job, wallets, body, mode, stillUnlocked)
+        : plan ? runEvmGeneric(job, wallets, body, plan, stillUnlocked)
+        : runEvm(job, wallets, body, stillUnlocked);
       run.then(
         () => {
           job.stage = job.legs.length && job.legs.every((l) => l.status === "confirmed") ? "done" : "partial";
@@ -567,7 +666,7 @@ export function createLaunch(config, deps) {
         (e) => {
           job.stage = "failed";
           job.error = e instanceof Error ? e.message : String(e);
-          if (!(e instanceof LaunchError)) console.error("[trade-ui] launch failed:", e);
+          if (!(e instanceof LaunchError) && !(e instanceof EvmLaunchError)) console.error("[trade-ui] launch failed:", e);
         },
       ).finally(() => {
         job.done = true;

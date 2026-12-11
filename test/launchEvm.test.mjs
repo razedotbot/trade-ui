@@ -1,0 +1,136 @@
+/**
+ * EVM launches on the other launchpads (server/launchEvm.mjs): the request
+ * each one gets, and the checks every router-built transaction passes before
+ * a vault key signs it. Fixtures are real answers of router.raze.bot/launch
+ * (11-12-2026) for an empty test wallet: nothing was signed or sent.
+ * Run: `npm test` (or `node --test test/launchEvm.test.mjs`).
+ */
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {
+  checkedEvmLaunchTxs,
+  evmLaunchBody,
+  flapMetadata,
+  launchFeeWei,
+  needsPrivateSend,
+  nextRound,
+  toWei,
+} from "../server/launchEvm.mjs";
+
+const fx = (n) => JSON.parse(fs.readFileSync(new URL(`./fixtures/launch-${n}.json`, import.meta.url), "utf8"));
+const D = "0x9146F7f4A895900D73cE6f071C92318c5433A691";
+const B = "0x1111111111111111111111111111111111111111";
+const TOKEN = { name: "Raze Test", symbol: "RZT", description: "build check", image: "https://example.com/logo.png" };
+
+describe("evmLaunchBody", () => {
+  test("Flap: the deployer's dev buy and a tax token, nothing for other wallets", () => {
+    const { body, plan } = evmLaunchBody({ chain: "monad", platform: "flap", amounts: [1, 0], flap: { buyTaxPct: 1, sellTaxPct: 2 } }, [D, B], TOKEN);
+    assert.deepEqual(body.wallets, [D]);
+    assert.deepEqual(body.amounts, [1]);
+    assert.deepEqual(body.flap, { tokenKind: "tax", buyTaxBps: 100, sellTaxBps: 200, taxDurationSecs: 365 * 86_400, antiFarmerDurationSecs: 0 });
+    assert.equal(plan.budgets[0], toWei(1));
+    assert.throws(() => evmLaunchBody({ chain: "monad", platform: "flap", amounts: [1, 0.5], flap: { buyTaxPct: 1 } }, [D, B], TOKEN), /only the deployer buys/);
+    assert.throws(() => evmLaunchBody({ chain: "monad", platform: "flap", amounts: [1], flap: {} }, [D], TOKEN), /buy or a sell tax/);
+  });
+
+  test("Clanker: every wallet's buy inside the deploy, paid by the deployer", () => {
+    const { body, plan } = evmLaunchBody({ chain: "base", platform: "clanker", amounts: [0.01, 0.02] }, [D, B], TOKEN);
+    assert.deepEqual(body.wallets, [D]);
+    assert.deepEqual(body.devBuys, [{ recipient: D, amount: 0.01 }, { recipient: B, amount: 0.02 }]);
+    assert.equal(plan.budgets[0], toWei("0.03"));
+    assert.equal(plan.budgets[1], 0n);
+  });
+
+  test("Uniswap: liquidity counts in the deployer's budget, co-buys after the launch", () => {
+    const { body, plan } = evmLaunchBody({ chain: "robinhood", platform: "uniswapv4", amounts: [0.01, 0.02], liquidity: 0.5 }, [D, B], { name: "A", symbol: "A" });
+    assert.equal(body.coBuysAfterLaunch, true);
+    assert.equal(body.uniswap.tokenRecipient, D);
+    assert.equal(body.uniswap.lp, "burn");
+    assert.equal(plan.budgets[0], toWei("0.51"));
+    assert.equal(plan.budgets[1], toWei("0.02"));
+    assert.equal(plan.coBuyers, true);
+    assert.throws(() => evmLaunchBody({ chain: "robinhood", platform: "uniswapv4", amounts: [0] }, [D], { name: "A", symbol: "A" }), /liquidity/);
+  });
+
+  test("Doppler and LIFT need the metadata URL; Four.meme and IGNIX say why they are not offered", () => {
+    assert.throws(() => evmLaunchBody({ chain: "base", platform: "doppler", amounts: [0.01] }, [D], { name: "A", symbol: "A" }), /metadata JSON/);
+    const { body } = evmLaunchBody({ chain: "arc", platform: "lift", amounts: [5] }, [D], { name: "A", symbol: "A", metadataUri: "https://example.com/m.json" });
+    assert.equal(body.quote, "usdc");
+    assert.equal(body.metadataUri, "https://example.com/m.json");
+    assert.throws(() => evmLaunchBody({ chain: "bsc", platform: "fourmeme", amounts: [0] }, [D], TOKEN), /Four\.meme's own API/);
+    assert.throws(() => evmLaunchBody({ chain: "xlayer", platform: "ignix", amounts: [0] }, [D], TOKEN), /IGNIX/);
+  });
+
+  test("toWei is exact", () => {
+    assert.equal(toWei("0.1"), 100000000000000000n);
+    assert.equal(toWei(0.3), 300000000000000000n);
+  });
+});
+
+describe("checkedEvmLaunchTxs on real router answers", () => {
+  test("Clanker on Base: one deploy to the factory, paying the dev buys", () => {
+    const { answer, catalog } = fx("clanker-base");
+    const txs = checkedEvmLaunchTxs(answer, { chain: "base", platform: "clanker", wallets: [D], budgets: [toWei("0.001")], catalog });
+    assert.equal(txs.length, 1);
+    assert.equal(txs[0].to, answer.factory.toLowerCase());
+    assert.equal(txs[0].value, toWei("0.001"));
+    assert.throws(() => checkedEvmLaunchTxs(answer, { chain: "base", platform: "clanker", wallets: [D], budgets: [toWei("0.0001")], catalog }), /more than that wallet/);
+  });
+
+  test("Genius on BSC: the dev buy plus the launch fee the router read", () => {
+    const { answer, catalog } = fx("genius-bsc");
+    assert.ok(launchFeeWei(answer, "genius") > 0n);
+    const txs = checkedEvmLaunchTxs(answer, { chain: "bsc", platform: "genius", wallets: [D], budgets: [toWei("0.001")], catalog });
+    assert.equal(txs[0].stage, "launchAndBuy");
+    assert.throws(() => checkedEvmLaunchTxs(answer, { chain: "base", platform: "genius", wallets: [D], budgets: [toWei("0.001")], catalog }), /another chain/);
+  });
+
+  test("LIFT on Arc: the USDC approve to the factory first, then another build", () => {
+    const { answer, catalog } = fx("lift-arc");
+    const txs = checkedEvmLaunchTxs(answer, { chain: "arc", platform: "lift", wallets: [D], budgets: [0n], catalog });
+    assert.equal(txs[0].stage, "approve");
+    assert.equal(nextRound(answer, "lift"), "launch");
+  });
+
+  test("refused: another wallet, an unknown contract, an approve to an unknown spender, type 4", () => {
+    const { answer, catalog } = fx("genius-bsc");
+    const ctx = { chain: "bsc", platform: "genius", wallets: [D], budgets: [toWei("0.001")], catalog };
+    const tx = answer.unsignedTxs[0];
+    const with1 = (patch) => ({ ...answer, unsignedTxs: [{ ...tx, ...patch }] });
+    assert.throws(() => checkedEvmLaunchTxs(with1({ from: B }), ctx), /outside this launch/);
+    assert.throws(() => checkedEvmLaunchTxs(with1({ to: B }), ctx), /did not name/);
+    assert.throws(() => checkedEvmLaunchTxs(with1({ to: D }), ctx), /did not name/);
+    assert.throws(() => checkedEvmLaunchTxs(with1({ type: 4 }), ctx), /EIP-1559/);
+    assert.throws(() => checkedEvmLaunchTxs(with1({ gas: "0x2faf0800" }), ctx), /gas/);
+    const approve = `0x095ea7b3${"0".repeat(24)}${B.slice(2).toLowerCase()}${"f".repeat(64)}`;
+    assert.throws(() => checkedEvmLaunchTxs(with1({ data: approve, to: answer.router, value: "0x0" }), ctx), /unknown spender/);
+  });
+
+  test("a private send is refused before signing", () => {
+    assert.equal(needsPrivateSend({ uniswap: { send: "raze-rpc POST /eth/private (Flashbots and the other builders)" } }, "uniswapv2"), true);
+    assert.equal(needsPrivateSend({ uniswap: { send: null } }, "uniswapv2"), false);
+  });
+});
+
+describe("flapMetadata", () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+  const fake = (answer) => async (url, init) => {
+    if (!init?.method) return new Response(PNG, { status: 200 });
+    const form = init.body;
+    const ops = JSON.parse(form.get("operations"));
+    assert.equal(ops.variables.meta.creator, "0x0000000000000000000000000000000000000000");
+    assert.equal(ops.variables.meta.description, "build check");
+    assert.ok(form.get("0") instanceof Blob);
+    return new Response(JSON.stringify(answer), { status: 200, headers: { "content-type": "application/json" } });
+  };
+
+  test("pins through Flap's upload and returns the CID", async () => {
+    const cid = await flapMetadata(TOKEN, { fetch: fake({ data: { create: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" } }) });
+    assert.equal(cid, "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku");
+  });
+
+  test("no CID: refused, nothing sent", async () => {
+    await assert.rejects(flapMetadata(TOKEN, { fetch: fake({ errors: [{ message: "nope" }] }) }), /gave no CID.*nope/);
+  });
+});

@@ -1,0 +1,167 @@
+{
+ "answer": {
+  "chainId": 5042,
+  "factory": "0x1ca37B3C40e89aaD48b5ad3352269c2293CFD3DA",
+  "family": "evm",
+  "launchFee": "0xde0b6b3a7640000",
+  "launchFeeSource": "getter",
+  "legs": [
+   {
+    "kind": "approve",
+    "nonce": "0",
+    "wallet": "0x9146F7f4A895900D73cE6f071C92318c5433A691",
+    "walletIndex": 0
+   }
+  ],
+  "lift": {
+   "bundle": null,
+   "coBuyCheck": null,
+   "coBuyDeadline": null,
+   "coBuyers": [],
+   "creatorBaseTo": 0,
+   "creatorTaxBuyBps": 0,
+   "creatorTaxSellBps": 0,
+   "hook": "0xca55CDde6578F6f8113dd339520E13418Abc2acC",
+   "initialBuyE6": "1000000",
+   "launchFeeWei": "1000000000000000000",
+   "maxCreatorTaxBps": 1000,
+   "minHolderBalance": "0",
+   "minTokensOut": "0",
+   "next": "launch",
+   "poolId": "0xa11791d79d8ad21742aa59189062b3a0822796d90ee6b1ec302830083d8d4efd",
+   "quote": "usdc",
+   "quoteAddress": "0x3600000000000000000000000000000000000000",
+   "saltAttempts": 12434,
+   "split": {
+    "burnBps": 0,
+    "creatorBps": 10000,
+    "dividendBps": 0,
+    "liquidityBps": 0
+   },
+   "termsHash": "0xcd6d42a59724f32d2259489a31c454fadcb804658ffbe083d80b9c7d4e4898e3",
+   "universalRouter": "0x4fcA4a51Ab4F23A7447b3284fBd7D73289A89Fb1"
+  },
+  "metadataUri": "https://raw.githubusercontent.com/razedotbot/trade-ui/main/build/icon.png",
+  "mint": "0x784Da021058e5e8E14E85742FBf332dE49AB0087",
+  "platform": "lift",
+  "predictedToken": "0x784Da021058e5e8E14E85742FBf332dE49AB0087",
+  "salt": "0xc0544dbe81276413ab9d48c24d7bdbd79f67c00eb3459b57defa10d4ed930948",
+  "stages": [
+   {
+    "kind": "approve",
+    "tx": {
+     "chainId": 5042,
+     "data": "0x095ea7b30000000000000000000000001ca37b3c40e89aad48b5ad3352269c2293cfd3da00000000000000000000000000000000000000000000000000000000000f4240",
+     "from": "0x9146F7f4A895900D73cE6f071C92318c5433A691",
+     "gas": "0x107a2",
+     "gasEstimate": "0xdbb1",
+     "gasSource": "estimate",
+     "maxFeePerGas": "0xcce416600",
+     "maxPriorityFeePerGas": "0x12a05f200",
+     "nonce": "0x0",
+     "stage": "approve",
+     "to": "0x3600000000000000000000000000000000000000",
+     "type": 2,
+     "value": "0x0"
+    }
+   }
+  ],
+  "transactions": [
+   "0x095ea7b30000000000000000000000001ca37b3c40e89aad48b5ad3352269c2293cfd3da00000000000000000000000000000000000000000000000000000000000f4240"
+  ],
+  "unsignedTxs": [
+   {
+    "chainId": 5042,
+    "data": "0x095ea7b30000000000000000000000001ca37b3c40e89aad48b5ad3352269c2293cfd3da00000000000000000000000000000000000000000000000000000000000f4240",
+    "from": "0x9146F7f4A895900D73cE6f071C92318c5433A691",
+    "gas": "0x107a2",
+    "gasEstimate": "0xdbb1",
+    "gasSource": "estimate",
+    "maxFeePerGas": "0xcce416600",
+    "maxPriorityFeePerGas": "0x12a05f200",
+    "nonce": "0x0",
+    "stage": "approve",
+    "to": "0x3600000000000000000000000000000000000000",
+    "type": 2,
+    "value": "0x0"
+   }
+  ]
+ },
+ "catalog": {
+  "aliases": [
+   "lift.fun"
+  ],
+  "contracts": {
+   "factory": "0x1ca37B3C40e89aaD48b5ad3352269c2293CFD3DA",
+   "hook": "0xca55CDde6578F6f8113dd339520E13418Abc2acC",
+   "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+   "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+   "quote": "0x3600000000000000000000000000000000000000",
+   "universalRouter": "0x4fcA4a51Ab4F23A7447b3284fBd7D73289A89Fb1"
+  },
+  "id": "lift",
+  "limits": [
+   {
+    "name": "maxCreatorTaxBps",
+    "source": "LIFT factory 0x1ca37B3C40e89aaD48b5ad3352269c2293CFD3DA maxCreatorTaxBps(), read at every build (1000 on 2026-11-08); above it is a 400",
+    "value": "1000"
+   },
+   {
+    "name": "launchFeeWei",
+    "source": "LIFT factory launchFeeWei(), read at every build (1 USDC in native wei on 2026-11-08; lift.fun/config.js says 0.1, the chain wins)",
+    "value": "1000000000000000000"
+   },
+   {
+    "name": "vanitySuffix",
+    "source": "lift.fun saltGrinder: the token ends in 0087 and sorts above the quote; the salt is searched by the builder, 5000000 tries or 8 s, then a 503 salt_search_timeout",
+    "value": "0087"
+   },
+   {
+    "name": "coBuyers",
+    "source": "the factory buys only for the creator (no buyTo); the token trades from birth on its Uniswap V4 pool (USDC, token, fee 0, tick spacing 200, hook 0xca55CDde6578F6f8113dd339520E13418Abc2acC: poolKeyOf of the Arc launches read), where Arc's Universal Router 0x4fcA4a51Ab4F23A7447b3284fBd7D73289A89Fb1 buys for any recipient; each buy's floor is its output read with the launch run first (eth_call, Multicall3's code at the deployer) less slippageBps",
+    "value": "bundle 7702, or own transactions with coBuysAfterLaunch"
+   },
+   {
+    "name": "maxBatchBuyers",
+    "source": "lift_cobuy::max_batch_buyers(16777216): Arc's per-transaction gas cap (EIP-7825, Osaka active from genesis: circlefin/arc-node hardforks.rs; the block carries 30,000,000 but a transaction at most 16,777,216, eth_simulateV1 with validation refused 80 holders at 17,067,805 and took 78 at 16,690,953) less the authorization, over the batch's x1.3 margin, less 1,600,000 for the launch and the allowances, over 150,000 per holder's buy (measured 1,516,545 and 143,404 with eth_estimateGas of the builder's batches); past it a build is a 400 before anything is read",
+    "value": "75"
+   },
+   {
+    "name": "openingFee",
+    "source": "an unguarded Arc launch has none: getPool(poolId).snipeStartBps 0 on the five launches read, and in eth_simulateV1 (2026-11-11) a buy in the launch transaction and in each of the 7 blocks after it paid the hook's baseFeeBps (100) and the creator tax only",
+    "value": "0"
+   }
+  ],
+  "name": "LIFT",
+  "pool": {
+   "fee": 0,
+   "tickSpacing": 200
+  },
+  "reason": null,
+  "request": {
+   "bundle": "7702 (recommended: atomic): the launch and every co-buyer's buy in one type-4 transaction of wallets[0], who pays them all; absent: each co-buyer gets its own approve, Permit2 approve and buy, only with coBuysAfterLaunch",
+   "coBuysAfterLaunch": "true, without bundle: the caller sends the co-buyers' transactions only after the receipt of the launch transaction it sent (by its hash: from wallets[0], to the factory, status 1, TokenLaunchedV4 of the factory with wallets[0] as creator) passes lift.coBuyCheck: a copy of the pending launch by someone else lands at the same address",
+   "lift": "{ buyTaxBps?, sellTaxBps?, split?, creatorBaseTo?, minHolderBalance?, minTokensOut? }",
+   "metadataUri": "required: the token's metadata URL",
+   "optional": [
+    "salt",
+    "nonces",
+    "bundle",
+    "bundleFees",
+    "coBuysAfterLaunch",
+    "quote (usdc only)"
+   ],
+   "platform": "lift",
+   "rpcUrl": "caller-supplied Arc RPC",
+   "slippageBps": "required with co-buyers, no default: each floor is the buy's output read now less it",
+   "token": {
+    "name": "",
+    "symbol": ""
+   },
+   "wallets": "[deployer, ...co-buyers]: wallets[0].amount is the dev buy, wallets[i].amount (i >= 1) a co-buyer's buy on the pool, in USDC"
+  },
+  "status": "wired",
+  "unsignedTxShape": "eip1559 (eip7702 with bundle)",
+  "wired": true
+ }
+}

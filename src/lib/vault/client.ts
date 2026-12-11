@@ -275,6 +275,13 @@ export interface LaunchForm {
   pairToken?: string;
   creatorTaxBps?: number;
   buybackEnabled?: boolean;
+  /** Flap: the tax token's terms. */
+  flap?: { buyTaxPct: number; sellTaxPct: number; taxDays: number; antiFarmerMinutes: number };
+  /** Genius: what the curve is quoted in. */
+  quote?: "bnb" | "usdt" | "usdc";
+  /** Raze's Uniswap factory: the native coin the pool opens with, and who gets the LP. */
+  liquidity?: number;
+  lp?: "burn" | "creator";
 }
 
 export const launchApi = {
