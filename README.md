@@ -69,7 +69,7 @@ npm start
 The server prints a link on its first start:
 
 ```
-> trade-ui 0.2.0 on http://127.0.0.1:3000
+> trade-ui 0.3.0 on http://127.0.0.1:3000
   First run: choose your password at
     http://127.0.0.1:3000/?setup=Xq3…
 ```
