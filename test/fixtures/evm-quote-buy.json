@@ -1,0 +1,34 @@
+{
+  "blockHash": "0xb896c3f2461c6a72bae5803317bc11bc8fa76c39d5bd0b864e9aeb4619bce810",
+  "candidates": 5,
+  "chain": "base",
+  "chainId": 8453,
+  "contextSlot": 52396989,
+  "expiresAt": "2026-10-09T22:02:21.202214408Z",
+  "gasEstimate": "115000",
+  "inAmount": "1000000000000000",
+  "inputMint": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "otherAmountThreshold": "2455538",
+  "outAmount": "2480342",
+  "outputMint": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  "priceImpactPct": "0",
+  "quoteId": "45cada22-d512-437d-a68d-fc755d2051b9",
+  "routePlan": [
+    {
+      "bps": 10000,
+      "percent": 100,
+      "swapInfo": {
+        "ammKey": "0x88a43bbdf9d098eec7bceda4e2494615dfd9bb9c",
+        "inAmount": "1000000000000000",
+        "inputMint": "0x4200000000000000000000000000000000000006",
+        "label": "Uniswap V2",
+        "outAmount": "2480342",
+        "outputMint": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+      }
+    }
+  ],
+  "router": "0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24",
+  "slippageBps": 100,
+  "swapMode": "ExactIn",
+  "timeTaken": 0.039620882
+}

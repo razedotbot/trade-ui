@@ -1,0 +1,15 @@
+"use client";
+import { useEffect } from "react";
+
+/**
+ * Sets the browser tab title to `"<label> | Trade UI"` while the page is
+ * mounted, so a backgrounded tab shows which surface is open (Axiom-style).
+ *
+ * Token surfaces manage their own live title (ticker + market cap) inside
+ * `TokenHeader`, so they don't call this — pass a static label for the rest.
+ */
+export function usePageTitle(label: string): void {
+  useEffect(() => {
+    document.title = label ? `${label} | Trade UI` : "Trade UI";
+  }, [label]);
+}

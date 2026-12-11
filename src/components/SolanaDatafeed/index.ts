@@ -1,0 +1,783 @@
+/**
+ * SolanaDatafeed – IBasicDataFeed implementation over the market-data API.
+ *
+ *  - History: `/tokens/{chain}/{address}/candles`, `unit=marketCap` for the
+ *    market-cap display and `unit=usd` for price; SOL display asks
+ *    `currency=native` (each candle at the coin's price at its end).
+ *    Scroll-back pages with `to` = oldest bar − 1. The API's candles are drawn
+ *    as sent: one per interval start, opening at the previous close, stray
+ *    wicks already cut.
+ *  - Live: the `candles` channel for the chart's (interval, unit, currency) —
+ *    the API's forming bar, folded from the same trades the tape shows.
+ */
+import type {
+  IExternalDatafeed,
+  IDatafeedChartApi,
+  DatafeedConfiguration,
+  LibrarySymbolInfo,
+  ResolutionString,
+  PeriodParams,
+  HistoryCallback,
+  DatafeedErrorCallback,
+  OnReadyCallback,
+  SearchSymbolsCallback,
+  ResolveCallback,
+  SubscribeBarsCallback,
+  Bar,
+  Mark,
+  GetMarksCallback,
+} from "../../lib/razeChart";
+
+export type MarksProvider = (from: number, to: number) => Mark[];
+/** Snapshot of an all-time high in the chart's current display scale. */
+export interface ATHInfo { price: number; time: number }
+type ATHCallback = (ath: ATHInfo | null) => void;
+import { fetchCandles, type ApiCandle, type OhlcTimeframe } from "../../api/client";
+import { RazeWebSocket } from "../../api/websocket";
+import { fetchPublicMetadata, getCachedPublicMetadata } from "../../api/metadata";
+import { CHAIN_CHANGED_EVENT } from "../../lib/chains";
+
+// ── resolution helpers ────────────────────────────────────────────────────────
+
+const SUPPORTED_RESOLUTIONS = [
+  "1S", "5S", "15S", "30S",
+  "1", "5", "15", "30", "60", "240",
+  "1D",
+] as ResolutionString[];
+
+function getApiTimeframe(resolution: string): string {
+  switch (resolution) {
+    case "1S":  return "1s";
+    case "5S":  return "5s";
+    case "15S": return "15s";
+    case "30S": return "30s";
+    case "1":   return "1m";
+    case "5":   return "5m";
+    case "15":  return "15m";
+    case "30":  return "30m";
+    case "60":  return "1h";
+    case "240": return "4h";
+    case "1D":  return "1d";
+    default:    return "1m";
+  }
+}
+
+// ── SolanaDatafeed ────────────────────────────────────────────────────────────
+
+const CHUNK         = 300;  // candles per scroll-back page (_fetchMoreBars)
+const INITIAL_LIMIT = 300;  // initial window fetched in ONE request
+const CACHE_TTL     = 5_000; // ms
+
+export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
+  private _cfg: DatafeedConfiguration = {
+    supported_resolutions: SUPPORTED_RESOLUTIONS,
+    exchanges:    [{ value: "raze", name: "Raze", desc: "Raze Solana" }],
+    symbols_types: [{ name: "solana", value: "solana" }],
+    supports_marks: true,
+  };
+
+  // Caller-supplied marker source. `getMarks` delegates here so that
+  // React state (trades, filters, user wallets) drives the on-chart marks.
+  private _marksProvider: MarksProvider | null = null;
+
+  // listenerGuid → onTick callback
+  private _subscribers = new Map<string, SubscribeBarsCallback>();
+
+  private _currentSymbol:     string | null = null;
+  private _currentResolution: string | null = null;
+
+  // `{mint}-{apiTimeframe}` → { data: Bar[]; ts: number }
+  private _cache   = new Map<string, { data: Bar[]; ts: number }>();
+  // `{mint}-{apiTimeframe}` → false means no more history
+  private _hasMore = new Map<string, boolean>();
+  // `{mint}-{apiTimeframe}` → oldest cursor for next page; null = exhausted
+  private _oldestCursor = new Map<string, number | null>();
+  private _inflightRequests = new Map<string, Promise<void>>();
+  // `{mint}-{resolution}` → last rendered Bar (for continuity)
+  private _lastBar = new Map<string, Bar>();
+  // All-time-high tracking. Keyed by `{mint}-{apiTimeframe}` to match _cache.
+  // Updates are monotonic — once an ATH is recorded it can only be raised by a
+  // higher bar. This prevents stale cache TTL refetches (which return only the
+  // latest INITIAL_LIMIT bars and lose older history) from accidentally
+  // lowering the ATH below a value we already observed.
+  private _athByKey = new Map<string, ATHInfo>();
+  // baseKey → set of subscriber callbacks. Each TVChart subscribes for its
+  // current (mint, resolution) tuple and unsubscribes when the chart tears
+  // down or interval changes.
+  private _athListeners = new Map<string, Set<ATHCallback>>();
+
+  // display label cache: mint → "SYMBOL NAME"
+  private _tokenLabel = new Map<string, string>();
+
+  // Display mode
+  private _currency: "usd" | "sol" = "usd";
+  private _display:  "mcap" | "price" = "mcap";
+
+  // WebSocket: the `candles` channel for (mint, interval, unit).
+  private _wireSub: { cancel(): void } | null = null;
+  private _wireSubKey = "";
+
+  constructor() {
+    if (typeof window !== "undefined") {
+      // Switching chains changes which upstream OHLC/price/supply come from;
+      // wipe caches so the chart refetches against the newly-active chain.
+      window.addEventListener(CHAIN_CHANGED_EVENT, this._handleChainChanged);
+    }
+  }
+
+  // ── Mode ──────────────────────────────────────────────────────────────────
+
+  getMode(): { currency: "usd" | "sol"; display: "mcap" | "price" } {
+    return { currency: this._currency, display: this._display };
+  }
+
+  setMode(currency: "usd" | "sol", display: "mcap" | "price"): void {
+    if (this._currency === currency && this._display === display) return;
+    this._currency = currency;
+    this._display  = display;
+    // Clear bar caches so getBars re-fetches with the new multipliers
+    this._cache.clear();
+    this._hasMore.clear();
+    this._oldestCursor.clear();
+    this._lastBar.clear();
+    // ATH is tracked in the chart's display scale; the previous values are
+    // meaningless after the multiplier flips. The TVChart instance is also
+    // rebuilt on currency/display change so listeners will re-subscribe.
+    this._athByKey.clear();
+    // The live feed's unit follows the display (marketCap vs usd).
+    if (this._currentSymbol && this._currentResolution) {
+      this._connectWs(this._currentSymbol, this._currentResolution);
+    }
+  }
+
+  setMarksProvider(provider: MarksProvider | null): void {
+    this._marksProvider = provider;
+  }
+
+  // ── ATH ────────────────────────────────────────────────────────────────────
+  // Tracks the highest `bar.high` we've seen across the loaded history of a
+  // given (mint, resolution). Surfaced to TVChart so it can paint a single
+  // mark + horizontal line at the all-time-high.
+
+  /** Returns the most recent ATH for this (mint, resolution), or null. */
+  getATH(mint: string, resolution: ResolutionString): ATHInfo | null {
+    return this._athByKey.get(`${mint}-${getApiTimeframe(resolution)}`) ?? null;
+  }
+
+  /**
+   * Subscribe to ATH changes for a specific (mint, resolution) tuple. Fires on
+   * every monotonic update — initial cache load, lazy older-history fetch, or
+   * a live bar that breaks the previous high. Returns a disposer.
+   */
+  addATHListener(
+    mint: string,
+    resolution: ResolutionString,
+    cb: ATHCallback,
+  ): () => void {
+    const key = `${mint}-${getApiTimeframe(resolution)}`;
+    let set = this._athListeners.get(key);
+    if (!set) { set = new Set(); this._athListeners.set(key, set); }
+    set.add(cb);
+    return () => {
+      const s = this._athListeners.get(key);
+      if (!s) return;
+      s.delete(cb);
+      if (!s.size) this._athListeners.delete(key);
+    };
+  }
+
+  private _notifyATH(baseKey: string): void {
+    const ath = this._athByKey.get(baseKey) ?? null;
+    const set = this._athListeners.get(baseKey);
+    if (!set) return;
+    for (const cb of set) cb(ath);
+  }
+
+  /** Walk a bar batch and raise the stored ATH if any bar's high beats it. */
+  private _maybeUpdateATHFromBars(baseKey: string, bars: Bar[]): void {
+    let bestPrice = -Infinity;
+    let bestTime = 0;
+    for (const b of bars) {
+      if (Number.isFinite(b.high) && b.high > bestPrice) {
+        bestPrice = b.high;
+        bestTime = b.time;
+      }
+    }
+    if (!Number.isFinite(bestPrice) || bestPrice <= 0) return;
+    const prev = this._athByKey.get(baseKey);
+    if (prev && prev.price >= bestPrice) return;
+    this._athByKey.set(baseKey, { price: bestPrice, time: bestTime });
+    this._notifyATH(baseKey);
+  }
+
+  /**
+   * Live-bar variant: only raises ATH, never lowers it.
+   *
+   * ⚠️ `athHigh` exists because the ATH is MONOTONIC while the live wick is not.
+   * The live bar deliberately renders an uncorroborated print (it is the last
+   * traded price), and that wick retracts when the next print supersedes it —
+   * but an ATH taken from it could never retract, so one provisional spike
+   * would pin the ATH line at a price the chart itself no longer shows. Callers
+   * on the live path pass the CORROBORATED high instead of the rendered one.
+   */
+  private _maybeUpdateATHFromBar(baseKey: string, bar: Bar, athHigh?: number): void {
+    const high = athHigh ?? bar.high;
+    if (!Number.isFinite(high) || high <= 0) return;
+    const prev = this._athByKey.get(baseKey);
+    if (prev && high <= prev.price) return;
+    this._athByKey.set(baseKey, { price: high, time: bar.time });
+    this._notifyATH(baseKey);
+  }
+
+  // ── Marks (IDatafeedChartApi.getMarks) ────────────────────────────────────
+  // TradingView calls this whenever it needs to paint bar marks for a visible
+  // range. We delegate to the React-owned provider so filter/state changes in
+  // the widget propagate through activeChart().refreshMarks().
+  getMarks(
+    _symbolInfo: LibrarySymbolInfo,
+    from: number,
+    to: number,
+    onDataCallback: GetMarksCallback<Mark>,
+    _resolution: ResolutionString,
+  ): void {
+    const marks = this._marksProvider ? this._marksProvider(from, to) : [];
+    onDataCallback(marks);
+  }
+
+  // ── IExternalDatafeed ────────────────────────────────────────────────────────
+
+  onReady(cb: OnReadyCallback): void {
+    setTimeout(() => cb(this._cfg), 0);
+  }
+
+  searchSymbols(_: string, __: string, ___: string, cb: SearchSymbolsCallback): void {
+    cb([]);
+  }
+
+  resolveSymbol(
+    symbolName: string,
+    onResolve: ResolveCallback,
+    onError: DatafeedErrorCallback,
+  ): void {
+    if (!symbolName) { onError("empty symbol"); return; }
+    void this._resolveSymbolAsync(symbolName, onResolve, onError);
+  }
+
+  private async _resolveSymbolAsync(
+    mint: string,
+    onResolve: ResolveCallback,
+    onError: DatafeedErrorCallback,
+  ): Promise<void> {
+    try {
+      // Label is cosmetic — fire in background, don't block resolution on it.
+      void this._getTokenLabel(mint);
+      await this._loadBars(mint, "1m", `${mint}-1m`);
+
+      const cached     = this._cache.get(`${mint}-1m`);
+      const pricescale = this._computePricescale(cached?.data ?? [], this._display);
+      // The seeded/cached label (sync), then the background-fetched one, then
+      // the mint.
+      const label      = this._labelFromCache(mint) ?? this._tokenLabel.get(mint) ?? mint;
+
+      onResolve({
+        ticker:               mint,
+        name:                 label,
+        description:          label,
+        type:                 "solana",
+        session:              "24x7",
+        timezone:             "Etc/UTC",
+        exchange:             "Raze",
+        listed_exchange:      "Raze",
+        format:               "price",
+        minmov:               1,
+        pricescale,
+        has_intraday:         true,
+        has_seconds:          true,
+        seconds_multipliers:  ["1", "5", "15", "30"],
+        intraday_multipliers: ["1", "5", "15", "30", "60", "240"],
+        has_daily:            true,
+        daily_multipliers:    ["1"],
+        supported_resolutions: SUPPORTED_RESOLUTIONS,
+        volume_precision:     3,
+        data_status:          "streaming",
+      });
+    } catch (e) {
+      onError(String(e));
+    }
+  }
+
+  /** Pick a pricescale that matches the order of magnitude of the actual price data */
+  private _computePricescale(bars: Bar[], mode: "mcap" | "price" = "mcap"): number {
+    let sum = 0, count = 0;
+    for (const b of bars) { if (b.close > 0) { sum += b.close; count++; } }
+    if (!count) {
+      // No history yet: MCAP values are large (no decimals), PRICE values are tiny (12 dp)
+      return mode === "price" ? 1_000_000_000_000 : 1;
+    }
+    const ref = sum / count;
+    if (ref >= 100)         return 1;               // e.g. $6400 mcap
+    if (ref >= 1)           return 100;             // 2 dp
+    if (ref >= 0.01)        return 10_000;          // 4 dp
+    if (ref >= 0.0001)      return 1_000_000;       // 6 dp
+    if (ref >= 0.000001)    return 100_000_000;     // 8 dp
+    if (ref >= 0.00000001)  return 10_000_000_000;  // 10 dp
+    return 1_000_000_000_000;                       // 12 dp
+  }
+
+  /** Build a "SYMBOL NAME" label from a metadata record, or null if it has neither. */
+  private _labelFrom(meta: { name?: string; symbol?: string } | null | undefined): string | null {
+    const name = meta?.name?.trim() ?? "";
+    const symbol = meta?.symbol?.trim() ?? "";
+    if (!name && !symbol) return null;
+    return name && symbol ? `${symbol} ${name}` : symbol || name;
+  }
+
+  /** Synchronous label from already-seeded/cached metadata (no network). Read
+   *  fresh each time so a re-resolve after the deploy form's name changes picks
+   *  up the new value rather than a stale cached label. */
+  private _labelFromCache(mint: string): string | null {
+    return this._labelFrom(getCachedPublicMetadata(mint));
+  }
+
+  private async _getTokenLabel(mint: string): Promise<string> {
+    if (this._tokenLabel.has(mint)) return this._tokenLabel.get(mint)!;
+    try {
+      const label = this._labelFrom(await fetchPublicMetadata(mint));
+      if (label) { this._tokenLabel.set(mint, label); return label; }
+    } catch { /* fall through */ }
+    return mint;
+  }
+
+  getBars(
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    periodParams: PeriodParams,
+    onResult: HistoryCallback,
+    onError: DatafeedErrorCallback,
+  ): void {
+    void this._getBarsAsync(symbolInfo.ticker ?? symbolInfo.name, resolution, periodParams, onResult, onError);
+  }
+
+  private async _getBarsAsync(
+    mint: string,
+    resolution: ResolutionString,
+    periodParams: PeriodParams,
+    onResult: HistoryCallback,
+    onError: DatafeedErrorCallback,
+  ): Promise<void> {
+    try {
+      const timeframe = getApiTimeframe(resolution);
+      const baseKey   = `${mint}-${timeframe}`;
+      const fromMs    = periodParams.from * 1000;
+      const toMs      = periodParams.to   * 1000;
+
+      await this._loadBars(mint, timeframe, baseKey);
+
+      let allBars = this._cache.get(baseKey)?.data ?? [];
+      if (!allBars.length) {
+        onResult([], { noData: true });
+        return;
+      }
+
+      const firstCachedBar = allBars[0];
+      const needsOlderData = Boolean(firstCachedBar && fromMs < firstCachedBar.time);
+
+      if (needsOlderData && this._hasMore.get(baseKey) !== false) {
+        await this._fetchMoreBars(mint, timeframe, baseKey, fromMs);
+        allBars = this._cache.get(baseKey)?.data ?? [];
+      }
+
+      if (!allBars.length) {
+        onResult([], { noData: true });
+        return;
+      }
+
+      const bars = this._getCachedBarsForRange(baseKey, fromMs, toMs) ?? [];
+      if (bars.length === 0) {
+        const noMoreHistory = this._hasMore.get(baseKey) === false;
+        onResult([], { noData: noMoreHistory });
+        return;
+      }
+
+      const histLast = bars[bars.length - 1]!;
+      const lbKey = `${mint}-${resolution}`;
+      const live = this._lastBar.get(lbKey);
+      // A history refetch must not rewind the forming live bar — that opened a
+      // hole between the REST head and "now", then the next print started a
+      // new candle across the gap.
+      if (!live || live.time < histLast.time) {
+        this._lastBar.set(lbKey, histLast);
+      }
+      onResult(bars, { noData: false });
+    } catch (e) {
+      onError(String(e));
+    }
+  }
+
+  private _getCachedBarsForRange(baseKey: string, fromMs: number, toMs: number): Bar[] | null {
+    const cached = this._cache.get(baseKey);
+    if (!cached || cached.data.length === 0) return null;
+
+    const allBars = cached.data;
+    const firstBarTime = allBars[0]!.time;
+    const lastBarTime  = allBars[allBars.length - 1]!.time;
+
+    // Match the working solana-frame behavior: if TradingView's requested
+    // range overlaps our cache at all, return the cached series instead of
+    // trimming it down into disconnected islands.
+    if (toMs >= firstBarTime && fromMs <= lastBarTime) {
+      return allBars;
+    }
+
+    // When TV requests a future window while the latest bars are still valid,
+    // keep showing the latest cached series until realtime catches up.
+    if (fromMs > lastBarTime) {
+      return allBars;
+    }
+
+    const filtered = allBars.filter((bar) => bar.time >= fromMs && bar.time <= toMs);
+    return filtered.length ? filtered : null;
+  }
+
+  /** The API unit behind the current display. */
+  private _unit(): "usd" | "marketCap" {
+    return this._display === "mcap" ? "marketCap" : "usd";
+  }
+
+  /** The API currency behind the current display. */
+  private _apiCurrency(): "usd" | "native" {
+    return this._currency === "sol" ? "native" : "usd";
+  }
+
+  /** API candles → display bars, unchanged (copies: the cache owns them). */
+  private _toBars(items: ApiCandle[]): Bar[] {
+    return items.map((c) => ({ ...c }));
+  }
+
+  /** Fetches the initial batch of OHLCV data from the API into _cache */
+  private async _loadBars(mint: string, timeframe: string, baseKey: string): Promise<void> {
+    const cached = this._cache.get(baseKey);
+    if (cached && Date.now() - cached.ts < CACHE_TTL) return;
+
+    const inflight = this._inflightRequests.get(baseKey);
+    if (inflight) {
+      await inflight;
+      return;
+    }
+
+    const loadPromise = (async () => {
+      let items: ApiCandle[] = [];
+      let collected: Bar[] = [];
+      try {
+        items = await fetchCandles(mint, {
+          interval: timeframe as OhlcTimeframe,
+          limit: INITIAL_LIMIT,
+          unit: this._unit(),
+          currency: this._apiCurrency(),
+        });
+        collected = this._toBars(items);
+      } catch {
+        items = [];
+        collected = [];
+      }
+
+      if (!items.length) {
+        this._hasMore.set(baseKey, false);
+        this._oldestCursor.set(baseKey, null);
+      } else if (items.length < INITIAL_LIMIT) {
+        // A short page: there is no older history.
+        this._hasMore.set(baseKey, false);
+        this._oldestCursor.set(baseKey, null);
+      } else {
+        this._hasMore.set(baseKey, true);
+        this._oldestCursor.set(baseKey, items[0]!.time);
+      }
+
+      const ready = collected;
+      this._cache.set(baseKey, { data: ready, ts: Date.now() });
+      this._maybeUpdateATHFromBars(baseKey, ready);
+
+      // `_cache` and `_lastBar` describe the same series; a background reload
+      // must not leave them disagreeing. Only bars STRICTLY OLDER than the
+      // cache's newest are reconciled (the tape went quiet and the closed bar
+      // is complete); the bar still forming is left to the live feed.
+      const res = this._currentResolution;
+      if (res && getApiTimeframe(res) === timeframe && ready.length) {
+        const newest = ready[ready.length - 1]!;
+        const lbKey  = `${mint}-${res}`;
+        const live   = this._lastBar.get(lbKey);
+        if (live && live.time < newest.time) {
+          this._lastBar.set(lbKey, { ...newest });
+        }
+      }
+    })();
+
+    this._inflightRequests.set(baseKey, loadPromise);
+    try {
+      await loadPromise;
+    } finally {
+      if (this._inflightRequests.get(baseKey) === loadPromise) {
+        this._inflightRequests.delete(baseKey);
+      }
+    }
+  }
+
+  /** Extends the cache with older bars until we cover untilMs or exhaust the API */
+  private async _fetchMoreBars(
+    mint: string,
+    timeframe: string,
+    baseKey: string,
+    untilMs: number,
+  ): Promise<void> {
+    if (this._hasMore.get(baseKey) === false) return;
+
+    const existing = this._cache.get(baseKey)?.data ?? [];
+    if (existing.length && existing[0]!.time <= untilMs) return; // already covered
+
+    const cursor = this._oldestCursor.get(baseKey);
+    if (cursor == null) {
+      this._hasMore.set(baseKey, false);
+      return;
+    }
+
+    const fetchKey = `${baseKey}-more`;
+    const inflight = this._inflightRequests.get(fetchKey);
+    if (inflight) {
+      await inflight;
+      return;
+    }
+
+    const fetchPromise = (async () => {
+      // Older pages, each prepended: oldest first, as the API sends a page.
+      let newBars: Bar[] = [];
+      let cur: number = cursor;
+
+      for (let page = 0; page < 10; page++) {
+        let items: ApiCandle[];
+        try {
+          // `to` is inclusive of a bar's start: one ms before the oldest bar
+          // we hold is exactly the page before it.
+          items = await fetchCandles(mint, {
+            interval: timeframe as OhlcTimeframe,
+            limit: CHUNK,
+            to: cur - 1,
+            unit: this._unit(),
+            currency: this._apiCurrency(),
+          });
+        } catch {
+          break;
+        }
+
+        if (!items.length) {
+          this._hasMore.set(baseKey, false);
+          this._oldestCursor.set(baseKey, null);
+          break;
+        }
+        newBars = [...this._toBars(items), ...newBars];
+
+        const oldest = items[0]!.time;
+        if (items.length < CHUNK) {
+          this._hasMore.set(baseKey, false);
+          this._oldestCursor.set(baseKey, null);
+          break;
+        }
+        this._oldestCursor.set(baseKey, oldest);
+        cur = oldest;
+
+        // Stop once we've fetched past the requested window
+        if (oldest <= untilMs) break;
+      }
+
+      if (!newBars.length) return;
+
+      // Older bars before the cache as it is now (a _loadBars refresh may
+      // have replaced it meanwhile).
+      const current = this._cache.get(baseKey)?.data ?? [];
+      const head = current[0]?.time;
+      const deduped = [...newBars.filter((b) => head == null || b.time < head), ...current];
+
+      // Keep original ts so TTL-based refresh of recent data still works
+      this._cache.set(baseKey, { data: deduped, ts: this._cache.get(baseKey)?.ts ?? Date.now() });
+      // Older history may contain a higher high than what we'd seen so far.
+      this._maybeUpdateATHFromBars(baseKey, newBars);
+    })();
+
+    this._inflightRequests.set(fetchKey, fetchPromise);
+    try {
+      await fetchPromise;
+    } finally {
+      if (this._inflightRequests.get(fetchKey) === fetchPromise) {
+        this._inflightRequests.delete(fetchKey);
+      }
+    }
+  }
+
+
+  /**
+   * Push a bar to every subscriber. `athHigh` overrides which high feeds the
+   * (monotonic) ATH tracker — see `_maybeUpdateATHFromBar`.
+   */
+  private _emit(bar: Bar, athHigh?: number): void {
+    const sym = this._currentSymbol;
+    const res = this._currentResolution;
+    if (sym && res) {
+      this._maybeUpdateATHFromBar(`${sym}-${getApiTimeframe(res)}`, bar, athHigh);
+    }
+    this._subscribers.forEach((cb) => cb(bar));
+  }
+
+  // ── subscribeBars / unsubscribeBars ───────────────────────────────────────
+
+  subscribeBars(
+    symbolInfo: LibrarySymbolInfo,
+    resolution: ResolutionString,
+    onTick: SubscribeBarsCallback,
+    listenerGuid: string,
+    onResetCacheNeededCallback?: () => void,
+  ): void {
+    const mint = symbolInfo.ticker ?? symbolInfo.name;
+    this._subscribers.set(listenerGuid, onTick);
+    this._currentSymbol     = mint;
+    this._currentResolution = resolution;
+
+    // Seed _lastBar from cache
+    const timeframe = getApiTimeframe(resolution);
+    const baseKey   = `${mint}-${timeframe}`;
+    const cached    = this._cache.get(baseKey);
+    if (cached?.data.length) {
+      const last = cached.data[cached.data.length - 1];
+      if (last) this._lastBar.set(`${mint}-${resolution}`, last);
+    }
+
+    this._connectWs(mint, resolution);
+  }
+
+  unsubscribeBars(listenerGuid: string): void {
+    this._subscribers.delete(listenerGuid);
+    if (!this._subscribers.size) {
+      this._currentSymbol = null;
+      this._closeWs();
+    }
+  }
+
+  // ── WebSocket ─────────────────────────────────────────────────────────────
+
+  private _connectWs(mint: string, resolution: string): void {
+    const interval = getApiTimeframe(resolution);
+    const unit = this._unit();
+    const currency = this._apiCurrency();
+    const key = `${mint}|${interval}|${unit}|${currency}`;
+    if (this._wireSub && this._wireSubKey === key) return;
+    if (this._wireSub) this._closeWs();
+    this._wireSubKey = key;
+    const ws = RazeWebSocket.getInstance();
+    ws.connect();
+    ws.subscribeCandles(mint, interval, unit, currency);
+    const off = ws.on("candle", (msg) => { this._handleCandle(msg, mint, interval, unit, currency); });
+    this._wireSub = {
+      cancel: () => {
+        off();
+        ws.unsubscribeCandles(mint, interval, unit, currency);
+      },
+    };
+  }
+
+  private _handleChainChanged = (): void => {
+    this._cache.clear();
+    this._hasMore.clear();
+    this._oldestCursor.clear();
+    this._inflightRequests.clear();
+    this._lastBar.clear();
+    this._closeWs();
+    if (this._currentSymbol && this._currentResolution) {
+      this._connectWs(this._currentSymbol, this._currentResolution);
+    }
+  };
+
+  private _closeWs(): void {
+    if (this._wireSub) {
+      try { this._wireSub.cancel(); } catch { /* ignore */ }
+      this._wireSub = null;
+    }
+    this._wireSubKey = "";
+  }
+
+  /**
+   * A `candle` frame: the API's forming bar (`kind: "candle"`), or its recent
+   * bars on (re)subscribe (`kind: "snapshot"`, which is what fills a gap after
+   * a reconnect), drawn as sent. Bars older than the live head are ignored —
+   * TradingView only takes the head or a newer bar.
+   */
+  private _handleCandle(
+    msg: Record<string, unknown>,
+    mint: string,
+    interval: string,
+    unit: string,
+    currency: string,
+  ): void {
+    if (msg.tokenMint !== mint || msg.interval !== interval || msg.unit !== unit) return;
+    if (msg.currency !== currency) return;
+    const currentSymbol     = this._currentSymbol;
+    const currentResolution = this._currentResolution;
+    if (!currentSymbol || !currentResolution || currentSymbol !== mint) return;
+    if (getApiTimeframe(currentResolution) !== interval || this._unit() !== unit) return;
+    if (this._apiCurrency() !== currency) return;
+
+    const raw = msg.kind === "snapshot"
+      ? (Array.isArray(msg.candles) ? msg.candles as ApiCandle[] : [])
+      : (msg.candle ? [msg.candle as ApiCandle] : []);
+    const barKey = `${currentSymbol}-${currentResolution}`;
+    for (const bar of this._toBars(raw)) {
+      const lastBar = this._lastBar.get(barKey);
+      // Never rewind the live head.
+      if (lastBar && bar.time < lastBar.time) continue;
+      this._lastBar.set(barKey, bar);
+      this._emit(bar);
+    }
+  }
+
+  /** Warm OHLC + price/supply caches — call from the token page on mint change
+   *  so the chart is ready when TradingView resolves the symbol. */
+  prefetchMint(mint: string): void {
+    if (!mint) return;
+    void this._loadBars(mint, "1m", `${mint}-1m`);
+  }
+
+  // ── Cleanup ───────────────────────────────────────────────────────────────
+
+  destroy(): void {
+    if (typeof window !== "undefined") {
+      window.removeEventListener(CHAIN_CHANGED_EVENT, this._handleChainChanged);
+    }
+    this._closeWs();
+    this._subscribers.clear();
+    this._cache.clear();
+    this._hasMore.clear();
+    this._oldestCursor.clear();
+    this._inflightRequests.clear();
+    this._lastBar.clear();
+    this._tokenLabel.clear();
+    this._athByKey.clear();
+    this._athListeners.clear();
+  }
+}
+
+// ── Singleton ─────────────────────────────────────────────────────────────────
+
+let _instance: SolanaDatafeed | null = null;
+
+export function getSolanaDatafeedInstance(): SolanaDatafeed {
+  if (!_instance) _instance = new SolanaDatafeed();
+  return _instance;
+}
+
+export function destroySolanaDatafeedInstance(): void {
+  _instance?.destroy();
+  _instance = null;
+}
+
+/** Kick off chart data in parallel with token-info / trades (same wire, concurrent RPCs). */
+export function prefetchSolanaChartData(mint: string): void {
+  getSolanaDatafeedInstance().prefetchMint(mint);
+}
+
