@@ -2,24 +2,15 @@
 import { useEffect, useState } from "react";
 import { fetchTokenInfo } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
-import { defined } from "../api/mappers";
+import { defined, num } from "../api/mappers";
 import { friendlyFetchError } from "../api/chainError";
-import { fetchPublicMetadata, seedPublicMetadata } from "../api/metadata";
+import { seedPublicMetadata } from "../api/metadata";
 import type { TokenEvent } from "../types";
 
-const num = (v: unknown) =>
-  typeof v === "number" && isFinite(v)
-    ? v
-    : typeof v === "string" && isFinite(Number(v))
-    ? Number(v)
-    : undefined;
-
 /**
- * Resolve a full token record for the detail page.
- *
- * One token read (stats, safety, launchpad) so the header populates mcap /
- * volume / trade count without per-mint trades scans; the `token` channel
- * keeps it live.
+ * A token's full row for its page: one read (identity, stats, safety,
+ * launchpad), kept live by the `token` channel. The page's components each
+ * hold this hook; the API client shares the one read.
  */
 export function useTokenInfo(mint: string | null) {
   const [info, setInfo] = useState<TokenEvent | null>(null);
@@ -35,67 +26,28 @@ export function useTokenInfo(mint: string | null) {
     setLoading(true);
     setError(null);
 
-    const basePromise = fetchTokenInfo(mint)
-      .then((res) => res.data ?? null)
-      .catch((e) => {
-        if (!cancelled) setError(friendlyFetchError(e));
-        return null;
-      });
-
-    const publicMetaPromise = fetchPublicMetadata(mint).catch(
-      () => ({} as Awaited<ReturnType<typeof fetchPublicMetadata>>)
-    );
-
-    basePromise
-      .then((base) => {
+    fetchTokenInfo(mint)
+      .then((res) => {
         if (cancelled) return;
-        if (!base) {
-          setInfo(null);
-          void publicMetaPromise.then((meta) => {
-            if (cancelled) return;
-            const name = meta.name?.trim() ?? "";
-            const symbol = meta.symbol?.trim() ?? "";
-            if (!name && !symbol) return;
-            setInfo({
-              mint_address: mint,
-              name,
-              symbol,
-              dex: "",
-              created_at: "",
-            } as TokenEvent);
+        const token = res.data ?? null;
+        setInfo(token);
+        // Other readers of this token's identity (rows, chart) take it from here.
+        if (token) {
+          seedPublicMetadata(mint, {
+            name: token.name,
+            symbol: token.symbol,
+            image: token.image ?? undefined,
+            twitter: token.twitter ?? undefined,
+            telegram: token.telegram ?? undefined,
+            website: token.website ?? undefined,
           });
-          return;
         }
-        const merged: TokenEvent = { ...base };
-        seedPublicMetadata(mint, {
-          name: merged.name,
-          symbol: merged.symbol,
-          image: merged.image ?? undefined,
-          twitter: merged.twitter ?? undefined,
-          telegram: merged.telegram ?? undefined,
-          website: merged.website ?? undefined,
-        });
-        setInfo(merged);
-
-        const needsIdentity = !merged.name?.trim() || !merged.symbol?.trim();
-        if (!needsIdentity) return;
-
-        void publicMetaPromise.then((meta) => {
-          if (cancelled) return;
-
-          const patch: Partial<TokenEvent> = {};
-          const name = meta.name?.trim() ?? "";
-          const symbol = meta.symbol?.trim() ?? "";
-
-          if (!merged.name?.trim() && name) patch.name = name;
-          if (!merged.symbol?.trim() && symbol) patch.symbol = symbol;
-          if (Object.keys(patch).length === 0) return;
-
-          setInfo((prev) => {
-            if (!prev || prev.mint_address !== mint) return prev;
-            return { ...prev, ...patch };
-          });
-        });
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setInfo(null);
+          setError(friendlyFetchError(e));
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

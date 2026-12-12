@@ -288,29 +288,19 @@ export const fetchTradesBySignerMint = async (
 // ── holders / traders ──────────────────────────────────────────────────────
 
 /** The 100 largest holders (the API has no next page), one row per wallet. */
-export const fetchHolders = async (mint: string, limit = 100) => {
+export const fetchHolders = async (mint: string): Promise<Holder[]> => {
   const c = chain();
   const native = await nativeUsd(c).catch(() => 0);
-  const [token, page] = await Promise.all([
-    fetchTokenRaw(mint, c).catch(() => null),
-    get<unknown>(tokenPath(mint, "/holders", c), { limit: Math.min(100, limit) }, 5_000),
-  ]);
-  const holders: Holder[] = rows(page.data).map((h, i) => apiHolderToHolder(h, native, i + 1));
-  const supply = num(token?.circulatingSupply) ?? num(token?.totalSupply);
-  return {
-    holders,
-    data: holders,
-    currentPriceSol: usdToNative(token?.priceUsd, native) ?? 0,
-    supply,
-  };
+  const { data } = await get<unknown>(tokenPath(mint, "/holders", c), { limit: 100 }, 5_000);
+  return rows(data).map((h, i) => apiHolderToHolder(h, native, i + 1));
 };
 
-export const fetchTopTraders = async (mint: string, limit = 100) => {
+/** The 100 top traders by the API's PnL. */
+export const fetchTopTraders = async (mint: string): Promise<TopTrader[]> => {
   const c = chain();
   const native = await nativeUsd(c).catch(() => 0);
-  const { data } = await get<unknown>(tokenPath(mint, "/traders", c), { limit: Math.min(100, limit) }, 5_000);
-  const traders: TopTrader[] = rows(data).slice(0, limit).map((r) => apiHolderToTrader(r, native));
-  return { data: traders };
+  const { data } = await get<unknown>(tokenPath(mint, "/traders", c), { limit: 100 }, 5_000);
+  return rows(data).slice(0, 100).map((r) => apiHolderToTrader(r, native));
 };
 
 // ── discovery ──────────────────────────────────────────────────────────────

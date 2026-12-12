@@ -4,16 +4,10 @@ import { enrichWithMeta, needsEnrich } from "./enrichToken";
 import type { TokenEvent } from "../types";
 
 /**
- * Deferred, pooled off-chain metadata enrichment (image + socials) for the top
- * visible feed rows.
- *
- * Kept deliberately separate from `useTokenEnrichment` (batched stats, which
- * skips metadata on purpose — see its header: batching proxy.uri/raze.get was
- * starving raze.feed delivery). This routes each row through
- * `enrichWithMeta` → `runPooled` (≤4 concurrent, cached, deduped) and only
- * after a settle delay, so it never floods the wire on stream open. It is what
- * fills token.{twitter,telegram,website} → the social icons on the Monitor
- * cards (TokenCard reads those fields directly).
+ * Fills in the name, symbol or image of the top `maxRows` rows of a column
+ * when the API sent the row without them: one pooled token read per row
+ * (enrichWithMeta), once per row, and only after the stream settled for
+ * SETTLE_MS so opening a column does not fire them all at once.
  */
 const SETTLE_MS = 2000;
 

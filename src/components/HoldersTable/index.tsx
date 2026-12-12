@@ -41,10 +41,10 @@ export function HoldersTable({
 }: Props) {
   const { selectedMint } = useSelectedToken();
   const mint = mintProp ?? selectedMint;
-  const { holders, currentPriceSol, loading, error } = useHolders(mint);
+  const { holders, loading, error } = useHolders(mint);
   const { info } = useTokenInfo(mint);
   const mcap      = info?.marketCap ?? 0;
-  const lastPrice = currentPriceSol > 0 ? currentPriceSol : (info?.lastPrice ?? 0);
+  const lastPrice = info?.lastPrice ?? 0;
 
   const [visible, setVisible] = useState(CHUNK);
   useEffect(() => { setVisible(CHUNK); }, [mint]);

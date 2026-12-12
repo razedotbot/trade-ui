@@ -1,6 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
-import { fetchPublicMetadata, type MetaResult } from "../../api/metadata";
+import React, { useEffect, useMemo } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useSolPrice } from "../../hooks/useSolPrice";
@@ -44,7 +43,6 @@ export function TokenHeader({
   const mintList = useMemo(() => (mint ? [mint] : []), [mint]);
   const liveMap = useLiveTradePrices(mintList);
   const live = liveMap.get(mint);
-  const [metaFallback, setMetaFallback] = useState<MetaResult | null>(null);
 
   const token = (info ?? {}) as TokenEvent;
   const isMigrated = token.graduated === true || token.migrated_at != null;
@@ -52,54 +50,13 @@ export function TokenHeader({
   // so opening a page on an already-migrated token never fires the overlay;
   // a WS migration event for the active mint will fire it exactly once.
   const migrationLive = useMigration(mint, isMigrated);
-  useEffect(() => {
-    let cancelled = false;
 
-    setMetaFallback(null);
-
-    const missingIdentity = !token.symbol?.trim() || !token.name?.trim();
-    const missingDecor =
-      !token.image ||
-      !token.twitter?.trim() ||
-      !token.telegram?.trim() ||
-      !token.website?.trim();
-
-    if (!mint || (!missingIdentity && !missingDecor)) return;
-
-    void fetchPublicMetadata(mint).then((meta) => {
-      if (cancelled) return;
-      if (
-        !meta.name &&
-        !meta.symbol &&
-        !meta.image &&
-        !meta.twitter &&
-        !meta.telegram &&
-        !meta.website
-      ) {
-        return;
-      }
-      setMetaFallback(meta);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    mint,
-    token.image,
-    token.name,
-    token.symbol,
-    token.telegram,
-    token.twitter,
-    token.website,
-  ]);
-
-  const symbolText = token.symbol?.trim() || metaFallback?.symbol?.trim() || "—";
-  const nameText = token.name?.trim() || metaFallback?.name?.trim() || "";
-  const displayImage = token.image || metaFallback?.image;
-  const displayTwitter = token.twitter?.trim() || metaFallback?.twitter?.trim() || "";
-  const displayTelegram = token.telegram?.trim() || metaFallback?.telegram?.trim() || "";
-  const displayWebsite = token.website?.trim() || metaFallback?.website?.trim() || "";
+  const symbolText = token.symbol?.trim() || "—";
+  const nameText = token.name?.trim() || "";
+  const displayImage = token.image ?? undefined;
+  const displayTwitter = token.twitter?.trim() || "";
+  const displayTelegram = token.telegram?.trim() || "";
+  const displayWebsite = token.website?.trim() || "";
   // The launchpad the API names (a graduated or never-launched token: its
   // main pool's venue).
   const platformSource = token.dex;

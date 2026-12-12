@@ -3,15 +3,12 @@ import { fetchPublicMetadata } from "../api/metadata";
 import { runPooled } from "../lib/requestPool";
 import type { TokenEvent } from "../types";
 
+/** A row the API sent before it knew the token's name, symbol or image (the
+ *  image of a new launch often lands a moment later). Links are not asked
+ *  for: the token read carries the same links as the row, and most tokens
+ *  have none, so asking for them read nearly every row a second time. */
 export function needsEnrich(token: TokenEvent): boolean {
-  return (
-    !token.name ||
-    !token.symbol ||
-    !token.image ||
-    !token.twitter ||
-    !token.telegram ||
-    !token.website
-  );
+  return !token.name || !token.symbol || !token.image;
 }
 
 function patchTokenMeta(
@@ -48,9 +45,8 @@ function patchTokenMeta(
 }
 
 /**
- * Fetch metadata (image, socials) for a token and patch it into
- * the tokens list. Work is pooled so a 20-row feed cannot spawn 40+ parallel
- * wire calls.
+ * Reads a token's identity and links and patches what its row lacks into the
+ * list. Pooled (at most 4 at once), so a 20-row column cannot fire 20 reads.
  */
 export function enrichWithMeta(
   token: TokenEvent,
