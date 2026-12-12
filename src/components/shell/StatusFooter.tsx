@@ -1,7 +1,6 @@
 "use client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
-import { fetchWalletHoldings } from "../../api/client";
 import { queueBatchEnrich } from "../../lib/batchEnrichCoordinator";
 
 import { ChainHealthPopup } from "./ChainHealthPopup";
@@ -14,10 +13,10 @@ import { ChainIcon, Icon, PlatformLogo, TokenIcon, Tooltip } from "../atoms";
 import { TokenChartPopup } from "../TokenRow/TokenChartPopup";
 import { useApp } from "../../contexts/AppContext";
 import { useTickerBar } from "../../hooks/useTickerBar";
+import { useHeldTokens } from "../../hooks/useUserWallets";
 import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
 import { tokenHref } from "../../lib/tokenHref";
 import { fmtUsd } from "../../lib/format";
-import { PORTFOLIO_STORAGE_KEY, readUserWallets } from "../../lib/userWalletsMirror";
 import type { LivePrice } from "../../hooks/useLiveTradePrices";
 import type { TokenEvent, TokenHolding } from "../../types";
 
@@ -465,75 +464,9 @@ function PlatformStack() {
   );
 }
 
-function useUserHoldings() {
-  const [addresses, setAddresses] = useState<string[]>([]);
-  const [holdings, setHoldings] = useState<TokenHolding[]>([]);
-
-  // Hydrate wallet addresses from localStorage after mount, and keep in sync
-  // when the Portfolio page adds/removes wallets in another tab.
-  useEffect(() => {
-    const sync = () => setAddresses(readUserWallets().map((w) => w.address));
-    sync();
-    // `storage` fires for cross-tab writes; `terminal:wallets-changed` fires
-    // when useUserWallets mirrors the backend wallet list in the same tab.
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === PORTFOLIO_STORAGE_KEY) sync();
-    };
-    window.addEventListener("storage", onStorage);
-    window.addEventListener("terminal:wallets-changed", sync);
-    return () => {
-      window.removeEventListener("storage", onStorage);
-      window.removeEventListener("terminal:wallets-changed", sync);
-    };
-  }, []);
-
-  const addrKey = addresses.join(",");
-
-  useEffect(() => {
-    if (!addrKey) {
-      setHoldings([]);
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      const results = await Promise.allSettled(addresses.map((a) => fetchWalletHoldings(a)));
-      if (cancelled) return;
-      const map = new Map<string, TokenHolding>();
-      for (const r of results) {
-        if (r.status !== "fulfilled") continue;
-        for (const h of r.value.data ?? []) {
-          if (h.isNative) continue;
-          if ((h.usdValue ?? 0) <= 0 && h.amount <= 0) continue;
-          const existing = map.get(h.mint);
-          if (!existing) {
-            map.set(h.mint, { ...h });
-          } else {
-            existing.amount += h.amount;
-            existing.usdValue = (existing.usdValue ?? 0) + (h.usdValue ?? 0);
-            existing.symbol = existing.symbol || h.symbol;
-            existing.name = existing.name || h.name;
-            existing.image = existing.image || h.image;
-          }
-        }
-      }
-      const sorted = [...map.values()].sort(
-        (a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0),
-      );
-      // Each row names its token (symbol, name, image) as the API knows it.
-      setHoldings(sorted);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addrKey]);
-
-  return holdings;
-}
-
 function HoldingsCarousel({ solPrice }: { solPrice: number | null }) {
   const { navigate } = useClientNav();
-  const holdings = useUserHoldings();
+  const holdings = useHeldTokens();
   const [pausedBy, setPausedBy] = useState(0);
   const pauseCarousel = useCallback(() => setPausedBy((n) => n + 1), []);
   const unpauseCarousel = useCallback(() => setPausedBy((n) => Math.max(0, n - 1)), []);

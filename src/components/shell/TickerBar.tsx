@@ -2,16 +2,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { Icon, SolSymbol, Tooltip, TokenIcon, Modal, ModalHeader } from "../atoms";
-import { useWatchlist } from "../../lib/watchlist";
+import { useWatchlistEntries } from "../../lib/watchlist";
+import { useHeldTokens } from "../../hooks/useUserWallets";
 import { useHiddenMints } from "../../lib/hiddenTokens";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { useLiveTradePrices, type LivePrice } from "../../hooks/useLiveTradePrices";
 import { useNativeUsd } from "../../hooks/useNativeUsd";
 import { useTokenEnrichment } from "../../hooks/useTokenEnrichment";
 import { enrichWithMeta } from "../../hooks/enrichToken";
-import { fetchWalletHoldings } from "../../api/client";
 import { fetchPublicMetadata } from "../../api/metadata";
-import { readUserWallets } from "../../lib/userWalletsMirror";
 import { tokenHref } from "../../lib/tokenHref";
 import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import { fmtMcap, fmtUsd, fmtPrice } from "../../lib/format";
@@ -38,13 +37,13 @@ export function TickerBar() {
 }
 
 function TickerBarInner({ source }: { source: TickerSource }) {
-  const watchlist = useWatchlist();
+  const watchlist = useWatchlistEntries();
   const { lastSeen } = useLastSeen();
   const { sortField, sortDir, showMcaps, showHidden, nativeCurrency } = useTickerBar();
   const hiddenMints = useHiddenMints();
   const solPrice = useNativeUsd();
 
-  const positions = usePositionSource(source === "positions");
+  const positions = usePositionSource();
   const recent = useRecentSource(source === "recent" ? lastSeen : null, watchlist);
 
   // Raw TokenEvent list for the active source (positions also carry a usd map).
@@ -52,7 +51,7 @@ function TickerBarInner({ source }: { source: TickerSource }) {
     let toks: TokenEvent[];
     let usd = EMPTY_USD;
     switch (source) {
-      case "watchlist": toks = watchlist.entries.map((e) => e.snapshot); break;
+      case "watchlist": toks = watchlist.map((e) => e.snapshot); break;
       case "positions":
         toks = showHidden ? positions.tokens : positions.tokens.filter((t) => !hiddenMints.has(t.mint_address));
         usd = positions.usd;
@@ -60,7 +59,7 @@ function TickerBarInner({ source }: { source: TickerSource }) {
       case "recent":    toks = recent; break;
     }
     return { baseTokens: toks, usdByMint: usd };
-  }, [source, watchlist.entries, positions, recent, showHidden, hiddenMints]);
+  }, [source, watchlist, positions, recent, showHidden, hiddenMints]);
 
   // Enrich the snapshots through the same pipeline as the stream columns so
   // market cap / price / image fill in (raw snapshots have mcap 0).
@@ -223,42 +222,19 @@ function ctrlBtn(active: boolean): React.CSSProperties {
 
 const EMPTY_USD = new Map<string, number>();
 
-function usePositionSource(active: boolean): { tokens: TokenEvent[]; usd: Map<string, number> } {
-  const [state, setState] = useState<{ tokens: TokenEvent[]; usd: Map<string, number> }>({ tokens: [], usd: EMPTY_USD });
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    const addrs = readUserWallets().map((w) => w.address);
-    if (addrs.length === 0) { setState({ tokens: [], usd: EMPTY_USD }); return; }
-    void (async () => {
-      const results = await Promise.allSettled(addrs.map((a) => fetchWalletHoldings(a)));
-      if (cancelled) return;
-      const usd = new Map<string, number>();
-      const tok = new Map<string, TokenEvent>();
-      for (const r of results) {
-        if (r.status !== "fulfilled") continue;
-        for (const h of r.value.data ?? []) {
-          if (h.isNative) continue;
-          if ((h.usdValue ?? 0) <= 0 && h.amount <= 0) continue;
-          usd.set(h.mint, (usd.get(h.mint) ?? 0) + (h.usdValue ?? 0));
-          if (!tok.has(h.mint)) {
-            tok.set(h.mint, { mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", image: h.image ?? null, created_at: "" });
-          }
-        }
-      }
-      const tokens = [...tok.values()].sort((a, b) => (usd.get(b.mint_address) ?? 0) - (usd.get(a.mint_address) ?? 0));
-      setState({ tokens, usd });
-    })();
-    return () => { cancelled = true; };
-  }, [active]);
-  return active ? state : { tokens: [], usd: EMPTY_USD };
+function usePositionSource(): { tokens: TokenEvent[]; usd: Map<string, number> } {
+  const held = useHeldTokens();
+  return useMemo(() => ({
+    tokens: held.map((h) => ({ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", image: h.image ?? null, created_at: "" })),
+    usd: new Map(held.map((h) => [h.mint, h.usdValue ?? 0])),
+  }), [held]);
 }
 
 /* ── recent source ────────────────────────────────────────────────── */
 
 function useRecentSource(
   lastSeen: Record<string, number> | null,
-  watchlist: ReturnType<typeof useWatchlist>,
+  watchlist: ReturnType<typeof useWatchlistEntries>,
 ): TokenEvent[] {
   const [meta, setMeta] = useState<Record<string, TokenEvent>>({});
   const mints = useMemo(() => {
@@ -267,9 +243,9 @@ function useRecentSource(
   }, [lastSeen]);
   const known = useMemo(() => {
     const m = new Map<string, TokenEvent>();
-    for (const e of watchlist.entries) m.set(e.mint, e.snapshot);
+    for (const e of watchlist) m.set(e.mint, e.snapshot);
     return m;
-  }, [watchlist.entries]);
+  }, [watchlist]);
   useEffect(() => {
     if (mints.length === 0) return;
     const missing = mints.filter((m) => !known.has(m) && !meta[m]);

@@ -4,8 +4,8 @@ import { useClientNav } from "../../components/shell/ClientPages";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { fetchPublicMetadata, seedPublicMetadata } from "../../api/metadata";
 import { useApp } from "../../contexts/AppContext";
-import { useHiddenTokens } from "../../lib/hiddenTokens";
-import { useWatchlist } from "../../lib/watchlist";
+import { hideToken, unhideToken, useIsTokenHidden } from "../../lib/hiddenTokens";
+import { addToWatchlist, removeFromWatchlist, useIsWatched } from "../../lib/watchlist";
 import { shortAddr } from "../../lib/format";
 import { tokenHref } from "../../lib/tokenHref";
 import { Icon } from "./Icon";
@@ -422,18 +422,17 @@ function HideTokenButton({
   symbol?: string;
   name?: string;
 }) {
-  const { isHidden, hide, unhide } = useHiddenTokens();
   const { pushToast } = useApp();
-  const hidden = isHidden(mint);
+  const hidden = useIsTokenHidden(mint);
 
   function toggle(e: React.MouseEvent) {
     e.stopPropagation();
     const label = symbol || name || shortAddr(mint, 6);
     if (hidden) {
-      unhide(mint);
+      unhideToken(mint);
       pushToast({ title: "TOKEN UNHIDDEN", body: label, tone: "default" });
     } else {
-      hide(mint, { symbol, name });
+      hideToken(mint, { symbol, name });
       pushToast({ title: "TOKEN HIDDEN", body: label, tone: "default" });
     }
   }
@@ -467,19 +466,18 @@ function WatchStarButton({
   name?: string;
   image?: string;
 }) {
-  const { isWatched, add, remove } = useWatchlist();
   const { pushToast } = useApp();
   const [hover, setHover] = useState(false);
-  const watched = isWatched(mint);
+  const watched = useIsWatched(mint);
 
   function toggle(e: React.MouseEvent) {
     e.stopPropagation();
     const label = symbol || name || shortAddr(mint, 6);
     if (watched) {
-      remove(mint);
+      removeFromWatchlist(mint);
       pushToast({ title: "REMOVED FROM WATCHLIST", body: label, tone: "default" });
     } else {
-      add({ mint_address: mint, name: name ?? "", symbol: symbol ?? "", dex: "", image: image ?? null, created_at: "" });
+      addToWatchlist({ mint_address: mint, name: name ?? "", symbol: symbol ?? "", dex: "", image: image ?? null, created_at: "" });
       pushToast({ title: "ADDED TO WATCHLIST", body: label, tone: "default" });
     }
   }

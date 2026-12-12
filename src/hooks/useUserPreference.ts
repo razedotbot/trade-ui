@@ -1,86 +1,41 @@
 "use client";
 /**
- * Read/write a single user preference, kept in this browser's localStorage.
- *
- * Concurrent mounts of the same key share state through a module-scope
- * cache, so the embedded trading panel and the floating card stay in sync.
+ * Read and write one user preference, kept in this browser's localStorage
+ * (`trade.pref.<key>`). Every component reading a key shares its value, so
+ * the embedded trading panel and the floating card stay in step.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import { localStore, useLocalStore, type LocalStore } from "../lib/localStore";
 
-const LS_PREFIX = "trade.pref.";
+const stores = new Map<string, LocalStore<unknown>>();
 
-type Listener<T> = (v: T) => void;
-const cache = new Map<string, unknown>();
-const listeners = new Map<string, Set<Listener<unknown>>>();
-
-function notify<T>(key: string, value: T) {
-  cache.set(key, value);
-  const set = listeners.get(key);
-  if (!set) return;
-  for (const l of set) (l as Listener<T>)(value);
-}
-
-function readLocal<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = localStorage.getItem(LS_PREFIX + key);
-    if (raw == null) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+function prefStore(key: string): LocalStore<unknown> {
+  let s = stores.get(key);
+  if (!s) {
+    s = localStore<unknown>(`trade.pref.${key}`, (raw) => raw, undefined);
+    stores.set(key, s);
   }
-}
-
-function writeLocal<T>(key: string, value: T) {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(LS_PREFIX + key, JSON.stringify(value));
-  } catch {
-    /* ignore quota / private mode */
-  }
+  return s;
 }
 
 export function useUserPreference<T>(
   key: string,
   defaultValue: T,
 ): readonly [T, (next: T | ((prev: T) => T)) => void] {
-  // Start with `defaultValue` so SSR and the first client render agree.
-  // The cache + localStorage read happens post-mount so React doesn't see
-  // a hydration mismatch (#418) when the persisted value differs from the
-  // default.
-  const [value, setValueState] = useState<T>(defaultValue);
-
-  // Subscribe to module-cache updates so sibling components stay in sync.
-  useEffect(() => {
-    // Initial hydration from in-memory cache or localStorage.
-    if (cache.has(key)) {
-      setValueState(cache.get(key) as T);
-    } else {
-      const local = readLocal<T | undefined>(key, undefined as unknown as T | undefined);
-      if (local !== undefined) {
-        cache.set(key, local);
-        setValueState(local as T);
-      }
-    }
-    const set = listeners.get(key) ?? new Set();
-    const handler: Listener<unknown> = (v) => setValueState(v as T);
-    set.add(handler);
-    listeners.set(key, set);
-    return () => {
-      set.delete(handler);
-    };
-  }, [key]);
+  const store = prefStore(key);
+  const stored = useLocalStore(store, undefined) as T | undefined;
+  const value = stored === undefined ? defaultValue : stored;
 
   const setValue = useCallback(
     (next: T | ((prev: T) => T)) => {
-      const prev = (cache.get(key) as T) ?? value;
-      const resolved =
-        typeof next === "function" ? (next as (p: T) => T)(prev) : next;
-
-      notify(key, resolved);
-      writeLocal(key, resolved);
+      store.update((prev) => {
+        const p = prev === undefined ? defaultValue : (prev as T);
+        return typeof next === "function" ? (next as (p: T) => T)(p) : next;
+      });
     },
-    [key, value],
+    // `defaultValue` is read only when nothing is stored yet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store],
   );
 
   return [value, setValue] as const;

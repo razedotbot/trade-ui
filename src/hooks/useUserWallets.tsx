@@ -11,10 +11,6 @@
  *
  * Active selection: the wallets the next trade signs with, kept per chain in
  * localStorage. Several can be active at once (one trade each, all at once).
- *
- * Side-effect: mirrors the wallets into localStorage under
- * PORTFOLIO_STORAGE_KEY for the code that reads it synchronously
- * during render.
  */
 
 import React, {
@@ -28,38 +24,15 @@ import React, {
 } from "react";
 import { useChain } from "../contexts/ChainContext";
 import type { ChainId } from "../lib/chains";
+import type { TokenHolding } from "../types";
 import { balancesOf, fetchBalances, familyOf, holdingInfo, nativeAmount, toChainWallet, type ChainWallet, type HoldingInfo, type HoldingRow } from "../api/vaultWallets";
 import { RazeWebSocket } from "../api/websocket";
-import { PORTFOLIO_STORAGE_KEY } from "../lib/userWalletsMirror";
 import { WALLETS_EVENT, cachedWallets, vault, type VaultWallet } from "../lib/vault/client";
 
-const WALLETS_CHANGED_EVENT = "terminal:wallets-changed";
 const ACTIVE_WALLETS_STORAGE_KEY = "trade.active-wallets.v2";
 
 function defaultLabel(w: { label: string | null; pubkey: string }): string {
   return w.label || `Wallet ${w.pubkey.slice(0, 4)}`;
-}
-
-let lastMirrorPayload = "";
-
-function mirrorToLocalStorage(wallets: ChainWallet[]) {
-  if (typeof window === "undefined") return;
-  try {
-    const mapped = wallets.map((w) => ({
-      id: w.id,
-      label: defaultLabel(w),
-      address: w.pubkey,
-      createdAt: w.createdAt,
-    }));
-    const payload = JSON.stringify(mapped);
-    if (payload === lastMirrorPayload) return;
-    lastMirrorPayload = payload;
-    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, payload);
-    // Same-tab signal for the sidebar to re-read the mirror.
-    window.dispatchEvent(new Event(WALLETS_CHANGED_EVENT));
-  } catch {
-    /* ignore quota / private mode */
-  }
 }
 
 function activeStorageKey(chainId: ChainId): string {
@@ -154,6 +127,32 @@ function keepKnownBalance(cur?: WalletBalance): WalletBalance {
   };
 }
 
+/** A fresh read of `/holdings` merged into the balances: a field the read
+ *  lacks keeps its last value, a refused read keeps them all and says why. */
+function mergeFetched(
+  prev: Record<string, WalletBalance>,
+  fetched: Record<string, BalanceApiEntry>,
+): Record<string, WalletBalance> {
+  const next = { ...prev };
+  const touchedAt = Date.now();
+  for (const [id, entry] of Object.entries(fetched)) {
+    if (!entry) continue;
+    const cur = prev[id];
+    if (!entry.ok) {
+      next[id] = { ...keepKnownBalance(cur), error: String(entry.error ?? "No balances") };
+      continue;
+    }
+    next[id] = {
+      sol: finiteNumber(entry.balances?.sol) ?? finiteNumber(cur?.sol) ?? 0,
+      tokens: normalizeFetchedTokens(entry.balances?.tokens) ?? cur?.tokens ?? {},
+      info: infoOf(entry.balances?.tokens) ?? cur?.info ?? {},
+      loading: false,
+      updatedAt: touchedAt,
+    };
+  }
+  return next;
+}
+
 interface Value {
   /** This chain's wallets: Solana on Solana, EVM on the EVM chains. */
   wallets: UserWallet[];
@@ -173,7 +172,7 @@ interface Value {
   // Balances, keyed by wallet id.
   balances: Record<string, WalletBalance>;
   /** Read again now (after a trade, from the sidebar's refresh). */
-  refreshBalances: (walletId?: string) => Promise<Record<string, WalletBalance>>;
+  refreshBalances: (walletId?: string) => Promise<void>;
 }
 
 const Ctx = createContext<Value | null>(null);
@@ -209,10 +208,6 @@ export function UserWalletsProvider({ children }: { children: React.ReactNode })
     void refresh();
     return () => window.removeEventListener(WALLETS_EVENT, sync);
   }, [refresh]);
-
-  useEffect(() => {
-    if (!loading) mirrorToLocalStorage(wallets);
-  }, [wallets, loading]);
 
   // Reload the persisted selection when the user switches chain (not on the
   // first mount: the lazy init already read it).
@@ -269,30 +264,9 @@ export function UserWalletsProvider({ children }: { children: React.ReactNode })
     });
 
     let cancelled = false;
-    const pull = async () => {
-      if (cancelled) return;
-      try {
-        const res = await fetchBalances();
-        if (cancelled) return;
-        setBalances((prev) => {
-          const next: Record<string, WalletBalance> = { ...prev };
-          const touchedAt = Date.now();
-          for (const [id, raw] of Object.entries(res.balances)) {
-            const entry = raw as BalanceApiEntry;
-            if (!entry) continue;
-            if (!entry.ok) {
-              next[id] = { ...keepKnownBalance(prev[id]), error: String(entry.error ?? "No balances") };
-              continue;
-            }
-            const sol = finiteNumber(entry.balances?.sol) ?? 0;
-            const tokenMap = normalizeFetchedTokens(entry.balances?.tokens) ?? {};
-            next[id] = { sol, tokens: tokenMap, info: infoOf(entry.balances?.tokens) ?? {}, loading: false, updatedAt: touchedAt };
-          }
-          return next;
-        });
-      } catch { /* keep the last */ }
-    };
-    void pull();
+    fetchBalances()
+      .then((res) => { if (!cancelled) setBalances((prev) => mergeFetched(prev, res.balances)); })
+      .catch(() => { /* keep the last */ });
 
     // Then live, from the API's wallet channel (`balances: true`): the first
     // page of holdings on every (re)subscribe, then each change. No poll.
@@ -339,41 +313,12 @@ export function UserWalletsProvider({ children }: { children: React.ReactNode })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walletIdsKey, chainId]);
 
-  const refreshBalances = useCallback(
-    async (walletId?: string): Promise<Record<string, WalletBalance>> => {
-      try {
-        const res = await fetchBalances(walletId ? [walletId] : undefined);
-        let nextSnapshot: Record<string, WalletBalance> = {};
-        setBalances((prev) => {
-          const next = { ...prev };
-          const touchedAt = Date.now();
-          for (const [id, raw] of Object.entries(res.balances)) {
-            const entry = raw as BalanceApiEntry;
-            if (!entry || !entry.ok) {
-              next[id] = keepKnownBalance(prev[id]);
-              continue;
-            }
-            const sol = finiteNumber(entry.balances?.sol);
-            const tokenMap = normalizeFetchedTokens(entry.balances?.tokens);
-            const cur = prev[id];
-            next[id] = {
-              sol: sol ?? finiteNumber(cur?.sol) ?? 0,
-              tokens: tokenMap ?? cur?.tokens ?? {},
-              info: infoOf(entry.balances?.tokens) ?? cur?.info ?? {},
-              loading: false,
-              updatedAt: touchedAt,
-            };
-          }
-          nextSnapshot = next;
-          return next;
-        });
-        return nextSnapshot;
-      } catch {
-        return {};
-      }
-    },
-    [],
-  );
+  const refreshBalances = useCallback(async (walletId?: string): Promise<void> => {
+    try {
+      const res = await fetchBalances(walletId ? [walletId] : undefined);
+      setBalances((prev) => mergeFetched(prev, res.balances));
+    } catch { /* keep the last */ }
+  }, []);
 
   // ── selection ────────────────────────────────────────────────────────
 
@@ -442,4 +387,32 @@ export function useUserWallets(): Value {
     throw new Error("useUserWallets must be used inside UserWalletsProvider");
   }
   return v;
+}
+
+/** Every token this chain's wallets hold, summed per mint, most valuable
+ *  first: amount, identity and value as the holding rows carry them. */
+export function useHeldTokens(): TokenHolding[] {
+  const { wallets, balances } = useUserWallets();
+  return useMemo(() => {
+    const byMint = new Map<string, TokenHolding>();
+    for (const w of wallets) {
+      const b = balances[w.id];
+      if (!b) continue;
+      for (const [mint, amount] of Object.entries(b.tokens)) {
+        if (!(amount > 0)) continue;
+        const info = b.info[mint];
+        const cur = byMint.get(mint);
+        byMint.set(mint, {
+          mint,
+          amount: (cur?.amount ?? 0) + amount,
+          decimals: 0,
+          symbol: cur?.symbol ?? info?.symbol ?? undefined,
+          name: cur?.name ?? info?.name ?? undefined,
+          image: cur?.image ?? info?.image ?? null,
+          usdValue: (cur?.usdValue ?? 0) + (info?.valueUsd ?? 0),
+        });
+      }
+    }
+    return [...byMint.values()].sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0));
+  }, [wallets, balances]);
 }

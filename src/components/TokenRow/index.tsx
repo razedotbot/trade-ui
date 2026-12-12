@@ -5,13 +5,13 @@ import { fmtMcap, fmtNum, fmtPrice, fmtSol, fmtUsd, shortAddr, tokenVolumeUsd } 
 import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { useApp } from "../../contexts/AppContext";
-import { useHiddenTokens } from "../../lib/hiddenTokens";
+import { hideToken } from "../../lib/hiddenTokens";
 import { fetchPublicMetadata } from "../../api/metadata";
 import { streamSettledDelay } from "../../lib/streamSettle";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
 import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
-import { useHiddenDevs } from "../../lib/hiddenDevs";
+import { hideDev } from "../../lib/hiddenDevs";
 import { useCardStyle } from "../../contexts/CardStyleContext";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { getActiveChain, isChainId, swapsOn } from "../../lib/chains";
@@ -678,8 +678,6 @@ function ChartCell({
 }
 
 function AvatarHideOverlay({ token }: { token: TokenEvent }) {
-  const { hide: hideToken } = useHiddenTokens();
-  const { hide: hideDev } = useHiddenDevs();
   const [hovered, setHovered] = useState(false);
 
   const onHideToken = (e: React.MouseEvent) => {

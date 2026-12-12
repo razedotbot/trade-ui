@@ -8,7 +8,7 @@ import { useClientNav } from "./ClientPages";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
 import { useIsMobile } from "../../hooks/useMediaQuery";
-import { useUserWallets } from "../../hooks/useUserWallets";
+import { useHeldTokens, useUserWallets } from "../../hooks/useUserWallets";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickSell } from "../../hooks/useQuickSell";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
@@ -227,50 +227,25 @@ function HoldingsPage() {
   const solPrice = useSolPrice() ?? 0;
   const hasLiveBalances = wallets.some((w) => (balances[w.id]?.updatedAt ?? 0) > 0);
 
-  // Every token held across all wallets, summed per mint the same way the
-  // Portfolio tab does.
-  const holdingAgg = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const w of wallets) {
-      const toks = balances[w.id]?.tokens;
-      if (!toks) continue;
-      for (const [mint, amt] of Object.entries(toks)) {
-        if (!(amt > 0) || hiddenMints.has(mint)) continue;
-        m.set(mint, (m.get(mint) ?? 0) + amt);
-      }
-    }
-    return m;
-  }, [wallets, balances, hiddenMints]);
-  // Name, symbol, image and value from the holding rows (no per-row read).
-  const holdingInfo = useMemo(() => {
-    const m = new Map<string, { symbol: string | null; name: string | null; image: string | null; valueUsd: number }>();
-    for (const w of wallets) {
-      for (const [mint, info] of Object.entries(balances[w.id]?.info ?? {})) {
-        const cur = m.get(mint);
-        m.set(mint, {
-          symbol: cur?.symbol ?? info.symbol,
-          name: cur?.name ?? info.name,
-          image: cur?.image ?? info.image,
-          valueUsd: (cur?.valueUsd ?? 0) + (info.valueUsd ?? 0),
-        });
-      }
-    }
-    return m;
-  }, [wallets, balances]);
-  const holdingMints = useMemo(() => [...holdingAgg.keys()], [holdingAgg]);
+  // Every token held across the wallets, priced live when it trades now,
+  // else at the API's value.
+  const held = useHeldTokens();
+  const holdingMints = useMemo(
+    () => held.filter((h) => !hiddenMints.has(h.mint)).map((h) => h.mint),
+    [held, hiddenMints],
+  );
   const liveMap = useLiveTradePrices(holdingMints);
   const holdingRows = useMemo(() => {
-    const out = holdingMints.map((mint) => {
-      const amount = holdingAgg.get(mint) ?? 0;
-      const lp = liveMap.get(mint)?.price ?? 0;
-      const info = holdingInfo.get(mint);
-      // The live price when the token trades now, else the API's value.
-      const usd = lp > 0 && solPrice > 0 ? lp * solPrice * amount : (info?.valueUsd ?? 0);
-      return { mint, amount, usd, info };
-    });
+    const out = held
+      .filter((h) => !hiddenMints.has(h.mint))
+      .map((h) => {
+        const lp = liveMap.get(h.mint)?.price ?? 0;
+        const usd = lp > 0 && solPrice > 0 ? lp * solPrice * h.amount : (h.usdValue ?? 0);
+        return { mint: h.mint, amount: h.amount, usd, info: { symbol: h.symbol ?? null, name: h.name ?? null, image: h.image ?? null } };
+      });
     out.sort((a, b) => b.usd - a.usd || b.amount - a.amount);
     return out;
-  }, [holdingMints, holdingAgg, holdingInfo, liveMap, solPrice]);
+  }, [held, hiddenMints, liveMap, solPrice]);
   const holdingsTotalUsd = useMemo(
     () => holdingRows.reduce((s, r) => s + r.usd, 0),
     [holdingRows],

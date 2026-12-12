@@ -30,7 +30,7 @@ import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { usePortfolioScope } from "../../hooks/usePortfolioScope";
 import { useWalletTradeStream, type StreamWallet } from "../../hooks/useWalletTradeStream";
 import { useUserWallets, type UserWallet } from "../../hooks/useUserWallets";
-import { useHiddenTokens } from "../../lib/hiddenTokens";
+import { useHiddenMints } from "../../lib/hiddenTokens";
 import { nativeSymbol } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
 import { tokenHref } from "../../lib/tokenHref";
@@ -163,7 +163,7 @@ export default function PortfolioPage() {
     },
   });
 
-  const { hiddenMints } = useHiddenTokens();
+  const hiddenMints = useHiddenMints();
 
   // Token metadata (symbol / name / image / the API's valuation) from the REST
   // scope; amounts come from the live balance cache, the reliable source.

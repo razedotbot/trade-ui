@@ -181,8 +181,12 @@ function LockWatch({ initialMinutes }: { initialMinutes: number }) {
       void auth.lock().catch(() => {}).finally(toLockScreen);
     };
 
-    // An older Trade UI kept the API key in this browser; it lives on the server now.
-    try { window.localStorage.removeItem("trade-ui.api.v1"); } catch { /* ignore */ }
+    // Older Trade UIs kept the API key, and a copy of the wallet list, in
+    // this browser; both live only on the server now.
+    try {
+      window.localStorage.removeItem("trade-ui.api.v1");
+      window.localStorage.removeItem("trade.portfolio.wallets.v3");
+    } catch { /* ignore */ }
 
     return () => {
       for (const ev of inputs) window.removeEventListener(ev, onInput, { capture: true });
