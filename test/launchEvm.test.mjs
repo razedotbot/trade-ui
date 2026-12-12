@@ -53,8 +53,11 @@ describe("evmLaunchBody", () => {
     assert.throws(() => evmLaunchBody({ chain: "robinhood", platform: "uniswapv4", amounts: [0] }, [D], { name: "A", symbol: "A" }), /liquidity/);
   });
 
-  test("Doppler and LIFT need the metadata URL; Four.meme and IGNIX say why they are not offered", () => {
-    assert.throws(() => evmLaunchBody({ chain: "base", platform: "doppler", amounts: [0.01] }, [D], { name: "A", symbol: "A" }), /metadata JSON/);
+  test("Doppler and LIFT: the router pins the metadata from the token, or takes a given URL; Four.meme and IGNIX say why they are not offered", () => {
+    assert.throws(() => evmLaunchBody({ chain: "base", platform: "doppler", amounts: [0.01] }, [D], { name: "A", symbol: "A" }), /image URL/);
+    const pinned = evmLaunchBody({ chain: "base", platform: "doppler", amounts: [0.01] }, [D], { name: "A", symbol: "A", image: "https://example.com/a.png", description: "d", twitter: "https://x.com/a" }).body;
+    assert.deepEqual(pinned.token, { name: "A", symbol: "A", description: "d", image: "https://example.com/a.png", twitter: "https://x.com/a" });
+    assert.equal("metadataUri" in pinned, false);
     const { body } = evmLaunchBody({ chain: "arc", platform: "lift", amounts: [5] }, [D], { name: "A", symbol: "A", metadataUri: "https://example.com/m.json" });
     assert.equal(body.quote, "usdc");
     assert.equal(body.metadataUri, "https://example.com/m.json");

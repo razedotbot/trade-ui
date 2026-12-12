@@ -82,7 +82,9 @@ type EvmPad = {
   note: string;
   coBuys: "bundled" | "after" | "exempt" | "none";
   quote: "native" | "usdc" | "genius" | "pons";
-  needs: Array<"image" | "description" | "metadataUri">;
+  needs: Array<"image" | "description">;
+  /** The launch router pins the metadata JSON unless a URL is given (Advanced). */
+  pins?: true;
   /** How many transactions, as the summary says it. */
   txs: string;
 };
@@ -94,8 +96,8 @@ const EVM_PADS: Record<string, EvmPad> = {
   uniswapv2: { label: "Uniswap V2", note: "Raze's own factory: a V2 pair opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
   uniswapv3: { label: "Uniswap V3", note: "Raze's own factory: a V3 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
   uniswapv4: { label: "Uniswap V4", note: "Raze's own factory: a V4 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
-  doppler: { label: "Doppler", note: "Doppler multicurve on Uniswap V4; needs your metadata JSON's URL", coBuys: "after", quote: "native", needs: ["metadataUri"], txs: "wrap and approve, launch, then one buy per wallet" },
-  lift: { label: "LIFT", note: "LIFT on Uniswap V4, quoted in USDC; needs your metadata JSON's URL", coBuys: "after", quote: "usdc", needs: ["metadataUri"], txs: "approve, launch, then one buy per wallet" },
+  doppler: { label: "Doppler", note: "Doppler multicurve on Uniswap V4; Raze pins the metadata", coBuys: "after", quote: "native", needs: ["image"], pins: true, txs: "wrap and approve, launch, then one buy per wallet" },
+  lift: { label: "LIFT", note: "LIFT on Uniswap V4, quoted in USDC; Raze pins the metadata", coBuys: "after", quote: "usdc", needs: ["image"], pins: true, txs: "approve, launch, then one buy per wallet" },
 };
 /** Launchpads the router builds that Trade UI cannot fill, and why. */
 const EVM_UNSUPPORTED: Record<string, string> = {
@@ -420,9 +422,8 @@ export default function BundlerPage() {
   if (!draft.name.trim()) missing.push("a name");
   if (!draft.symbol.trim()) missing.push("a ticker");
   const needs = isEvm ? pad?.needs ?? [] : ["image" as const];
-  if (needs.includes("image") && !draft.image.trim() && !metadataUri.trim()) missing.push("an image URL");
+  if (needs.includes("image") && !draft.image.trim() && !((!isEvm || pad?.pins) && metadataUri.trim())) missing.push("an image URL");
   if (needs.includes("description") && !draft.description.trim()) missing.push("a description");
-  if (needs.includes("metadataUri") && !metadataUri.trim()) missing.push("the metadata JSON's URL");
   if (liquidity === null || (pad && /^uniswapv/.test(evmPlatform) && !(liquidity > 0))) missing.push("the pool's liquidity");
   if (evmPlatform === "flap" && isEvm && !(Number(draft.flapBuyTaxPct) > 0 || Number(draft.flapSellTaxPct) > 0)) missing.push("a buy or a sell tax");
   const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !(job && !job.done);
@@ -704,11 +705,6 @@ export default function BundlerPage() {
                   </Label>
                 </div>
               )}
-              {isEvm && pad?.needs.includes("metadataUri") && (
-                <Label text="Metadata URL" hint="the token's metadata JSON (name, symbol, image…), https:// or ipfs://">
-                  <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
-                </Label>
-              )}
               {isPons && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <Label text="Pair" hint="eth, USDG, a stock ticker…">
@@ -754,6 +750,8 @@ export default function BundlerPage() {
                 hint={isEvm
                   ? evmPlatform === "flap"
                     ? "a public https URL; pinned on Flap's IPFS with the description and links"
+                    : pad?.pins
+                    ? uploads ? "click the logo to upload, or a public http(s) / ipfs URL; Raze pins it on IPFS with the description and links" : "a public http(s) or ipfs URL; Raze pins it on IPFS with the description and links"
                     : uploads ? "click the logo to upload, or a public http(s) / ipfs URL" : "a public http(s) or ipfs URL"
                   : uploads
                     ? "click the logo to upload, or a public http(s) / ipfs URL; Raze puts it on IPFS"
@@ -814,7 +812,7 @@ export default function BundlerPage() {
               </div>
               {showAdvanced && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {!pad?.needs.includes("metadataUri") && <Label text="Metadata URI" hint="skips Raze's IPFS upload">
+                  {(!isEvm || pad?.pins) && <Label text="Metadata URI" hint="skips Raze's IPFS upload">
                     <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
                   </Label>}
                   {!isEvm && draft.platform !== "meteora" && (

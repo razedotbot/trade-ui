@@ -60,9 +60,12 @@ export const EVM_LAUNCHPADS = {
   uniswapv2: { label: "Uniswap V2", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V2 pair with your liquidity" },
   uniswapv3: { label: "Uniswap V3", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V3 pool with your liquidity" },
   uniswapv4: { label: "Uniswap V4", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V4 pool with your liquidity" },
-  doppler: { label: "Doppler", coBuys: "after", quote: "native", needs: ["metadataUri"], note: "Doppler multicurve on Uniswap V4" },
-  lift: { label: "LIFT", coBuys: "after", quote: "usdc", needs: ["metadataUri"], note: "LIFT on Uniswap V4, quoted in USDC" },
+  doppler: { label: "Doppler", coBuys: "after", quote: "native", needs: ["image"], note: "Doppler multicurve on Uniswap V4; the launch router pins the metadata" },
+  lift: { label: "LIFT", coBuys: "after", quote: "usdc", needs: ["image"], note: "LIFT on Uniswap V4, quoted in USDC; the launch router pins the metadata" },
 };
+
+/** Launchpads where the launch router pins the metadata JSON unless a URL is given. */
+const PINNED = { doppler: true, lift: true };
 
 /** Launchpads the router builds that this Trade UI cannot fill, and why. */
 export const EVM_UNSUPPORTED = {
@@ -120,11 +123,8 @@ export function evmLaunchBody(form, addresses, token) {
   if (pad.coBuys === "none" && amounts.slice(1).some((a) => a > 0)) {
     throw bad(`On ${pad.label} only the deployer buys in the launch: the other wallets buy after it, from the token page`);
   }
-  if (pad.needs.includes("image") && !token.image) throw bad(`${pad.label} needs an image URL`);
+  if (pad.needs.includes("image") && !token.image && !(platform in PINNED && token.metadataUri)) throw bad(`${pad.label} needs an image URL`);
   if (pad.needs.includes("description") && !token.description) throw bad(`${pad.label} needs a description`);
-  if (pad.needs.includes("metadataUri") && !token.metadataUri) {
-    throw bad(`${pad.label} needs the URL of the token's metadata JSON (Advanced → Metadata URI): the launch router does not host it on this chain`);
-  }
   const coBuyers = amounts.slice(1).some((a) => a > 0);
   const slippageBps = whole(form.slippageBps, "Slippage", 0, 5000, coBuyers || amounts[0] > 0 ? 1500 : undefined);
   const name = { name: token.name, symbol: token.symbol };
@@ -192,7 +192,9 @@ export function evmLaunchBody(form, addresses, token) {
     }
     case "doppler":
     case "lift": {
-      Object.assign(body, { amounts, token: name, metadataUri: token.metadataUri });
+      // Without a metadata URL the router pins one from the token's fields.
+      Object.assign(body, { amounts, token: { ...name, description: token.description, image: token.image, ...socials } });
+      if (token.metadataUri) body.metadataUri = token.metadataUri;
       if (slippageBps != null) body.slippageBps = slippageBps;
       if (coBuyers) body.coBuysAfterLaunch = true;
       if (platform === "lift") body.quote = "usdc";

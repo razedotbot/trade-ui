@@ -336,8 +336,8 @@ the vault signs, your RPC sends.
 | BNB Chain | Genius (BNB, USDT or USDC) | The deployer only |
 | Base | Clanker v4 | Every wallet, inside the deploy, paid by the deployer |
 | Robinhood Chain, Arc, Ethereum | Raze's own Uniswap V2 / V3 / V4 factory (your liquidity, LP burned or to you) | The deployer in the launch, then each wallet's own buy |
-| Ethereum, Base, Robinhood Chain | Doppler (needs your metadata JSON's URL) | The deployer in the launch, then each wallet's own buy |
-| Arc | LIFT, in USDC (needs your metadata JSON's URL) | The deployer in the launch, then each wallet's own buy |
+| Ethereum, Base, Robinhood Chain | Doppler (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
+| Arc | LIFT, in USDC (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
 
 On the EVM chains the server checks every transaction the router built before
 a key signs it: from a wallet of this launch, on this chain, a plain EIP-1559
