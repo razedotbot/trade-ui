@@ -43,14 +43,14 @@ export interface PlanIo {
 const SOL = "So11111111111111111111111111111111111111112";
 
 /** `n` UI units → raw, through its decimal text (0.1 SOL = 100,000,000). */
-function uiToRaw(n: number, decimals: number): bigint {
+export function uiToRaw(n: number, decimals: number): bigint {
   const t = n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
   const m = /^(\d+)(?:\.(\d+))?$/.exec(t);
   if (!m) return 0n;
   return BigInt(m[1] + (m[2] ?? "").slice(0, decimals).padEnd(decimals, "0"));
 }
 
-const positive = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+export const positive = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
 export async function planTrade(body: TradeBody, io: PlanIo): Promise<SwapPlan> {
   const exactOut = body.swapMode === "exactOut";

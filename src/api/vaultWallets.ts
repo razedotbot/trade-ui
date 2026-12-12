@@ -42,13 +42,6 @@ export function evmWallet(walletId: string): { id: string; address: string } {
   return { id: w.id, address: w.address };
 }
 
-/** Solana wallets that can sign, from the last list the server returned. */
-export function solanaSigners(): Array<{ id: string; pubkey: string; label: string | null }> {
-  return cachedWallets()
-    .filter((w) => w.family === "sol")
-    .map((w) => ({ id: w.id, pubkey: w.address, label: w.label }));
-}
-
 /** The Solana wallet a trade signs with. Throws a sentence the trader can act on. */
 export function solanaWallet(walletId: string): { id: string; address: string } {
   const w = cachedWallets().find((x) => x.id === walletId);

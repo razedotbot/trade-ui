@@ -7,13 +7,11 @@
  * The quote on screen is the one that is built: the floor shown is the floor
  * the program enforces, and a quote older than 10 s is never built.
  */
-import React, { useEffect, useMemo, useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { TokenIcon } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
 import { useSolPrice } from "../../hooks/useSolPrice";
 import { useUserWallets } from "../../hooks/useUserWallets";
-import { solanaSigners } from "../../api/vaultWallets";
-import { solanaSigner } from "../../api/localTrade";
 import { explorerTxUrl } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
 import { FALLBACK_VENUES, fetchVenues, tokenBalanceRaw } from "../../lib/swap/client";
@@ -35,10 +33,8 @@ import { useClientNav } from "../shell/ClientPages";
 import { TokenPicker } from "./TokenPicker";
 import { STABLES, tokenFor, type SwapToken } from "./tokens";
 import { useTokenImages } from "../../hooks/useTokenImages";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SLIPPAGE_PRESETS, STAGE_LABEL, useDebounced } from "./parts";
 
-const SLIPPAGE_PRESETS = [10, 50, 100]; // bps
-/** A quote older than this is not built: wait for the next one. */
-const MAX_QUOTE_AGE_MS = 10_000;
 /** Left in the wallet by "Max" on SOL: fees and a new token account's rent. */
 const SOL_RESERVE_LAMPORTS = 10_000_000n;
 
@@ -49,31 +45,9 @@ const STATUS_LABEL: Record<QuoteStatus, string> = {
   error: "Retrying",
 };
 
-const STAGE_LABEL: Record<SwapStage, string> = {
-  quote: "Quoting…",
-  sign: "Building, signing, sending…",
-  confirm: "Confirming…",
-};
-
-function fmt(n: number): string {
-  if (!isFinite(n)) return "—";
-  const abs = Math.abs(n);
-  const frac = abs >= 1000 ? 2 : abs >= 1 ? 4 : 6;
-  return n.toLocaleString("en-US", { maximumFractionDigits: frac });
-}
-
 function fmtUsd(n: number | null): string {
   if (n == null || !isFinite(n)) return "";
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: n >= 1 ? 2 : 4 })}`;
-}
-
-/** Raw units → the exact decimal text for the amount field. */
-function rawToText(raw: bigint, decimals: number): string {
-  if (raw <= 0n) return "";
-  const s = raw.toString().padStart(decimals + 1, "0");
-  const int = s.slice(0, s.length - decimals);
-  const frac = s.slice(s.length - decimals).replace(/0+$/, "");
-  return frac ? `${int}.${frac}` : int;
 }
 
 function venueHue(name: string): number {
@@ -86,42 +60,6 @@ function impactColor(bps: number): string {
   if (bps >= 500) return "var(--sell)";
   if (bps >= 100) return "var(--amber, #F2C86B)";
   return "var(--paper-2)";
-}
-
-const box: React.CSSProperties = {
-  background: "var(--ink-0)",
-  border: "1px solid var(--line-soft)",
-  borderRadius: 10,
-  padding: "12px 14px",
-};
-
-const chip: React.CSSProperties = {
-  padding: "4px 8px",
-  background: "var(--ink-2)",
-  border: "1px solid var(--line-soft)",
-  borderRadius: 6,
-  color: "var(--paper-2)",
-  fontSize: 11,
-  fontFamily: "var(--font-mono)",
-  cursor: "pointer",
-};
-
-const micro: React.CSSProperties = {
-  fontSize: 9.5,
-  fontWeight: 700,
-  letterSpacing: 0.9,
-  textTransform: "uppercase",
-  color: "var(--paper-4)",
-};
-
-function DRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "3px 0" }}>
-      <span style={{ color: "var(--paper-3)" }}>{label}</span>
-      <span style={{ flex: 1, borderBottom: "1px dotted var(--line-soft)", transform: "translateY(3px)" }} />
-      <span style={{ color: "var(--paper)", fontFamily: "var(--font-mono)" }}>{children}</span>
-    </div>
-  );
 }
 
 function TokenButton({ token, onClick }: { token: SwapToken; onClick: () => void }) {
@@ -156,7 +94,7 @@ export function SwapCard() {
   const [inputMint, setInputMint] = useState(SOL_MINT);
   const [outputMint, setOutputMint] = useState(USDC_MINT);
   const [amountText, setAmountText] = useState("0.1");
-  const [debounced, setDebounced] = useState(amountText);
+  const [debounced, setDebounced] = useDebounced(amountText);
   const [slippageBps, setSlippageBps] = useState(50);
   const [slipCustom, setSlipCustom] = useState("");
   const [invertRate, setInvertRate] = useState(false);
@@ -169,44 +107,20 @@ export function SwapCard() {
   const [stage, setStage] = useState<SwapStage | null>(null);
   const [balance, setBalance] = useState<{ key: string; raw: bigint } | null>(null);
   const [balanceTick, setBalanceTick] = useState(0);
-  // Vault wallets with a key (Solana), from the last list.
-  const [locals, setLocals] = useState<Array<{ id: string; pubkey: string; label: string | null }>>([]);
-
-  useEffect(() => {
-    setLocals(solanaSigners());
-  }, [userWallets.wallets]);
-
   useEffect(() => {
     fetchVenues().then(setVenues).catch(() => { /* keep the fallback list */ });
   }, []);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(amountText), 300);
-    return () => clearTimeout(t);
-  }, [amountText]);
 
   // ── who pays ──────────────────────────────────────────────────────────
-  const options = useMemo(
-    () => locals.map((w) => ({ id: w.id, label: w.label || `Wallet ${shortAddr(w.pubkey, 4)}`, pubkey: w.pubkey })),
-    [locals],
+  // The card shows on Solana only: the wallets are the vault's Solana ones.
+  const options = userWallets.wallets;
+  const defaultId = userWallets.activeWallets[0]?.id ?? options[0]?.id ?? null;
+  const chosen = options.find((o) => o.id === signerId) ?? options.find((o) => o.id === defaultId) ?? null;
+  const signer: SwapSigner | null = useMemo(
+    () => (chosen ? { kind: "vault", walletId: chosen.id, owner: chosen.pubkey } : null),
+    [chosen],
   );
-  const defaultId = useMemo(() => {
-    const activeLocal = userWallets.activeWallets.find((w) => locals.some((l) => l.id === w.id));
-    if (activeLocal) return activeLocal.id;
-    return locals[0]?.id ?? null;
-  }, [userWallets.activeWallets, locals]);
-  const chosenId = signerId && options.some((o) => o.id === signerId) ? signerId : defaultId;
-  const chosen = options.find((o) => o.id === chosenId) ?? null;
-  const signer: SwapSigner | null = useMemo(() => {
-    if (!chosenId) return null;
-    try {
-      return solanaSigner(chosenId);
-    } catch {
-      return null;
-    }
-    // locals: the vault list the signer is read from
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chosenId, locals]);
 
   // ── the quote ─────────────────────────────────────────────────────────
   const inDec = useMintDecimals(inputMint);
@@ -313,7 +227,7 @@ export function SwapCard() {
       pushToast({ title: "STALE QUOTE", body: "Wait for a fresh quote, then swap.", tone: "sell" });
       return;
     }
-    const what = `${fmt(uiIn)} ${inTok.symbol} → ${fmt(uiOut)} ${outTok.symbol}`;
+    const what = `${fmtAmount(uiIn)} ${inTok.symbol} → ${fmtAmount(uiOut)} ${outTok.symbol}`;
     try {
       const res = await executeSwap(
         signer,
@@ -375,7 +289,7 @@ export function SwapCard() {
           <span style={micro}>You pay</span>
           {held !== null && inDec !== null && (
             <span style={{ fontSize: 11, color: "var(--paper-3)", fontFamily: "var(--font-mono)" }}>
-              {fmt(toUi(held, inDec))} {inTok.symbol}
+              {fmtAmount(toUi(held, inDec))} {inTok.symbol}
               <button type="button" onClick={setMax} style={{ ...chip, marginLeft: 6, padding: "1px 6px", fontSize: 10 }}>Max</button>
             </span>
           )}
@@ -428,7 +342,7 @@ export function SwapCard() {
             color: q.noRoute ? "var(--paper-4)" : "var(--paper)",
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           }}>
-            {quoting ? "…" : q.noRoute ? noRouteText : uiOut > 0 ? fmt(uiOut) : "—"}
+            {quoting ? "…" : q.noRoute ? noRouteText : uiOut > 0 ? fmtAmount(uiOut) : "—"}
           </div>
           <TokenButton token={outTok} onClick={() => setPickerFor("out")} />
         </div>
@@ -442,7 +356,7 @@ export function SwapCard() {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 11.5 }}>
         {rate > 0 ? (
           <button type="button" onClick={() => setInvertRate(!invertRate)} title="Invert" style={{ ...chip, background: "transparent", border: 0, padding: 0, color: "var(--paper-2)" }}>
-            1 {invertRate ? outTok.symbol : inTok.symbol} ≈ <b>{fmt(invertRate ? 1 / rate : rate)}</b> {invertRate ? inTok.symbol : outTok.symbol} ⇄
+            1 {invertRate ? outTok.symbol : inTok.symbol} ≈ <b>{fmtAmount(invertRate ? 1 / rate : rate)}</b> {invertRate ? inTok.symbol : outTok.symbol} ⇄
           </button>
         ) : (
           <span style={{ color: "var(--paper-4)" }}>
@@ -466,9 +380,9 @@ export function SwapCard() {
 
       {detailsOpen && (
         <div style={{ ...box, padding: "8px 14px" }}>
-          <DRow label="Rate">{rate > 0 ? `1 ${inTok.symbol} = ${fmt(rate)} ${outTok.symbol}` : "—"}</DRow>
+          <DRow label="Rate">{rate > 0 ? `1 ${inTok.symbol} = ${fmtAmount(rate)} ${outTok.symbol}` : "—"}</DRow>
           <DRow label="Price impact"><span style={{ color: impactColor(impactBps) }}>{quote ? `${(impactBps / 100).toFixed(2)}%` : "—"}</span></DRow>
-          <DRow label="Min. received">{minReceived > 0 ? `${fmt(minReceived)} ${outTok.symbol}` : "—"}</DRow>
+          <DRow label="Min. received">{minReceived > 0 ? `${fmtAmount(minReceived)} ${outTok.symbol}` : "—"}</DRow>
           <DRow label="Max slippage">
             <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
               <input
@@ -494,12 +408,12 @@ export function SwapCard() {
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5 }}>
           <span style={micro}>Pay from</span>
           <select
-            value={chosenId ?? ""}
+            value={chosen?.id ?? ""}
             onChange={(e) => setSignerId(e.target.value)}
             style={{ flex: 1, minWidth: 0, padding: "5px 8px", background: "var(--ink-2)", border: "1px solid var(--line-soft)", borderRadius: 6, color: "var(--paper)", fontSize: 12 }}
           >
             {options.map((o) => (
-              <option key={o.id} value={o.id}>{o.label} · {shortAddr(o.pubkey, 4)}</option>
+              <option key={o.id} value={o.id}>{o.displayLabel} · {shortAddr(o.pubkey, 4)}</option>
             ))}
           </select>
         </div>
@@ -552,7 +466,7 @@ export function SwapCard() {
                     {label}
                     {legs.length > 1 && <span style={{ color: "var(--paper-4)", fontFamily: "var(--font-mono)" }}>{(leg.bps / 100).toFixed(0)}%</span>}
                   </span>
-                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--paper-2)" }}>{fmt(out)}</span>
+                  <span style={{ fontFamily: "var(--font-mono)", color: "var(--paper-2)" }}>{fmtAmount(out)}</span>
                   <span style={{ gridColumn: "1 / -1", height: 3, background: "var(--ink-2)", borderRadius: 2 }}>
                     <span style={{ display: "block", height: 3, width: `${rel}%`, background: `oklch(0.74 0.15 ${venueHue(label)})`, borderRadius: 2 }} />
                   </span>

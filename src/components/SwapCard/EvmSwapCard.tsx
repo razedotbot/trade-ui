@@ -8,7 +8,7 @@
  *
  * Exact-in only, like the router: you set what you pay.
  */
-import React, { useEffect, useMemo, useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { CHAINS, explorerTxUrl, type ChainId } from "../../lib/chains";
@@ -20,74 +20,16 @@ import { evmMintId, evmRouteLabel, evmRoutes, vault } from "../../lib/vault/clie
 import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { useTokenImages } from "../../hooks/useTokenImages";
 import { QuoteAssetIcon, TokenIcon } from "../atoms";
+import type { SwapStage } from "../../lib/swap/execute";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SLIPPAGE_PRESETS, STAGE_LABEL, useDebounced } from "./parts";
 
-const SLIPPAGE_PRESETS = [10, 50, 100]; // bps
-/** A preview quote older than this is not traded: a fresh one is asked. */
-const MAX_QUOTE_AGE_MS = 10_000;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const CUSTOM = "custom";
-
-type Stage = "quote" | "sign" | "confirm";
-const STAGE_LABEL: Record<Stage, string> = {
-  quote: "Quoting…",
-  sign: "Building, signing, sending…",
-  confirm: "Confirming…",
-};
-
-function fmt(n: number): string {
-  if (!isFinite(n)) return "—";
-  const abs = Math.abs(n);
-  return n.toLocaleString("en-US", { maximumFractionDigits: abs >= 1000 ? 2 : abs >= 1 ? 4 : 8 });
-}
-
-function rawToText(raw: bigint, decimals: number): string {
-  if (raw <= 0n) return "";
-  const s = raw.toString().padStart(decimals + 1, "0");
-  const int = s.slice(0, s.length - decimals);
-  const frac = s.slice(s.length - decimals).replace(/0+$/, "");
-  return frac ? `${int}.${frac}` : int;
-}
-
-const box: React.CSSProperties = {
-  background: "var(--ink-0)",
-  border: "1px solid var(--line-soft)",
-  borderRadius: 10,
-  padding: "12px 14px",
-};
-
-const chip: React.CSSProperties = {
-  padding: "4px 8px",
-  background: "var(--ink-2)",
-  border: "1px solid var(--line-soft)",
-  borderRadius: 6,
-  color: "var(--paper-2)",
-  fontSize: 11,
-  fontFamily: "var(--font-mono)",
-  cursor: "pointer",
-};
-
-const micro: React.CSSProperties = {
-  fontSize: 9.5,
-  fontWeight: 700,
-  letterSpacing: 0.9,
-  textTransform: "uppercase",
-  color: "var(--paper-4)",
-};
 
 const field: React.CSSProperties = {
   flex: 1, minWidth: 0, background: "transparent", border: 0, outline: "none",
   color: "var(--paper)", fontFamily: "var(--font-mono)",
 };
-
-function DRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, padding: "3px 0" }}>
-      <span style={{ color: "var(--paper-3)" }}>{label}</span>
-      <span style={{ flex: 1, borderBottom: "1px dotted var(--line-soft)", transform: "translateY(3px)" }} />
-      <span style={{ color: "var(--paper)", fontFamily: "var(--font-mono)" }}>{children}</span>
-    </div>
-  );
-}
 
 /** A side of the swap: one of the chain's known quote assets, or a token by address. */
 function TokenSelect({ chain, choice, address, onChoice, onAddress }: {
@@ -157,17 +99,13 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const [toChoice, setToChoice] = useState(known[1]?.label ?? CUSTOM);
   const [toAddr, setToAddr] = useState("");
   const [amountText, setAmountText] = useState("");
-  const [debounced, setDebounced] = useState(amountText);
+  const [debounced, setDebounced] = useDebounced(amountText);
   const [slippageBps, setSlippageBps] = useState(50);
   const [signerId, setSignerId] = useState<string | null>(null);
-  const [stage, setStage] = useState<Stage | null>(null);
+  const [stage, setStage] = useState<SwapStage | null>(null);
   const [held, setHeld] = useState<{ key: string; raw: bigint } | null>(null);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(amountText), 300);
-    return () => clearTimeout(t);
-  }, [amountText]);
 
   const signers = userWallets.wallets;
   const defaultId = userWallets.activeWallets[0]?.id ?? signers[0]?.id ?? null;
@@ -215,7 +153,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
 
   async function doSwap() {
     if (!chosen || !tokenIn || !tokenOut || amountRaw === null) return;
-    const what = `${fmt(uiIn)} ${inLabel} → ${outLabel}`;
+    const what = `${fmtAmount(uiIn, 8)} ${inLabel} → ${outLabel}`;
     try {
       let quoteToken = quoteMatches && Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS ? quote!.quoteToken : null;
       if (!quoteToken) {
@@ -275,7 +213,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
           <span style={micro}>You pay</span>
           {balance !== null && inDec !== null && (
             <span style={{ fontSize: 11, color: "var(--paper-3)", fontFamily: "var(--font-mono)" }}>
-              {fmt(toUi(balance, inDec))} {inLabel}
+              {fmtAmount(toUi(balance, inDec), 8)} {inLabel}
               {tokenIn !== "native" && (
                 <button type="button" onClick={() => { const t = rawToText(balance, inDec); setAmountText(t); setDebounced(t); }}
                   style={{ ...chip, marginLeft: 6, padding: "1px 6px", fontSize: 10 }}>Max</button>
@@ -300,14 +238,14 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
         <div style={{ marginBottom: 6 }}><span style={micro}>You receive</span></div>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span style={{ ...field, fontSize: 26, color: uiOut > 0 ? "var(--paper)" : "var(--paper-4)" }}>
-            {uiOut > 0 ? fmt(uiOut) : q.status === "connecting" ? "…" : "0"}
+            {uiOut > 0 ? fmtAmount(uiOut, 8) : q.status === "connecting" ? "…" : "0"}
           </span>
           <TokenSelect chain={chain} choice={toChoice} address={toAddr} onChoice={setToChoice} onAddress={setToAddr} />
         </div>
       </div>
 
       <div style={{ ...box, padding: "8px 14px" }}>
-        <DRow label="Minimum received">{quoteMatches && outDec !== null ? `${fmt(minOut)} ${outLabel}` : "—"}</DRow>
+        <DRow label="Minimum received">{quoteMatches && outDec !== null ? `${fmtAmount(minOut, 8)} ${outLabel}` : "—"}</DRow>
         <DRow label="Route">
           {quote && quoteMatches ? evmRouteLabel(quote) : "—"}
         </DRow>

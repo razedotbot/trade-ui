@@ -21,7 +21,7 @@ export function clampSlippageBps(bps: number | undefined): number {
   return Number.isFinite(bps) ? Math.min(10_000, Math.max(0, Math.round(bps!))) : DEFAULT_SLIPPAGE_BPS;
 }
 
-export function solanaSigner(walletId: string): SwapSigner {
+function solanaSigner(walletId: string): SwapSigner {
   const w = solanaWallet(walletId);
   return { kind: "vault", walletId: w.id, owner: w.address };
 }

@@ -5,7 +5,7 @@
  * tokens (an amount or a share of the holding). Pure: the chain reads come in
  * through `io`, so the tests drive it with fixed numbers.
  */
-import type { TradeBody } from "../swap/plan";
+import { positive, uiToRaw, type TradeBody } from "../swap/plan.ts";
 
 /** `native`, or a token's 0x address. */
 export type EvmToken = string;
@@ -28,16 +28,6 @@ const NATIVE_DECIMALS = 18;
 
 export const EXACT_OUT_EVM =
   "On EVM chains the router quotes exact amounts in: enter what to spend (buy) or what to sell";
-
-/** `n` UI units → raw, through its decimal text (0.1 ETH = 10^17). */
-function uiToRaw(n: number, decimals: number): bigint {
-  const t = n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(t);
-  if (!m) return 0n;
-  return BigInt(m[1] + (m[2] ?? "").slice(0, decimals).padEnd(decimals, "0"));
-}
-
-const positive = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
 function token(address: string | undefined, what: string): EvmToken {
   if (!address) return "native";

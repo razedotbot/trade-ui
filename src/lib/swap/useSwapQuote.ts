@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fetchQuote, mintDecimals } from "./client";
 import { classifyQuoteError, toQuoteView, type QuoteView } from "./quote";
+import { pollQuotes } from "./poll";
 
 export type QuoteStatus = "connecting" | "live" | "idle" | "error";
 
@@ -33,9 +34,7 @@ interface SwapQuoteParams {
   pollMs?: number;
 }
 
-/** The router has no push stream for quotes, so REST is the transport: a fresh
- *  quote every `pollMs` while the page is visible, never two in flight, and the
- *  first one at once on any parameter change. */
+/** How often the Solana router is asked for a fresh quote (pollQuotes). */
 export const QUOTE_POLL_MS = 800;
 
 const IDLE: SwapQuoteState = {
@@ -83,17 +82,10 @@ export function useSwapQuote(params: SwapQuoteParams): SwapQuoteState {
       slippageBps: params.slippageBps,
       excludeDexes: params.excludeDexes,
     };
-    let cancelled = false;
-    let inFlight: AbortController | null = null;
-
-    const pollOnce = async () => {
-      if (cancelled || inFlight) return;
-      const ctl = new AbortController();
-      inFlight = ctl;
-      const timeout = setTimeout(() => ctl.abort(), 10_000);
+    return pollQuotes(async (signal, stopped) => {
       try {
-        const r = await fetchQuote(req, ctl.signal);
-        if (cancelled) return;
+        const r = await fetchQuote(req, signal);
+        if (stopped()) return;
         if (r.ok) {
           const view = toQuoteView(r.quote);
           setState((s) => ({
@@ -125,23 +117,12 @@ export function useSwapQuote(params: SwapQuoteParams): SwapQuoteState {
           }));
         }
       } catch (e) {
-        if (!cancelled) {
+        if (!stopped()) {
           const aborted = (e as Error)?.name === "AbortError";
           setState((s) => ({ ...s, status: "error", error: aborted ? "Router timed out, retrying…" : "Router unreachable, retrying…" }));
         }
-      } finally {
-        clearTimeout(timeout);
-        if (inFlight === ctl) inFlight = null;
       }
-    };
-
-    void pollOnce();
-    const timer = setInterval(pollOnce, pollMs);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      inFlight?.abort();
-    };
+    }, pollMs);
     // `key` covers every request field; `paused` stops and resumes the loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, params.paused]);

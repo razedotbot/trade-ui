@@ -4,6 +4,7 @@ import { ApiError, evmRoutes, type EvmQuote } from "../vault/client";
 import { evmDecimals } from "./trade";
 import type { ChainId } from "../chains";
 import type { EvmToken } from "./plan";
+import { pollQuotes } from "../swap/poll";
 
 interface EvmQuoteState {
   status: "idle" | "connecting" | "live" | "error";
@@ -17,9 +18,8 @@ interface EvmQuoteState {
 
 const IDLE: EvmQuoteState = { status: "idle", quote: null, noRoute: false, error: null, updatedAt: 0 };
 
-/** The router has no push stream for quotes, so REST is the transport, as on
- *  Solana (useSwapQuote): a fresh quote every `pollMs` while the panel is in
- *  use, never two in flight, the first one at once on any change. */
+/** The EVM router's live quote: a fresh one every `pollMs` while the panel is
+ *  in use, the first at once on any change (pollQuotes). */
 export function useEvmQuote(params: {
   chain: ChainId;
   tokenIn: EvmToken | null;
@@ -40,21 +40,15 @@ export function useEvmQuote(params: {
     }
     setState((s) => ({ ...s, status: s.quote ? s.status : "connecting", noRoute: false }));
     if (paused) return;
-    let cancelled = false;
-    let inFlight: AbortController | null = null;
-    const pollOnce = async () => {
-      if (cancelled || inFlight) return;
-      const ctl = new AbortController();
-      inFlight = ctl;
-      const timeout = setTimeout(() => ctl.abort(), 10_000);
+    return pollQuotes(async (signal, stopped) => {
       try {
         const quote = await evmRoutes.quote(
           { chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountIn.toString(), slippageBps: Math.min(5000, slippageBps) },
-          ctl.signal,
+          signal,
         );
-        if (!cancelled) setState({ status: "live", quote, noRoute: false, error: null, updatedAt: Date.now() });
+        if (!stopped()) setState({ status: "live", quote, noRoute: false, error: null, updatedAt: Date.now() });
       } catch (e) {
-        if (cancelled) return;
+        if (stopped()) return;
         if (e instanceof ApiError && e.code === "no_route") {
           setState({ status: "live", quote: null, noRoute: true, error: null, updatedAt: Date.now() });
         } else {
@@ -62,18 +56,8 @@ export function useEvmQuote(params: {
           // Keep the last quote on screen: the transport failed, not the pair.
           setState((s) => ({ ...s, status: "error", error: aborted ? "Router timed out, retrying…" : (e as Error).message }));
         }
-      } finally {
-        clearTimeout(timeout);
-        if (inFlight === ctl) inFlight = null;
       }
-    };
-    void pollOnce();
-    const timer = setInterval(pollOnce, pollMs);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-      inFlight?.abort();
-    };
+    }, pollMs);
   }, [chain, tokenIn, tokenOut, amountIn, slippageBps, paused, pollMs]);
 
   return state;
