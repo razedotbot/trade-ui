@@ -1,18 +1,12 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React from "react";
 import { useTopTraders } from "../../hooks/useTopTraders";
-import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
-import { useApp } from "../../contexts/AppContext";
 import { fmtNum } from "../../lib/format";
-import { Icon, SolSymbol, Tooltip } from "../atoms";
-import { WalletLabel } from "../../hooks/useWalletLabels";
+import { SolSymbol } from "../atoms";
 import type { TopTrader } from "../../types";
-import { useCopy } from "../../lib/clipboard";
-import styles from "./styles.module.css";
+import { RankCell, styles, WalletCell, WalletTable } from "../WalletTable";
 
-const CHUNK = 30;
-const COL_COUNT = 6;
 
 interface Props {
   mint?: string | null;
@@ -30,74 +24,20 @@ export function TopTradersTable({
   const mint = mintProp ?? selectedMint;
   const { traders, loading, error } = useTopTraders(mint);
 
-  const [visible, setVisible] = useState(CHUNK);
-  useEffect(() => { setVisible(CHUNK); }, [mint]);
-
-  const sliced = useMemo(() => traders.slice(0, visible), [traders, visible]);
-  const hasMore = visible < traders.length;
-
-  const { sentinelRef, rootRef } = useInfiniteScroll<HTMLTableRowElement, HTMLDivElement>(
-    () => setVisible((v) => Math.min(v + CHUNK, traders.length)),
-    hasMore && !loading
-  );
-
   return (
-    <div className={styles.container}>
-      <div className={styles.tableWrap} ref={rootRef}>
-        <table className={`${styles.table} table-cards`}>
-          <colgroup>
-            <col className={styles.cRank} />
-            <col className={styles.cWallet} />
-            <col className={styles.cNum} />
-            <col className={styles.cNum} />
-            <col className={styles.cPnl} />
-            <col className={styles.cHeld} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className={styles.thLeft}>#</th>
-              <th className={styles.thLeft}>Wallet</th>
-              <th className={styles.thRight}>Bought</th>
-              <th className={styles.thRight}>Sold</th>
-              <th className={styles.thRight}>R. PnL</th>
-              <th className={styles.thRight}>Held</th>
-            </tr>
-          </thead>
-          <tbody>
-            {error && <tr><td colSpan={COL_COUNT} className={styles.error}>{error}</td></tr>}
-            {loading && Array.from({ length: 12 }).map((_, i) => (
-              <tr key={i} className={styles.skRow}>
-                {Array.from({ length: COL_COUNT }).map((__, j) => (
-                  <td key={j}><div className="skeleton" style={{ height: 12, borderRadius: 3 }} /></td>
-                ))}
-              </tr>
-            ))}
-            {!loading && traders.length === 0 && !error && (
-              <tr>
-                <td colSpan={COL_COUNT} className={styles.empty}>
-                  <span className={styles.emptyIcon}>{Icon.chart(20)}</span>
-                  {mint ? "No trader data yet" : "Select a token"}
-                </td>
-              </tr>
-            )}
-            {sliced.map((t, i) => (
-              <TraderRow
-                key={t.trader}
-                rank={i + 1}
-                trader={t}
-                supply={supply}
-                onAddressClick={onAddressClick}
-              />
-            ))}
-            {hasMore && (
-              <tr ref={sentinelRef}>
-                <td colSpan={COL_COUNT} className={styles.sentinel} />
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <WalletTable
+      rows={traders}
+      rowKey={(t) => t.trader}
+      resetKey={mint}
+      pnlLabel="R. PnL"
+      wide
+      loading={loading}
+      error={error}
+      emptyText={mint ? "No trader data yet" : "Select a token"}
+      renderRow={(t, i) => (
+        <TraderRow rank={i + 1} trader={t} supply={supply} onAddressClick={onAddressClick} />
+      )}
+    />
   );
 }
 
@@ -112,9 +52,6 @@ const TraderRow = React.memo(function TraderRow({
   supply: number;
   onAddressClick?: (a: string) => void;
 }) {
-  const { openWalletModal } = useApp();
-  const [copied, copy] = useCopy();
-  const copyAddress = () => void copy(trader.trader);
 
   const buySol        = trader.buySol        ?? 0;
   const sellSol       = trader.sellSol       ?? 0;
@@ -132,63 +69,15 @@ const TraderRow = React.memo(function TraderRow({
 
   const isProfit = pnlSol >= 0;
 
-  const rankClass =
-    rank === 1 ? styles.rankTop :
-    rank <= 3  ? styles.rankHigh :
-    "";
-
   return (
     <tr className={styles.row}>
-      <td data-label="#" className={`${styles.rank} ${rankClass}`}>#{rank}</td>
-
-      <td data-label="Wallet" className={styles.tdLeft}>
-        <div className={styles.walletRow}>
-          <Tooltip content={`Open wallet ${trader.trader}`} mono>
-            <button
-              type="button"
-              className={`${styles.addrText} ${styles.addrBtn}`}
-              onClick={() => openWalletModal(trader.trader)}
-            >
-              <WalletLabel address={trader.trader} chars={4} />
-            </button>
-          </Tooltip>
-          <span className={styles.walletFlags}>
-            {(trader.bundleTrades ?? 0) > 0 && (
-              <Tooltip content="Bundler">
-                <span className={styles.flag}>{Icon.bundle(11)}</span>
-              </Tooltip>
-            )}
-            {(trader.sniperTrades ?? 0) > 0 && (
-              <Tooltip content="Sniper">
-                <span className={`${styles.flag} ${styles.flagSniper}`}>{Icon.sniper(11)}</span>
-              </Tooltip>
-            )}
-          </span>
-          <span className={`${styles.rowActions} row-actions-hover`}>
-            {onAddressClick && (
-              <Tooltip content="Filter trades by this wallet">
-                <button className={styles.iconBtn} onClick={() => onAddressClick(trader.trader)}>
-                  {Icon.filter(11)}
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip content={copied ? "Copied" : "Copy address"}>
-              <button className={styles.iconBtn} onClick={copyAddress}>
-                {copied ? Icon.check(11) : Icon.copy(11)}
-              </button>
-            </Tooltip>
-            <Tooltip content="Open wallet details">
-              <button
-                type="button"
-                className={styles.iconBtn}
-                onClick={() => openWalletModal(trader.trader)}
-              >
-                {Icon.ext(10)}
-              </button>
-            </Tooltip>
-          </span>
-        </div>
-      </td>
+      <RankCell rank={rank} />
+      <WalletCell
+        address={trader.trader}
+        bundle={(trader.bundleTrades ?? 0) > 0}
+        sniper={(trader.sniperTrades ?? 0) > 0}
+        onAddressClick={onAddressClick}
+      />
 
       <td data-label="Bought" className={styles.tdRight}>
         <div className={styles.stack}>

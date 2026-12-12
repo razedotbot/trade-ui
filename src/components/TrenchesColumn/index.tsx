@@ -1,7 +1,14 @@
 "use client";
+/**
+ * The three Trenches columns: New (fresh launches), Migrating (curves close
+ * to graduating) and Migrated. Each reads its own board; the list, filters,
+ * hidden tokens and devs, pause-on-hover, sound and quick-buy are the same.
+ */
 import React, { useMemo, useState } from "react";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useDeployStream } from "../../hooks/useDeployStream";
+import { useMigratingStream } from "../../hooks/useMigratingStream";
+import { useMigrationStream } from "../../hooks/useMigrationStream";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useNativeUsd } from "../../hooks/useNativeUsd";
@@ -10,12 +17,15 @@ import { ColumnHeader, ColumnPauseToggle, ColumnSoundToggle, ColumnSearchInput, 
 import { ColumnConfig } from "../ColumnConfig";
 import { useFilters } from "../../contexts/FiltersContext";
 import { dedupeByName } from "../../lib/activity";
-import { isFiltering, passesFilters } from "../../lib/tokenFilters";
+import { isFiltering, passesFilters, type ColumnFilters } from "../../lib/tokenFilters";
 import { useHiddenMints } from "../../lib/hiddenTokens";
 import { useHiddenDevAddresses } from "../../lib/hiddenDevs";
 import { useFreezeOnHover } from "../../hooks/useFreezeOnHover";
 import { useColumnSoundToggle, useNewTokenSound } from "../../hooks/useNewTokenSound";
 import { useIsMobile } from "../../hooks/useMediaQuery";
+import type { TokenEvent } from "../../types";
+
+type BoardKind = "deploy" | "migrating" | "migration";
 
 interface Props {
   onSelect?: (mint: string) => void;
@@ -23,18 +33,44 @@ interface Props {
   titleSlot?: React.ReactNode;
 }
 
-export function DeployColumn({ onSelect, maxHeight = "100%", titleSlot }: Props) {
-  const { get } = useFilters();
-  const f = get("deploy");
-  const { tokens, loading, error, loadMore, hasMore } = useDeployStream(f);
+interface Board {
+  tokens: TokenEvent[];
+  loading: boolean;
+  error: string | null;
+  loadMore: () => void;
+  hasMore: boolean;
+}
+
+const LOOK: Record<BoardKind, { title: string; icon: () => React.ReactNode; empty: string }> = {
+  deploy: { title: "New Deploys", icon: () => Icon.deploy(14), empty: "No tokens yet…" },
+  migrating: { title: "Migrating", icon: () => Icon.migrate(14), empty: "No migrating tokens yet…" },
+  migration: { title: "Migrated", icon: () => Icon.migrate(14), empty: "No migrations yet…" },
+};
+
+export function DeployColumn(props: Props) {
+  const f = useFilters().get("deploy");
+  return <BoardColumn kind="deploy" f={f} board={useDeployStream(f)} {...props} />;
+}
+
+export function MigratingColumn(props: Props) {
+  const f = useFilters().get("migrating");
+  return <BoardColumn kind="migrating" f={f} board={useMigratingStream(f)} {...props} />;
+}
+
+export function MigrationColumn(props: Props) {
+  const f = useFilters().get("migration");
+  return <BoardColumn kind="migration" f={f} board={useMigrationStream(f)} {...props} />;
+}
+
+function BoardColumn({
+  kind, f, board, onSelect, maxHeight = "100%", titleSlot,
+}: Props & { kind: BoardKind; f: ColumnFilters; board: Board }) {
+  const { tokens, loading, error, loadMore, hasMore } = board;
   // A page more of the board each time the list nears its bottom.
   const { sentinelRef, rootRef } = useInfiniteScroll<HTMLDivElement, HTMLDivElement>(loadMore, hasMore);
   const { selectedMint } = useSelectedToken();
   const solPrice = useNativeUsd();
-  const visibleMints = useMemo(
-    () => tokens.slice(0, 20).map((t) => t.mint_address),
-    [tokens]
-  );
+  const visibleMints = useMemo(() => tokens.slice(0, 20).map((t) => t.mint_address), [tokens]);
   const initialPrices = useMemo(
     () => Object.fromEntries(
       tokens.slice(0, 20).flatMap((t) =>
@@ -55,24 +91,25 @@ export function DeployColumn({ onSelect, maxHeight = "100%", titleSlot }: Props)
         passesFilters(t, f),
     );
     return f.spam ? dedupeByName(kept) : kept;
-  }, [tokens, liveMap, f, hiddenMints, hiddenDevs]);
+  }, [tokens, f, hiddenMints, hiddenDevs]);
   const [autoPause, setAutoPause] = useState(true);
   const { displayed, hovered, handlers } = useFreezeOnHover(filtered, autoPause);
-  const { enabled: soundOn, toggle: toggleSound } = useColumnSoundToggle("monitor:sound:deploy");
+  const { enabled: soundOn, toggle: toggleSound } = useColumnSoundToggle(`monitor:sound:${kind}`);
   useNewTokenSound(filtered, soundOn);
+  const look = LOOK[kind];
 
   return (
     <Column>
       <ColumnHeader
-        title={titleSlot ?? "New Deploys"}
-        icon={<span style={{ color: "var(--accent)" }}>{Icon.deploy(14)}</span>}
+        title={titleSlot ?? look.title}
+        icon={<span style={{ color: "var(--accent)" }}>{look.icon()}</span>}
         actions={
           <>
-            <ColumnSearchInput column="deploy" />
-            <ColumnQuickBuyInput column="deploy" />
+            <ColumnSearchInput column={kind} />
+            <ColumnQuickBuyInput column={kind} />
             <ColumnSoundToggle enabled={soundOn} onToggle={toggleSound} />
             <ColumnPauseToggle hovered={hovered} enabled={autoPause} onToggle={() => setAutoPause((p) => !p)} />
-            <ColumnConfig column="deploy" />
+            <ColumnConfig column={kind} />
           </>
         }
       />
@@ -80,18 +117,19 @@ export function DeployColumn({ onSelect, maxHeight = "100%", titleSlot }: Props)
         {error && <Empty>{error}</Empty>}
         {loading && tokens.length === 0 && <LoadingRows />}
         {!loading && displayed.length === 0 && !error && (
-          <Empty>{tokens.length > 0 || isFiltering(f) ? "No tokens match filters — adjust to see more" : "No tokens yet…"}</Empty>
+          <Empty>{tokens.length > 0 || isFiltering(f) ? "No tokens match filters — adjust to see more" : look.empty}</Empty>
         )}
         {displayed.map((t, i) => (
           <TokenRow
             key={t.mint_address}
             t={t}
-            quickBuyScope="deploy"
+            quickBuyScope={kind}
             rowIndex={i}
             live={liveMap.get(t.mint_address)}
             solPrice={solPrice ?? undefined}
             onClick={onSelect}
             active={t.mint_address === selectedMint}
+            showMigrated={kind === "migration"}
           />
         ))}
         <div ref={sentinelRef} aria-hidden style={{ height: 1 }} />
@@ -100,7 +138,7 @@ export function DeployColumn({ onSelect, maxHeight = "100%", titleSlot }: Props)
   );
 }
 
-export function Column({ children }: { children: React.ReactNode }) {
+function Column({ children }: { children: React.ReactNode }) {
   const isMobile = useIsMobile();
   return (
     <div style={{
@@ -114,7 +152,7 @@ export function Column({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
+function Empty({ children }: { children: React.ReactNode }) {
   return (
     <div style={{
       padding: 24, textAlign: "center",
@@ -123,7 +161,7 @@ export function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function LoadingRows() {
+function LoadingRows() {
   return (
     <>
       {Array.from({ length: 8 }).map((_, i) => (

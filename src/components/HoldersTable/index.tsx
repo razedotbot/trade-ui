@@ -1,18 +1,12 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React from "react";
 import { useHolders } from "../../hooks/useHolders";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
-import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
-import { useApp } from "../../contexts/AppContext";
 import { fmtNum, fmtUsd } from "../../lib/format";
-import { Icon, SolSymbol, Tooltip } from "../atoms";
-import { WalletLabel } from "../../hooks/useWalletLabels";
+import { SolSymbol } from "../atoms";
 import type { Holder } from "../../types";
-import { useCopy } from "../../lib/clipboard";
-import styles from "./styles.module.css";
-
-const CHUNK = 30;
+import { RankCell, styles, WalletCell, WalletTable } from "../WalletTable";
 
 /** What a holder that is not a person is (the API's `Holder.kind`). */
 const KIND_TAG: Partial<Record<NonNullable<Holder["kind"]>, string>> = {
@@ -22,7 +16,6 @@ const KIND_TAG: Partial<Record<NonNullable<Holder["kind"]>, string>> = {
   program: "Program",
   exchange: "Exchange",
 };
-const COL_COUNT = 6;
 
 interface Props {
   mint?: string | null;
@@ -46,79 +39,27 @@ export function HoldersTable({
   const mcap      = info?.marketCap ?? 0;
   const lastPrice = info?.lastPrice ?? 0;
 
-  const [visible, setVisible] = useState(CHUNK);
-  useEffect(() => { setVisible(CHUNK); }, [mint]);
-
-  const sliced = useMemo(() => holders.slice(0, visible), [holders, visible]);
-  const hasMore = visible < holders.length;
-
-  const { sentinelRef, rootRef } = useInfiniteScroll<HTMLTableRowElement, HTMLDivElement>(
-    () => setVisible((v) => Math.min(v + CHUNK, holders.length)),
-    hasMore && !loading
-  );
-
   return (
-    <div className={styles.container}>
-      <div className={styles.tableWrap} ref={rootRef}>
-        <table className={`${styles.table} table-cards`}>
-          <colgroup>
-            <col className={styles.cRank} />
-            <col className={styles.cWallet} />
-            <col className={styles.cNum} />
-            <col className={styles.cNum} />
-            <col className={styles.cPnl} />
-            <col className={styles.cHeld} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className={styles.thLeft}>#</th>
-              <th className={styles.thLeft}>Wallet</th>
-              <th className={styles.thRight}>Bought</th>
-              <th className={styles.thRight}>Sold</th>
-              <th className={styles.thRight}>U. PnL</th>
-              <th className={styles.thRight}>Held</th>
-            </tr>
-          </thead>
-          <tbody>
-            {error && (
-              <tr><td colSpan={COL_COUNT} className={styles.error}>{error}</td></tr>
-            )}
-            {loading && Array.from({ length: 12 }).map((_, i) => (
-              <tr key={i} className={styles.skRow}>
-                {Array.from({ length: COL_COUNT }).map((__, j) => (
-                  <td key={j}><div className="skeleton" style={{ height: 12, borderRadius: 3 }} /></td>
-                ))}
-              </tr>
-            ))}
-            {!loading && holders.length === 0 && !error && (
-              <tr>
-                <td colSpan={COL_COUNT} className={styles.empty}>
-                  <span className={styles.emptyIcon}>{Icon.chart(20)}</span>
-                  {mint ? "No holder data yet" : "Select a token"}
-                </td>
-              </tr>
-            )}
-            {sliced.map((h) => (
-              <HolderRow
-                key={h.address}
-                holder={h}
-                mcap={mcap}
-                lastPrice={lastPrice}
-                solPrice={solPrice}
-                isBundle={bundleSigners?.has(h.address) ?? false}
-                isSniper={sniperSigners?.has(h.address) ?? false}
-                onAddressClick={onAddressClick}
-              />
-            ))}
-            {hasMore && (
-              <tr ref={sentinelRef}>
-                <td colSpan={COL_COUNT} className={styles.sentinel} />
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <WalletTable
+      rows={holders}
+      rowKey={(h) => h.address}
+      resetKey={mint}
+      pnlLabel="U. PnL"
+      loading={loading}
+      error={error}
+      emptyText={mint ? "No holder data yet" : "Select a token"}
+      renderRow={(h) => (
+        <HolderRow
+          holder={h}
+          mcap={mcap}
+          lastPrice={lastPrice}
+          solPrice={solPrice}
+          isBundle={bundleSigners?.has(h.address) ?? false}
+          isSniper={sniperSigners?.has(h.address) ?? false}
+          onAddressClick={onAddressClick}
+        />
+      )}
+    />
   );
 }
 
@@ -139,9 +80,6 @@ const HolderRow = React.memo(function HolderRow({
   isSniper: boolean;
   onAddressClick?: (a: string) => void;
 }) {
-  const { openWalletModal } = useApp();
-  const [copied, copy] = useCopy();
-  const copyAddress = () => void copy(holder.address);
 
   const pct = holder.percentage ?? 0;
   const barColor =
@@ -164,66 +102,16 @@ const HolderRow = React.memo(function HolderRow({
 
   const isProfit = pnlUsd >= 0;
 
-  const rankClass =
-    holder.rank === 1 ? styles.rankTop :
-    holder.rank <= 3  ? styles.rankHigh :
-    "";
-
   return (
     <tr className={styles.row}>
-      <td data-label="#" className={`${styles.rank} ${rankClass}`}>#{holder.rank}</td>
-
-      <td data-label="Wallet" className={styles.tdLeft}>
-        <div className={styles.walletRow}>
-          <Tooltip content={`Open wallet ${holder.address}`} mono>
-            <button
-              type="button"
-              className={`${styles.addrText} ${styles.addrBtn}`}
-              onClick={() => openWalletModal(holder.address)}
-            >
-              <WalletLabel address={holder.address} chars={4} />
-            </button>
-          </Tooltip>
-          <span className={styles.walletFlags}>
-            {holder.kind && KIND_TAG[holder.kind] && (
-              <span className={styles.lpTag}>{KIND_TAG[holder.kind]}</span>
-            )}
-            {isBundle && (
-              <Tooltip content="Bundle trader">
-                <span className={styles.flag}>{Icon.bundle(11)}</span>
-              </Tooltip>
-            )}
-            {isSniper && (
-              <Tooltip content="Sniper trader">
-                <span className={`${styles.flag} ${styles.flagSniper}`}>{Icon.sniper(11)}</span>
-              </Tooltip>
-            )}
-          </span>
-          <span className={`${styles.rowActions} row-actions-hover`}>
-            {onAddressClick && (
-              <Tooltip content="Filter trades by this wallet">
-                <button className={styles.iconBtn} onClick={() => onAddressClick(holder.address)}>
-                  {Icon.filter(11)}
-                </button>
-              </Tooltip>
-            )}
-            <Tooltip content={copied ? "Copied" : "Copy address"}>
-              <button className={styles.iconBtn} onClick={copyAddress}>
-                {copied ? Icon.check(11) : Icon.copy(11)}
-              </button>
-            </Tooltip>
-            <Tooltip content="Open wallet details">
-              <button
-                type="button"
-                className={styles.iconBtn}
-                onClick={() => openWalletModal(holder.address)}
-              >
-                {Icon.ext(10)}
-              </button>
-            </Tooltip>
-          </span>
-        </div>
-      </td>
+      <RankCell rank={holder.rank} />
+      <WalletCell
+        address={holder.address}
+        tag={holder.kind ? KIND_TAG[holder.kind] : undefined}
+        bundle={isBundle}
+        sniper={isSniper}
+        onAddressClick={onAddressClick}
+      />
 
       <td data-label="Bought" className={styles.tdRight}>
         <div className={styles.stack}>

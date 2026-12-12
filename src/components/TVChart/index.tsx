@@ -447,6 +447,7 @@ export const TVChart = memo(function TVChart({
     // chart's resolution, re-bound when the interval changes, and disposed
     // by the useEffect cleanup below.
     let athDispose: (() => void) | null = null;
+    const menuDisposers: Array<() => void> = [];
 
     tvWidget.onChartReady(() => {
       const chart = tvWidget.activeChart();
@@ -743,10 +744,11 @@ export const TVChart = memo(function TVChart({
       wireHover(currBtn, paintCurr);
       currBtn.addEventListener("click", () => setCurrency(currency === "usd" ? "sol" : "usd"));
 
-      // ── Marks dropdown ────────────────────────────────────────────────────
-      mountMarksButton(tvWidget, enabledKindsRef, tvBtnCss);
-      // ── Lines dropdown ────────────────────────────────────────────────────
-      mountLinesButton(tvWidget, enabledLinesRef, tvBtnCss, paintLinesRef);
+      // ── Marks and Lines dropdowns ─────────────────────────────────────────
+      menuDisposers.push(
+        mountMarksButton(tvWidget, enabledKindsRef, tvBtnCss),
+        mountLinesButton(tvWidget, enabledLinesRef, tvBtnCss, paintLinesRef),
+      );
       // ── Right-panel (trades column) show/hide toggle ──────────────────────
       if (onToggleRightPanelRef.current) {
         mountRightPanelToggleButton(
@@ -763,6 +765,7 @@ export const TVChart = memo(function TVChart({
     });
 
     return () => {
+      for (const dispose of menuDisposers.splice(0)) dispose();
       athDispose?.();
       athDispose = null;
       athRef.current = null;
@@ -795,26 +798,35 @@ export const TVChart = memo(function TVChart({
   return <div ref={containerRef} className={styles.chart} />;
 });
 
-// ── marks dropdown button ─────────────────────────────────────────────────────
-// Lives in the TV toolbar (createButton returns an HTMLElement). Opens an
-// absolutely-positioned menu with a checkbox per mark kind. Clicking toggles
-// the kind in `enabledKindsRef` (persisted), then calls refreshMarks so the
-// chart re-paints without tearing down the widget.
-function mountMarksButton(
+/**
+ * A toolbar button with a dropdown of checkboxes, one per kind ("Marks",
+ * "Lines"), mounted on the outer <body> so the toolbar's overflow cannot clip
+ * it. Returns what removes the menu and its listener with the chart.
+ */
+function mountToggleMenu<K extends string>(
   tvWidget: IChartingLibraryWidget,
-  enabledKindsRef: React.MutableRefObject<Set<MarkKind>>,
   tvBtnCss: string,
-) {
+  opts: {
+    name: string;
+    title: string;
+    kinds: readonly K[];
+    labels: Record<K, string>;
+    /** the swatch beside a kind's label: what it paints on the chart */
+    swatch: (kind: K) => string;
+    enabledRef: React.MutableRefObject<Set<K>>;
+    onToggle: (next: Set<K>, removed: boolean) => void;
+  },
+): () => void {
   const btn = tvWidget.createButton({ align: "left", useTradingViewStyle: false });
-  btn.title = "Filter chart marks";
+  btn.title = opts.title;
   btn.style.cssText = tvBtnCss + ";position:relative";
 
   const paintLabel = (hover: boolean) => {
-    const count = enabledKindsRef.current.size;
+    const count = opts.enabledRef.current.size;
     const color = hover ? "#66d89e" : "#f4eee1";
     btn.innerHTML = [
-      `<span style="color:${color}">Marks</span>`,
-      `<span style="color:#555;font-size:10px;margin-left:2px">(${count}/${MARK_KINDS.length})</span>`,
+      `<span style="color:${color}">${opts.name}</span>`,
+      `<span style="color:#555;font-size:10px;margin-left:2px">(${count}/${opts.kinds.length})</span>`,
       `<span style="color:${color};margin-left:2px">▾</span>`,
     ].join("");
   };
@@ -822,9 +834,7 @@ function mountMarksButton(
   btn.addEventListener("mouseenter", () => paintLabel(true));
   btn.addEventListener("mouseleave", () => paintLabel(false));
 
-  // Menu is mounted to <body> to avoid being clipped by the TV toolbar's
-  // overflow. Position is set from the button's bounding rect each time it
-  // opens.
+  // Placed from the button's rect each time it opens.
   const menu = document.createElement("div");
   menu.style.cssText = [
     "position:fixed",
@@ -846,7 +856,7 @@ function mountMarksButton(
 
   const renderMenu = () => {
     menu.innerHTML = "";
-    for (const kind of MARK_KINDS) {
+    for (const kind of opts.kinds) {
       const row = document.createElement("div");
       row.style.cssText = [
         "display:flex",
@@ -860,7 +870,7 @@ function mountMarksButton(
       row.addEventListener("mouseenter", () => { row.style.background = "#272522"; });
       row.addEventListener("mouseleave", () => { row.style.background = "transparent"; });
 
-      const checked = enabledKindsRef.current.has(kind);
+      const checked = opts.enabledRef.current.has(kind);
       const box = document.createElement("span");
       box.style.cssText = [
         "width:11px",
@@ -872,23 +882,12 @@ function mountMarksButton(
         "flex-shrink:0",
       ].join(";");
 
-      // Swatch shows the actual colors the mark paints with on the chart:
-      // green for buys, red for sells. Kind-specific colors are dead since
-      // buy/sell coloring overrides them. ATH and Migration are single-
-      // color pins so each gets one swatch in its kind color.
       const swatch = document.createElement("span");
-      swatch.style.cssText = "display:inline-flex;gap:3px;flex-shrink:0";
-      swatch.innerHTML = kind === "ath"
-        ? `<span style="width:6px;height:6px;border-radius:999px;background:${ATH_COLOR};display:inline-block"></span>`
-        : kind === "migration"
-        ? `<span style="width:6px;height:6px;border-radius:999px;background:${MIGRATION_COLOR};display:inline-block"></span>`
-        : [
-            `<span style="width:6px;height:6px;border-radius:999px;background:${BUY_COLOR};display:inline-block"></span>`,
-            `<span style="width:6px;height:6px;border-radius:999px;background:${SELL_COLOR};display:inline-block"></span>`,
-          ].join("");
+      swatch.style.cssText = "display:inline-flex;gap:3px;flex-shrink:0;align-items:center";
+      swatch.innerHTML = opts.swatch(kind);
 
       const label = document.createElement("span");
-      label.textContent = MARK_LABELS[kind];
+      label.textContent = opts.labels[kind];
       label.style.cssText = "font-size:12px;flex:1";
 
       row.appendChild(box);
@@ -897,22 +896,14 @@ function mountMarksButton(
 
       row.addEventListener("click", (e) => {
         e.stopPropagation();
-        const next = new Set(enabledKindsRef.current);
-        const removing = next.has(kind);
-        if (removing) next.delete(kind);
+        const next = new Set(opts.enabledRef.current);
+        const removed = next.has(kind);
+        if (removed) next.delete(kind);
         else next.add(kind);
-        enabledKindsRef.current = next;
-        writeStoredMarkKinds(next);
+        opts.enabledRef.current = next;
+        opts.onToggle(next, removed);
         renderMenu();
         paintLabel(false);
-        // Deselect requires clearMarks: refreshMarks alone keeps existing
-        // pins in TV's cache, so toggling a kind off would only update the
-        // counter while the pins stayed on the chart.
-        try {
-          const chart = tvWidget.activeChart();
-          if (removing) chart.clearMarks();
-          chart.refreshMarks();
-        } catch { /* ignore */ }
       });
 
       menu.appendChild(row);
@@ -925,9 +916,8 @@ function mountMarksButton(
     open = next;
     if (next) {
       const { top, left } = getMenuAnchor(btn);
-      // Show first so the menu has measurable dimensions, then clamp into the
-      // viewport (a button near the right/bottom edge would otherwise clip on
-      // a narrow phone).
+      // Show first so the menu has measurable dimensions, then clamp it into
+      // the viewport (a button near an edge would clip on a narrow phone).
       menu.style.display = "flex";
       const w = menu.offsetWidth || 180;
       const h = menu.offsetHeight || 0;
@@ -950,153 +940,70 @@ function mountMarksButton(
     setOpen(false);
   };
   document.addEventListener("mousedown", outside);
+
+  return () => {
+    document.removeEventListener("mousedown", outside);
+    menu.remove();
+  };
 }
 
-// ── lines dropdown button ─────────────────────────────────────────────────────
-// Mirror of mountMarksButton but for the horizontal-line overlay. Toggling a
-// kind re-runs `paintLinesRef.current()` which diff-adds/removes shapes on
-// the chart so the widget isn't torn down.
+const dot = (color: string) =>
+  `<span style="width:6px;height:6px;border-radius:999px;background:${color};display:inline-block"></span>`;
+const dash = (color: string) =>
+  `<span style="width:14px;height:0;border-top:1px dashed ${color};display:inline-block"></span>`;
+
+/** The marks menu. A swatch shows the colours a kind paints: buys green and
+ *  sells red, ATH and migration one pin each in their colour. Turning a kind
+ *  off needs clearMarks: refreshMarks alone keeps the pins in the chart's
+ *  cache, so they would stay on screen. */
+function mountMarksButton(
+  tvWidget: IChartingLibraryWidget,
+  enabledKindsRef: React.MutableRefObject<Set<MarkKind>>,
+  tvBtnCss: string,
+): () => void {
+  return mountToggleMenu(tvWidget, tvBtnCss, {
+    name: "Marks",
+    title: "Filter chart marks",
+    kinds: MARK_KINDS,
+    labels: MARK_LABELS,
+    swatch: (kind) =>
+      kind === "ath" ? dot(ATH_COLOR) : kind === "migration" ? dot(MIGRATION_COLOR) : dot(BUY_COLOR) + dot(SELL_COLOR),
+    enabledRef: enabledKindsRef,
+    onToggle: (next, removed) => {
+      writeStoredMarkKinds(next);
+      try {
+        const chart = tvWidget.activeChart();
+        if (removed) chart.clearMarks();
+        chart.refreshMarks();
+      } catch { /* chart not ready */ }
+    },
+  });
+}
+
+/** The lines menu: each kind paints an average buy line (green) and sell
+ *  line (red), ATH and the migration threshold one line each. A toggle
+ *  repaints the lines without rebuilding the chart. */
 function mountLinesButton(
   tvWidget: IChartingLibraryWidget,
   enabledLinesRef: React.MutableRefObject<Set<LineKind>>,
   tvBtnCss: string,
   paintLinesRef: React.MutableRefObject<() => void>,
-) {
-  const btn = tvWidget.createButton({ align: "left", useTradingViewStyle: false });
-  btn.title = "Filter chart lines";
-  btn.style.cssText = tvBtnCss + ";position:relative";
-
-  const paintLabel = (hover: boolean) => {
-    const count = enabledLinesRef.current.size;
-    const color = hover ? "#66d89e" : "#f4eee1";
-    btn.innerHTML = [
-      `<span style="color:${color}">Lines</span>`,
-      `<span style="color:#555;font-size:10px;margin-left:2px">(${count}/${LINE_KINDS.length})</span>`,
-      `<span style="color:${color};margin-left:2px">▾</span>`,
-    ].join("");
-  };
-  paintLabel(false);
-  btn.addEventListener("mouseenter", () => paintLabel(true));
-  btn.addEventListener("mouseleave", () => paintLabel(false));
-
-  const menu = document.createElement("div");
-  menu.style.cssText = [
-    "position:fixed",
-    "min-width:180px",
-    "background:#211f1d",
-    "border:1px solid #3d3935",
-    "border-radius:4px",
-    "box-shadow:0 12px 24px -10px rgba(0,0,0,0.6)",
-    "padding:4px",
-    "z-index:2147483600",
-    "display:none",
-    "flex-direction:column",
-    "gap:2px",
-    "font-family:inherit",
-    "font-size:12px",
-    `max-width:${viewportMaxWidth()}`,
-  ].join(";");
-  document.body.appendChild(menu);
-
-  const renderMenu = () => {
-    menu.innerHTML = "";
-    for (const kind of LINE_KINDS) {
-      const row = document.createElement("div");
-      row.style.cssText = [
-        "display:flex",
-        "align-items:center",
-        "gap:8px",
-        "padding:6px 8px",
-        "cursor:pointer",
-        "border-radius:3px",
-        "color:#f4eee1",
-      ].join(";");
-      row.addEventListener("mouseenter", () => { row.style.background = "#272522"; });
-      row.addEventListener("mouseleave", () => { row.style.background = "transparent"; });
-
-      const checked = enabledLinesRef.current.has(kind);
-
-      const box = document.createElement("span");
-      box.style.cssText = [
-        "width:11px",
-        "height:11px",
-        "border-radius:2px",
-        "border:1px solid " + (checked ? BUY_COLOR : "#3d3935"),
-        "background:" + (checked ? BUY_COLOR : "transparent"),
-        "display:inline-block",
-        "flex-shrink:0",
-      ].join(";");
-
-      // Two dashed segments match the on-chart rendering: each kind paints
-      // an Avg Buy line (green) and an Avg Sell line (red). ATH and
-      // Migration Threshold each paint a single line, so they show one
-      // segment in their kind color.
-      const swatch = document.createElement("span");
-      swatch.style.cssText = "display:inline-flex;flex-direction:column;gap:3px;flex-shrink:0";
-      swatch.innerHTML = kind === "ath"
-        ? `<span style="width:14px;height:0;border-top:1px dashed ${ATH_COLOR};display:inline-block"></span>`
-        : kind === "migration_threshold"
-        ? `<span style="width:14px;height:0;border-top:1px dashed ${MIGRATION_COLOR};display:inline-block"></span>`
-        : [
-            `<span style="width:14px;height:0;border-top:1px dashed ${BUY_COLOR};display:inline-block"></span>`,
-            `<span style="width:14px;height:0;border-top:1px dashed ${SELL_COLOR};display:inline-block"></span>`,
-          ].join("");
-
-      const label = document.createElement("span");
-      label.textContent = LINE_LABELS[kind];
-      label.style.cssText = "font-size:12px;flex:1";
-
-      row.appendChild(box);
-      row.appendChild(swatch);
-      row.appendChild(label);
-
-      row.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const next = new Set(enabledLinesRef.current);
-        if (next.has(kind)) next.delete(kind);
-        else next.add(kind);
-        enabledLinesRef.current = next;
-        writeStoredLineKinds(next);
-        renderMenu();
-        paintLabel(false);
-        paintLinesRef.current();
-      });
-
-      menu.appendChild(row);
-    }
-  };
-  renderMenu();
-
-  let open = false;
-  const setOpen = (next: boolean) => {
-    open = next;
-    if (next) {
-      const { top, left } = getMenuAnchor(btn);
-      // Show first so the menu has measurable dimensions, then clamp into the
-      // viewport (a button near the right/bottom edge would otherwise clip on
-      // a narrow phone).
-      menu.style.display = "flex";
-      const w = menu.offsetWidth || 180;
-      const h = menu.offsetHeight || 0;
-      menu.style.left = `${clampLeft(left, w)}px`;
-      menu.style.top = `${clampTop(top, h)}px`;
-    } else {
-      menu.style.display = "none";
-    }
-  };
-
-  btn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    setOpen(!open);
+): () => void {
+  return mountToggleMenu(tvWidget, tvBtnCss, {
+    name: "Lines",
+    title: "Filter chart lines",
+    kinds: LINE_KINDS,
+    labels: LINE_LABELS,
+    swatch: (kind) =>
+      kind === "ath" ? dash(ATH_COLOR)
+        : kind === "migration_threshold" ? dash(MIGRATION_COLOR)
+        : `<span style="display:inline-flex;flex-direction:column;gap:3px">${dash(BUY_COLOR)}${dash(SELL_COLOR)}</span>`,
+    enabledRef: enabledLinesRef,
+    onToggle: (next) => {
+      writeStoredLineKinds(next);
+      paintLinesRef.current();
+    },
   });
-
-  const outside = (e: MouseEvent) => {
-    if (!open) return;
-    const target = e.target as Node;
-    if (btn.contains(target) || menu.contains(target)) return;
-    setOpen(false);
-  };
-  document.addEventListener("mousedown", outside);
 }
 
 // The chart toolbar may live in a nested document; menus are mounted on

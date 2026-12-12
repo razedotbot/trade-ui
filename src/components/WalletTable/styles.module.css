@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   HoldersTable — ranked positions
+   WalletTable — a token's holders and its top traders
    Column widths are pinned via <colgroup> + table-layout: fixed
    so every header tile sits directly above its value column.
    ═══════════════════════════════════════════════════════════════ */
@@ -142,12 +142,13 @@
 
 /* ── Flags / chips ───────────────────────────────────────────── */
 .flag {
-  display: inline-flex; align-items: center;
+  display: inline-flex; align-items: center; gap: 3px;
   font-family: var(--font-mono);
   font-size: 9px; font-weight: 700;
   height: 17px;
   padding: 0 5px;
   border-radius: var(--r-2);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   line-height: 1;
   background: color-mix(in oklch, var(--gold) 14%, transparent);
@@ -269,3 +270,6 @@
 
 .skRow td { padding: 10px 12px; }
 .sentinel { height: 1px; }
+
+/* The traders' table carries more per row. */
+.wide { min-width: 980px; }

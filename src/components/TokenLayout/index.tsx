@@ -873,6 +873,39 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
     </div>
   );
 
+  // What the chart, the trades column and the header take on both layouts.
+  const header = (
+    <TokenHeader
+      mint={mint}
+      top10Pct={top10Pct > 0 ? top10Pct : undefined}
+      solPrice={solPrice ?? 0}
+      supply={supply}
+      celebrationReserveSidePanel={{ side: "right", width: TRADING_PANEL_WIDTH }}
+    />
+  );
+  const chartProps = {
+    currency: chartCurrency,
+    display: chartDisplay,
+    onCurrencyChange: onChartCurrencyChange,
+    onDisplayChange: onChartDisplayChange,
+    marks: chartMarks,
+    migratedAt: info?.migrated_at ?? null,
+    solPrice,
+    supply,
+    onBondingCurve,
+    graduationMarketCapUsd,
+  };
+  const tradesColumn = (
+    <TokenTradesSidebar
+      trades={trades}
+      solPrice={solPrice ?? 0}
+      supply={supply}
+      loading={tradesLoading}
+      currency={tradesCurrency}
+      onCurrencyChange={onTradesCurrencyChange}
+    />
+  );
+
   // ── Mobile layout: three-tab bottom nav ───────────────────────────────────
   if (isMobile) {
     const MOBILE_TABS: Array<{ id: MobileSection; label: string; icon: React.ReactNode }> = [
@@ -919,13 +952,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
         height: "100%",
         background: "var(--ink-0)",
       }}>
-        <TokenHeader
-          mint={mint}
-          top10Pct={top10Pct > 0 ? top10Pct : undefined}
-          solPrice={solPrice ?? 0}
-          supply={supply}
-          celebrationReserveSidePanel={{ side: "right", width: TRADING_PANEL_WIDTH }}
-        />
+        {header}
 
         {/* Section area — fills between header and bottom tab bar */}
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
@@ -935,16 +962,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
               <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
                 <TVChart
-                  currency={chartCurrency}
-                  display={chartDisplay}
-                  onCurrencyChange={onChartCurrencyChange}
-                  onDisplayChange={onChartDisplayChange}
-                  marks={chartMarks}
-                  migratedAt={info?.migrated_at ?? null}
-                  solPrice={solPrice}
-                  supply={supply}
-                  onBondingCurve={onBondingCurve}
-                  graduationMarketCapUsd={graduationMarketCapUsd}
+                  {...chartProps}
                   onFilterTimestamp={(range) => {
                     handleFilterTimestampFromChart(range);
                     setMobileSection("transactions");
@@ -955,14 +973,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
               </div>
               {mobileTradesSidebarOpen && (
                 <div style={{ maxHeight: 280, display: "flex", borderTop: "1px solid var(--line-soft)", flexShrink: 0 }}>
-                  <TokenTradesSidebar
-                    trades={trades}
-                    solPrice={solPrice ?? 0}
-                    supply={supply}
-                    loading={tradesLoading}
-                    currency={tradesCurrency}
-                    onCurrencyChange={onTradesCurrencyChange}
-                  />
+                  {tradesColumn}
                 </div>
               )}
             </div>
@@ -1079,13 +1090,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
           }}
         />
       )}
-      <TokenHeader
-        mint={mint}
-        top10Pct={top10Pct > 0 ? top10Pct : undefined}
-        solPrice={solPrice ?? 0}
-        supply={supply}
-        celebrationReserveSidePanel={{ side: "right", width: TRADING_PANEL_WIDTH }}
-      />
+      {header}
 
       <div style={{
         display: "flex", flex: 1,
@@ -1106,16 +1111,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
           }}>
             <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
               <TVChart
-                currency={chartCurrency}
-                display={chartDisplay}
-                onCurrencyChange={onChartCurrencyChange}
-                onDisplayChange={onChartDisplayChange}
-                marks={chartMarks}
-                migratedAt={info?.migrated_at ?? null}
-                solPrice={solPrice}
-                supply={supply}
-                onBondingCurve={onBondingCurve}
-                graduationMarketCapUsd={graduationMarketCapUsd}
+                {...chartProps}
                 onFilterTimestamp={handleFilterTimestampFromChart}
                 rightPanelVisible={tradesSidebarVisible}
                 onToggleRightPanel={toggleTradesSidebar}
@@ -1124,14 +1120,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
             {tradesSidebarVisible && (
               <>
                 <div style={{ width: 1, background: "var(--line-soft)", flexShrink: 0 }} />
-                <TokenTradesSidebar
-                  trades={trades}
-                  solPrice={solPrice ?? 0}
-                  supply={supply}
-                  loading={tradesLoading}
-                  currency={tradesCurrency}
-                  onCurrencyChange={onTradesCurrencyChange}
-                />
+                {tradesColumn}
               </>
             )}
           </div>

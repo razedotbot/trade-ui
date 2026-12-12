@@ -1,9 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { useClientSearchParams, useClientNav } from "../../components/shell/ClientPages";
-import { DeployColumn } from "../../components/DeployColumn";
-import { MigratingColumn } from "../../components/MigratingColumn";
-import { MigrationColumn } from "../../components/MigrationColumn";
+import { DeployColumn, MigratingColumn, MigrationColumn } from "../../components/TrenchesColumn";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import {
