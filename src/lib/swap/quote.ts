@@ -10,7 +10,7 @@ export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 export const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /** The router's `SwapInfo` (one hop). */
-export interface SwapInfo {
+interface SwapInfo {
   ammKey: string;
   label: string;
   inputMint: string;
@@ -62,7 +62,7 @@ export interface VenueInfo {
 
 /** The unsigned swap transaction for one wallet, built from exactly one quote
  *  (`POST /api/swap/build` → router `/swap-instructions`, serialized). */
-export interface RouteHop {
+interface RouteHop {
   dex: string;
   pool: string;
   inputMint: string;
@@ -176,7 +176,7 @@ export function viaLabel(v: QuoteView): string {
   return v.legs[0] ? legLabel(v.legs[0]) : "—";
 }
 
-export type QuoteFailure =
+type QuoteFailure =
   /** no route for this pair under these filters: render "No route" */
   | { kind: "noroute"; message: string }
   /** the transport or the router's state, not the pair: keep the last quote */

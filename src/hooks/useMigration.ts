@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { RazeWebSocket } from "../api/websocket";
 import { CHAIN_CHANGED_EVENT } from "../lib/chains";
 
-export interface MigrationLiveState {
+interface MigrationLiveState {
   /** Monotonic ms stamp set ONLY on the first WS migration event for this
    *  mint after baseline=false. Drives the celebration overlay. */
   liveMigratedAt: number | null;

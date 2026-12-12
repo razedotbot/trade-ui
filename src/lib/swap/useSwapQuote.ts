@@ -5,7 +5,7 @@ import { classifyQuoteError, toQuoteView, type QuoteView } from "./quote";
 
 export type QuoteStatus = "connecting" | "live" | "idle" | "error";
 
-export interface SwapQuoteState {
+interface SwapQuoteState {
   status: QuoteStatus;
   quote: QuoteView | null;
   noRoute: boolean;
@@ -20,7 +20,7 @@ export interface SwapQuoteState {
   error: string | null;
 }
 
-export interface SwapQuoteParams {
+interface SwapQuoteParams {
   inputMint: string;
   outputMint: string;
   amount: bigint | null;

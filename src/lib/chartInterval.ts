@@ -1,5 +1,5 @@
 /** Chart resolution string → bar period in milliseconds. */
-export function resolutionToMs(resolution: string): number {
+function resolutionToMs(resolution: string): number {
   switch (resolution) {
     case "1S": return 1_000;
     case "5S": return 5_000;

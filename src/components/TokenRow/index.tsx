@@ -18,11 +18,8 @@ import { getActiveChain, isChainId, swapsOn } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
 import type { LivePrice } from "../../hooks/useLiveTradePrices";
 
-export type TokenRowVariant = "deploy" | "migration" | "trending";
-
 interface Props {
   t: TokenEvent;
-  variant?: TokenRowVariant;
   live?: LivePrice;
   solPrice?: number;
   active?: boolean;
@@ -38,7 +35,6 @@ interface Props {
 
 export const TokenRow = memo(function TokenRow({
   t,
-  variant = "trending",
   live,
   solPrice,
   active,
@@ -257,7 +253,7 @@ export const TokenRow = memo(function TokenRow({
       />
 
       {/* ── Column 3 — sparkline (dropped on phone; no grid track for it) ─ */}
-      {sparklineCol && <ChartCell t={t} live={live} change={change} />}
+      {sparklineCol && <ChartCell live={live} change={change} />}
 
       {hovered && swapsOn() && <QuickBuyOverlay mint={t.mint_address} scope={quickBuyScope} />}
     </div>
@@ -650,11 +646,9 @@ function usePriceDerivation({
 // ── chart cell (far-right, standalone) ──────────────────────────────────────
 
 function ChartCell({
-  t,
   live,
   change,
 }: {
-  t: TokenEvent;
   live?: LivePrice;
   change: number | undefined;
 }) {

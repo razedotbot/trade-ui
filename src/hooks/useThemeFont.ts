@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import { useUserPreference } from "./useUserPreference";
 
-export interface FontPreset {
+interface FontPreset {
   id: string;
   label: string;
   // Full CSS font-family stack written to `--font-ui` / `--font-mono` / `--font-dis`.
@@ -22,11 +22,11 @@ export const FONT_PRESETS: FontPreset[] = [
   { id: "system",           label: "System default",    stack: "-apple-system, system-ui, sans-serif",                    googleFamilyParam: null },
 ];
 
-export const DEFAULT_FONT_ID = "geist";
-export const FONT_PREF_KEY = "spool.theme.font";
+const DEFAULT_FONT_ID = "geist";
+const FONT_PREF_KEY = "spool.theme.font";
 // A raw Google Fonts (or custom stylesheet) URL that overrides the preset when
 // set. Empty string = use the FONT_PRESETS selection.
-export const FONT_URL_PREF_KEY = "spool.theme.fontUrl";
+const FONT_URL_PREF_KEY = "spool.theme.fontUrl";
 
 export function getFontPreset(id: string): FontPreset {
   return FONT_PRESETS.find((p) => p.id === id) ?? FONT_PRESETS[0];
@@ -42,7 +42,7 @@ export function useThemeCustomFont() {
 
 // Pull the first family name out of a Google Fonts URL (…?family=Roboto+Slab:…)
 // so we can point --font-* at it. Returns null for non-parseable URLs.
-export function familyFromFontUrl(url: string): string | null {
+function familyFromFontUrl(url: string): string | null {
   const m = url.match(/[?&]family=([^&:]+)/);
   if (!m) return null;
   try {

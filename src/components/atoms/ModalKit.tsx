@@ -74,7 +74,7 @@ export function ModalHeader({
   );
 }
 
-export function ModalCloseButton({ onClose }: { onClose: () => void }) {
+function ModalCloseButton({ onClose }: { onClose: () => void }) {
   return (
     <Tooltip content="Close">
       <button

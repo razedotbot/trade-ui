@@ -6,7 +6,7 @@ import type { TopTrader } from "../types";
 
 const MAX_TRADERS = 100;
 
-export type LiveTopTrader = TopTrader & { isNew?: boolean };
+type LiveTopTrader = TopTrader & { isNew?: boolean };
 
 /**
  * A token's top traders, as the API ranks them (its PnL). One REST read

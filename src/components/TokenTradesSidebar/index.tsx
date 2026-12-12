@@ -5,13 +5,13 @@ import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
 import { SolSymbol } from "../atoms";
 import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import { useIsMobile } from "../../hooks/useMediaQuery";
-import { tradeLegKey, tradeNative } from "../../lib/trades";
+import { tradeKey, tradeNative } from "../../lib/trades";
 
 /// Compact live trade tape pinned to the right of the chart on the token page:
 /// fixed width, only as tall as the chart, trades only (spot tokens have no
 /// resting orderbook). Fed by the `trades` the page already streams via
 /// `useTrades(mint)` — no extra REST fetch or WS subscription.
-export const TOKEN_TRADES_SIDEBAR_WIDTH = 240;
+const TOKEN_TRADES_SIDEBAR_WIDTH = 240;
 
 // Live-ticking age cell driven by the shared 1Hz ageRegistry interval (no
 // per-row React re-render). Preview trades (deploy form plan) are frozen —
@@ -136,7 +136,7 @@ export function TokenTradesSidebar({
             const isBuy = t.transactionType === "buy";
             const mcap = priceUsd(t, solPrice) * supply;
             return (
-              <div key={tradeLegKey(t)} style={{
+              <div key={tradeKey(t)} style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr 1fr",
                 padding: "3px 10px",

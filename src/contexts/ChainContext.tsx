@@ -21,7 +21,7 @@ import {
   writeStoredChain,
 } from "../lib/chains";
 
-export interface SetChainOpts {
+interface SetChainOpts {
   /** Default true: everything below the provider mounts again for the new
    *  chain (what a reload used to do). A token URL passes false so the page
    *  keeps its state. */

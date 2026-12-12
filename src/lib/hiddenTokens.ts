@@ -15,9 +15,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-export const HIDDEN_TOKENS_STORAGE_KEY = "trade.hiddenTokens.v1";
+const HIDDEN_TOKENS_STORAGE_KEY = "trade.hiddenTokens.v1";
 
-export interface HiddenTokenEntry {
+interface HiddenTokenEntry {
   mint: string;
   hiddenAt: string;          // ISO timestamp
   symbol?: string;           // last known symbol (for the manager UI)
@@ -68,7 +68,7 @@ function notifyInProcess() {
   inProcessListeners.forEach((fn) => fn());
 }
 
-export interface UseHiddenTokens {
+interface UseHiddenTokens {
   hidden: HiddenMap;
   hiddenMints: Set<string>;
   count: number;

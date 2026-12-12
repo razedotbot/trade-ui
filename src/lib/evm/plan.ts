@@ -10,7 +10,7 @@ import type { TradeBody } from "../swap/plan";
 /** `native`, or a token's 0x address. */
 export type EvmToken = string;
 
-export interface EvmSwapPlan {
+interface EvmSwapPlan {
   tokenIn: EvmToken;
   tokenOut: EvmToken;
   /** raw units of `tokenIn` */

@@ -59,7 +59,7 @@ export type ColumnFilters = {
   exclude: string;
 } & Record<RangeKey, Range> & Record<FlagKey, boolean>;
 
-export type FilterTab = "audit" | "metrics" | "socials";
+type FilterTab = "audit" | "metrics" | "socials";
 
 export interface RangeSpec {
   key: RangeKey;
@@ -253,7 +253,7 @@ function matchesAnyKeyword(t: TokenEvent, keywords: string[]): boolean {
   return keywords.some((k) => hay.includes(k));
 }
 
-export interface GateOptions {
+interface GateOptions {
   /**
    * A value the row does not carry yet passes. The boards pick their visible
    * rows this way: a row is enriched (volume, safety…) only once it is

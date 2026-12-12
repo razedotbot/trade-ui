@@ -86,7 +86,6 @@ export function DeployColumn({ onSelect, maxHeight = "100%", titleSlot }: Props)
           <TokenRow
             key={t.mint_address}
             t={t}
-            variant="deploy"
             quickBuyScope="deploy"
             rowIndex={i}
             live={liveMap.get(t.mint_address)}

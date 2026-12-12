@@ -8,7 +8,7 @@ export type TickerSource = "watchlist" | "positions" | "recent";
 const SOURCES: readonly TickerSource[] = ["watchlist", "positions", "recent"];
 export type TickerSortField = "price" | "name" | "added";
 const SORT_FIELDS: readonly TickerSortField[] = ["price", "name", "added"];
-export type TickerSortDir = "asc" | "desc";
+type TickerSortDir = "asc" | "desc";
 export type TickerNativeCurrency = "sol" | "usd";
 
 interface TickerPrefs {

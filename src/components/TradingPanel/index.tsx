@@ -13,11 +13,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
-import { useSolPrice } from "../../hooks/useSolPrice";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { executeLocalTrade, type TradeBody } from "../../api/localTrade";
 import { useTokenPnl } from "../../hooks/useTokenPnl";
-import { Icon, Tooltip, SolAmount, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
+import { Icon, Tooltip, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
 import { fmtNum, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
 import { explorerAccountUrl, explorerName, getActiveChain, isEvmChain, nativeSymbol } from "../../lib/chains";
 import { useUserPreference } from "../../hooks/useUserPreference";
@@ -56,7 +55,6 @@ export function TradingPanel({ mint }: Props) {
   const { info } = useTokenInfo(mint);
   const { pushToast } = useApp();
   const userWallets = useUserWallets();
-  const solPrice = useSolPrice();
   const chainId = getActiveChain();
   const nat = nativeSymbol(chainId);
   const onSol = !isEvmChain(chainId);

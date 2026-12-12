@@ -5,7 +5,7 @@ import { RazeWebSocket } from "../api/websocket";
 import type { Holder } from "../types";
 
 /** Extension of Holder that lets the table flag wallets new to the list. */
-export type LiveHolder = Holder & { isNew?: boolean };
+type LiveHolder = Holder & { isNew?: boolean };
 
 /**
  * A token's 100 largest holders, as the API gives them (shares included:

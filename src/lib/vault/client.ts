@@ -316,7 +316,7 @@ export const launchApi = {
 // ── EVM swaps (server/evm.mjs) ──────────────────────────────────────────
 
 /** How the EVM router writes the native coin (ETH, BNB) as a token. */
-export const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
 /** `native` or the token's lowercase address, from a router mint. */
 export function evmMintId(mint: string): string {

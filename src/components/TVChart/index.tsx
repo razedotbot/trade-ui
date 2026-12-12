@@ -28,7 +28,7 @@ export type MarkKind = "dev" | "user" | "filtered" | "ath" | "migration";
  *  `dev` is excluded (no aggregate of dev trades on a horizontal line).
  *  `migration` is excluded (a single point-in-time event, not a price level).
  *  `migration_threshold` is line-only (a fixed reference price, no marks). */
-export type LineKind =
+type LineKind =
   | Exclude<MarkKind, "dev" | "migration">
   | "migration_threshold";
 /** Side discriminator for line entries. ATH and migration-threshold are

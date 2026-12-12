@@ -10,7 +10,7 @@ import { AUTO_LOCK_EVENT, lockNow } from "../shell/LockGate";
 import { ApiError, auth, type RuntimeConfig } from "../../lib/vault/client";
 import { RecoveryKeyView } from "./RecoveryKey";
 
-export function autoLockLabel(m: number): string {
+function autoLockLabel(m: number): string {
   if (m === 0) return "Never";
   if (m < 60) return `After ${m} minutes idle`;
   return `After ${m / 60} hour${m === 60 ? "" : "s"} idle`;

@@ -211,7 +211,7 @@ export function describeRouterError(status, j) {
 }
 
 /** Why a build's simulation did not pass, as something the trader can act on. */
-export function describeSimulation(sim) {
+function describeSimulation(sim) {
   const reason = sim?.status === "requires_approval" ? "requires_approval" : sim?.reason || sim?.status || "unknown";
   switch (reason) {
     case "insufficient_balance": return "Not enough balance in this wallet for this trade";

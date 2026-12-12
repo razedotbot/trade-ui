@@ -19,7 +19,7 @@ function getAudioCtx(): AudioContext | null {
   return sharedCtx;
 }
 
-export function playNewTokenBeep(): void {
+function playNewTokenBeep(): void {
   const ctx = getAudioCtx();
   if (!ctx) return;
   if (ctx.state === "suspended") ctx.resume().catch(() => {});

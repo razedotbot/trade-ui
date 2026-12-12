@@ -19,8 +19,6 @@ import { getBase58Decoder, getBase58Encoder } from "@solana/kit";
 const b58enc = getBase58Encoder();
 const b58dec = getBase58Decoder();
 
-export const FAMILIES = /** @type {const} */ (["sol", "evm"]);
-
 export class KeyError extends Error {
   /** @param {string} code @param {string} message */
   constructor(code, message) {

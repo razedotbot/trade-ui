@@ -23,7 +23,7 @@ export const GATE_HEADER = "x-trade-ui-gate";
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The Origin header, when present, must be this site. */
-export function originOk(req) {
+function originOk(req) {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {

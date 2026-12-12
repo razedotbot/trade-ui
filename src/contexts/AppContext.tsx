@@ -1,7 +1,7 @@
 "use client";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 
-export interface Toast {
+interface Toast {
   id: string;
   title: string;
   body?: React.ReactNode;

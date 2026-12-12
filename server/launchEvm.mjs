@@ -34,7 +34,7 @@ const GAS_CEILING_DEFAULT = 16_000_000n;
 /** Rounds of build → send before the launch itself: approve or wrap first, then the launch. */
 export const MAX_ROUNDS = 3;
 const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
-export const FLAP_UPLOAD_URL = "https://funcs.flap.sh/api/upload";
+const FLAP_UPLOAD_URL = "https://funcs.flap.sh/api/upload";
 
 export class EvmLaunchError extends Error {
   /** @param {string} code @param {string} message @param {number} [status] */
@@ -53,7 +53,7 @@ const refuse = (why) => new EvmLaunchError("bad_build", `The launch router built
  * each wallet), `after` (each wallet's own buy, sent once the launch landed),
  * `none` (the deployer's dev buy only). `quote`: what the amounts are in.
  */
-export const EVM_LAUNCHPADS = {
+const EVM_LAUNCHPADS = {
   flap: { label: "Flap", coBuys: "none", quote: "native", needs: [], note: "Bonding curve with a buy and sell tax to you; Flap pins the metadata" },
   genius: { label: "Genius", coBuys: "none", quote: "genius", needs: ["image", "description"], note: "Bonding curve; quoted in BNB, USDT or USDC" },
   clanker: { label: "Clanker", coBuys: "bundled", quote: "native", needs: ["image"], note: "Uniswap V4 pool; every wallet's buy inside the deploy" },
@@ -68,7 +68,7 @@ export const EVM_LAUNCHPADS = {
 const PINNED = { doppler: true, lift: true };
 
 /** Launchpads the router builds that this Trade UI cannot fill, and why. */
-export const EVM_UNSUPPORTED = {
+const EVM_UNSUPPORTED = {
   fourmeme: "needs a create signed by Four.meme's own API (their login), which Trade UI does not have",
   ignix: "needs a launch signed by IGNIX's own service with an IGNIX API key, which Trade UI does not have",
   montra: "the launch router does not publish Montra's request yet",
@@ -322,7 +322,7 @@ const CID = /^(Qm[1-9A-HJ-NP-Za-km-z]{44}|b[a-z2-7]{20,})$/;
 const MUTATION = "mutation Create($file: Upload!, $meta: MetadataInput!) {\n  create(file: $file, meta: $meta)\n}";
 
 /** The image's bytes, from its public URL (PNG, JPEG, GIF or WebP, at most 4 MB). */
-export async function fetchImage(url, { fetch: doFetch = fetch } = {}) {
+async function fetchImage(url, { fetch: doFetch = fetch } = {}) {
   let r;
   try {
     r = await doFetch(url, { redirect: "follow", signal: AbortSignal.timeout(20_000) });

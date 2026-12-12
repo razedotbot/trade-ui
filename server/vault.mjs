@@ -47,7 +47,7 @@ const FORMAT = "trade-ui-vault";
 const VERSION = 2;
 
 /** scrypt N=2^17, r=8: 128 MiB and ~0.4-1 s per derivation. */
-export const DEFAULT_KDF = Object.freeze({ N: 1 << 17, r: 8, p: 1 });
+const DEFAULT_KDF = Object.freeze({ N: 1 << 17, r: 8, p: 1 });
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 1024;
 const MAX_WALLETS = 2000;

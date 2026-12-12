@@ -38,7 +38,7 @@ const EVM_GAS_CEILING = 10_000_000n;
 const WEI = 10n ** 18n;
 
 /** Chains with a launch builder on the router, and the wallet family each takes. */
-export const LAUNCH_CHAINS = Object.fromEntries([["sol", "sol"], ...Object.keys(EVM_CHAINS).map((c) => [c, "evm"])]);
+const LAUNCH_CHAINS = Object.fromEntries([["sol", "sol"], ...Object.keys(EVM_CHAINS).map((c) => [c, "evm"])]);
 
 const SOL_PLATFORMS = new Set(["pump", "raydium", "usd1", "meteora"]);
 const BONK_TYPES = new Set(["standard", "bonkers", "balanced", "stonkfun", "stonkfun-reward"]);
@@ -276,7 +276,7 @@ export function checkedEvmLaunch(data, { deployer, devBuy }) {
 }
 
 /** What a refused build says, from the launch envelope or the key gate. */
-export function describeLaunchError(status, j) {
+function describeLaunchError(status, j) {
   if (status === 401 || status === 403) return "The router refused the API key: check RAZE_API_KEY";
   if (status === 429) return "Too many launches for this API key: at most 10 a minute";
   if (status === 504) return "The launch build took more than 90 s: try again";

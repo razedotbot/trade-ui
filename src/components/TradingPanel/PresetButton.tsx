@@ -2,7 +2,7 @@
 import React, { memo, useEffect, useRef, useState } from "react";
 import { resolvePresetValue, isValidPresetValue, type Side } from "./presets";
 
-export interface PresetButtonProps {
+interface PresetButtonProps {
   value: string;
   onExecute: (amount: string) => void;
   onChange: (next: string) => void;

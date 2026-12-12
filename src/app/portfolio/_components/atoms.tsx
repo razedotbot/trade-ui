@@ -11,6 +11,8 @@ import React from "react";
 import { useIsPhone } from "../../../hooks/useMediaQuery";
 import { ModalHeader, ModalFooter } from "../../../components/atoms";
 
+export { ModalNote } from "../../../components/atoms";
+
 /* ── Field + grid ────────────────────────────────────────────────────── */
 
 export function Field({
@@ -234,12 +236,3 @@ export function ModalShell({
   );
 }
 
-/* ── ModalNote (paragraph used inside ModalShell body) ──────────────── */
-
-export function ModalNote({ children }: { children: React.ReactNode }) {
-  return (
-    <p style={{
-      fontSize: 12, color: "var(--paper-3)", lineHeight: 1.55, margin: 0,
-    }}>{children}</p>
-  );
-}

@@ -20,7 +20,7 @@ export type SocialPlatform =
   | "medium"
   | "website";
 
-export interface SocialLinkInfo {
+interface SocialLinkInfo {
   /** Detected platform, or "website" when the host is not recognized. */
   platform: SocialPlatform;
   /** Normalized href — always carries an http(s) protocol. */

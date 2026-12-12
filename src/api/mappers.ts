@@ -46,7 +46,7 @@ export function usdToNative(usd: unknown, native: number): number | undefined {
 /** True when a quote is the chain's own coin (so its amount is native). The
  *  API names a quote paid in the wrapped token as the coin (SOL, ETH, BNB,
  *  OKB, MON, HYPE, USDC on Arc; never WSOL, WETH or WBNB). */
-export function isNativeQuote(symbol: unknown, chain: string): boolean {
+function isNativeQuote(symbol: unknown, chain: string): boolean {
   return typeof symbol === "string" && symbol === nativeSymbol(isChainId(chain) ? chain : "sol");
 }
 

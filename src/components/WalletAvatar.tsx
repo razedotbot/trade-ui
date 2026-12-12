@@ -7,7 +7,7 @@ import {
   walletDisplayGlyph,
 } from "../lib/walletAvatar";
 
-export interface WalletAvatarProps {
+interface WalletAvatarProps {
   label: string;
   index?: number;
   size?: number;

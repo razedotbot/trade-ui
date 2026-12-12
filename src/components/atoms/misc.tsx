@@ -85,13 +85,11 @@ export function ColumnHeader({
   title,
   count,
   icon,
-  live = true,
   actions,
 }: {
   title: React.ReactNode;
   count?: number | null;
   icon?: React.ReactNode;
-  live?: boolean;
   actions?: React.ReactNode;
 }) {
   return (

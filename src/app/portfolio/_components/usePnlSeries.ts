@@ -1,15 +1,13 @@
 "use client";
 /**
- * PnL data hooks for the Caesar-style Spot summary — fed entirely by Raze's
- * own `fetchWalletPnlHistory` endpoint (NOT Caesar's /pnl/* + socket.io).
+ * The Portfolio's realized PnL, from the API's wallet PnL history:
  *
  *  • usePnlSeries  → a cumulative realized-PnL series (USD) for the area chart,
- *                    re-queried per selected timeframe and merged across every
- *                    on-chain wallet.
- *  • useMonthlyPnl → per-day realized PnL for the calendar heatmap of one month.
+ *                    read again per timeframe and summed across the wallets.
+ *  • useMonthlyPnl → per-day realized PnL for the calendar of one month.
  *
- * Both are out-of-band (timeframe / month / refresh changes) — they never run
- * on a trading hot path, so the per-wallet fan-out is fine.
+ * Both read on a timeframe, month or refresh change only, never on a trading
+ * path, so one read per wallet is fine.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -60,10 +58,21 @@ function bucketRealizedUsd(p: WalletPnlHistoryPoint, solPriceFallback: number): 
   return (p.realizedPnlSol ?? 0) * (price > 0 ? price : 0);
 }
 
-function mergeWalletPoints(
-  results: WalletPnlHistoryPoint[][],
-  solPriceFallback: number,
-): WalletPnlHistoryPoint[] {
+/** Every wallet's PnL history over one window, summed per bucket, oldest first.
+ *  A wallet whose read fails adds nothing. */
+async function fetchMergedPnl(
+  addresses: string[],
+  from: number,
+  to: number,
+  resolution: "1h" | "1d",
+): Promise<WalletPnlHistoryPoint[]> {
+  const results = await Promise.all(
+    addresses.map((address) =>
+      fetchWalletPnlHistory(address, { from, to, resolution })
+        .then((resp) => (resp.success ? (resp.data ?? []) : []))
+        .catch(() => [] as WalletPnlHistoryPoint[]),
+    ),
+  );
   const byBucket = new Map<string, WalletPnlHistoryPoint>();
   for (const points of results) {
     for (const p of points) {
@@ -105,21 +114,9 @@ export function usePnlSeries(
 
     void (async () => {
       const win = timeframeWindow(timeframe, Date.now());
-      const results = await Promise.all(
-        addresses.map(async (address) => {
-          try {
-            const resp = await fetchWalletPnlHistory(address, {
-              from: win.fromSec, to: win.toSec, resolution: win.resolution,
-            });
-            return resp.success ? (resp.data ?? []) : [];
-          } catch {
-            return [] as WalletPnlHistoryPoint[];
-          }
-        }),
-      );
+      const merged = await fetchMergedPnl(addresses, win.fromSec, win.toSec, win.resolution);
       if (cancelled) return;
 
-      const merged = mergeWalletPoints(results, priceRef.current);
       let cum = 0;
       const series: PnlSeriesPoint[] = [];
       for (const p of merged) {
@@ -142,7 +139,7 @@ export function usePnlSeries(
 
 /* ── Monthly daily PnL (calendar heatmap) ────────────────────────────── */
 
-export interface DayPnl {
+interface DayPnl {
   usd: number;
   sol: number;
 }
@@ -180,21 +177,8 @@ export function useMonthlyPnl(
       const fromSec = Math.floor(Date.UTC(year, month, 1) / 1000);
       const toSec = Math.floor(Date.UTC(year, month + 1, 1) / 1000) - 1;
 
-      const results = await Promise.all(
-        addresses.map(async (address) => {
-          try {
-            const resp = await fetchWalletPnlHistory(address, {
-              from: fromSec, to: toSec, resolution: "1d",
-            });
-            return resp.success ? (resp.data ?? []) : [];
-          } catch {
-            return [] as WalletPnlHistoryPoint[];
-          }
-        }),
-      );
+      const merged = await fetchMergedPnl(addresses, fromSec, toSec, "1d");
       if (cancelled) return;
-
-      const merged = mergeWalletPoints(results, priceRef.current);
       const byDay = new Map<number, DayPnl>();
       let totalUsd = 0;
       let totalSol = 0;

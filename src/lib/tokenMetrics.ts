@@ -1,6 +1,6 @@
 import type { TokenEvent } from "../types";
 
-export interface TokenMetrics {
+interface TokenMetrics {
   bundlePct: number;
   sniperPct: number;
   /** The API's holder count; null when not measured. */

@@ -16,7 +16,6 @@ import { useQuickSell } from "../../hooks/useQuickSell";
 import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
 import { swapsOn } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
-import type { LivePrice } from "../../hooks/useLiveTradePrices";
 
 const BUY_PRESETS = [0.1, 0.5, 1, 5];
 const SELL_PRESETS = [25, 50, 75, 100];
@@ -139,15 +138,13 @@ function TVChartMini({ mint, interval }: { mint: string; interval: ResolutionStr
 
 interface PopupContentProps {
   token: TokenEvent;
-  live?: LivePrice;
-  solPrice?: number;
   holdingAmount?: number;
   holdingUsd?: number;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 }
 
-function TokenChartPopupContent({ token, live, solPrice, holdingAmount, holdingUsd, onMouseEnter, onMouseLeave }: PopupContentProps) {
+function TokenChartPopupContent({ token, holdingAmount, holdingUsd, onMouseEnter, onMouseLeave }: PopupContentProps) {
   const [tf, setTf] = useState<ResolutionString>("1" as ResolutionString);
   const { run: buy, busy } = useQuickBuy(token.mint_address);
   const { run: sell, busy: sellBusy } = useQuickSell(token.mint_address);
@@ -354,15 +351,13 @@ function TokenChartPopupContent({ token, live, solPrice, holdingAmount, holdingU
 interface Props {
   anchorRef: React.RefObject<HTMLElement | null>;
   token: TokenEvent;
-  live?: LivePrice;
-  solPrice?: number;
   holdingAmount?: number;
   holdingUsd?: number;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 }
 
-export function TokenChartPopup({ anchorRef, token, live, solPrice, holdingAmount, holdingUsd, onMouseEnter, onMouseLeave }: Props) {
+export function TokenChartPopup({ anchorRef, token, holdingAmount, holdingUsd, onMouseEnter, onMouseLeave }: Props) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -390,8 +385,6 @@ export function TokenChartPopup({ anchorRef, token, live, solPrice, holdingAmoun
     }}>
       <TokenChartPopupContent
         token={token}
-        live={live}
-        solPrice={solPrice}
         holdingAmount={holdingAmount}
         holdingUsd={holdingUsd}
         onMouseEnter={onMouseEnter}

@@ -43,7 +43,7 @@ export function nativePriceKey(id: ChainId): NativeKey {
   return CHAINS[id]?.native ?? "sol";
 }
 
-export function chainFamily(id: ChainId): ChainFamily {
+function chainFamily(id: ChainId): ChainFamily {
   return CHAINS[id]?.family ?? "solana";
 }
 
@@ -107,7 +107,7 @@ export function explorerName(id: ChainId = getActiveChain()): string {
   return (EXPLORER[id] ?? EXPLORER.sol).name;
 }
 
-export const CHAIN_STORAGE_KEY = "raze.chain";
+const CHAIN_STORAGE_KEY = "raze.chain";
 export const CHAIN_CHANGED_EVENT = "raze:chain-changed";
 
 let activeChain: ChainId | null = null;
@@ -147,7 +147,7 @@ export function writeStoredChain(id: ChainId): void {
   }
 }
 
-export function releaseBodyPointerCapture(): void {
+function releaseBodyPointerCapture(): void {
   if (typeof document === "undefined") return;
   document.body.style.pointerEvents = "";
   document.body.style.cursor = "";

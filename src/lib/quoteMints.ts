@@ -80,13 +80,3 @@ export function findQuoteMint(label: string, chain: ChainId = getActiveChain()):
   return list.find((m) => m.label === label) ?? list[0];
 }
 
-/** USDC / USD1 mints — cash quotes, not spot bags in holdings or unrealized PnL. */
-export function stableQuoteMintAddresses(chain: ChainId = getActiveChain()): string[] {
-  return quoteMints(chain)
-    .filter((q) => q.mint != null && q.label !== "SOL")
-    .map((q) => q.mint!);
-}
-
-export function isStableQuoteMint(mint: string, chain: ChainId = getActiveChain()): boolean {
-  return stableQuoteMintAddresses(chain).includes(mint);
-}

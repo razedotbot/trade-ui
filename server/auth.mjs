@@ -34,7 +34,7 @@ export function lockoutDelayMs(failures) {
 
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 
-export function readCookie(req, name) {
+function readCookie(req, name) {
   const raw = req.headers.cookie || "";
   for (const part of raw.split(";")) {
     const i = part.indexOf("=");

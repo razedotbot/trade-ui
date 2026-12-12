@@ -8,7 +8,7 @@ import { useApp } from "../../contexts/AppContext";
 import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
 import { Icon, Tooltip, SolSymbol } from "../atoms";
 import { WalletLabel } from "../../hooks/useWalletLabels";
-import { mergeTradeLists, tradeLegKey, tradeNative } from "../../lib/trades";
+import { mergeTradeLists, tradeKey, tradeNative } from "../../lib/trades";
 import {
   formatTimestampRangeShort,
   msToDatetimeLocal,
@@ -316,7 +316,7 @@ export function TradesTable({
               const isFresh = tsMs > mountTime.current && Date.now() - tsMs < 3000;
               return (
                 <TradeRow
-                  key={tradeLegKey(t)}
+                  key={tradeKey(t)}
                   trade={t}
                   tsMs={tsMs}
                   timeMode={timeMode}

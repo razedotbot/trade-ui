@@ -118,7 +118,6 @@ export function TopBar() {
           onClose={() => setNavOpen(false)}
           nav={nav}
           isActive={isActive}
-          pathname={pathname}
           onNavigate={(p) => { navigate(p); setNavOpen(false); }}
           sidebarOpen={sidebarOpen}
           toggleSidebar={toggleSidebar}
@@ -797,7 +796,6 @@ function MobileNavSheet({
   onClose,
   nav,
   isActive,
-  pathname,
   onNavigate,
   sidebarOpen,
   toggleSidebar,
@@ -806,7 +804,6 @@ function MobileNavSheet({
   onClose: () => void;
   nav: NavItem[];
   isActive: (path: string) => boolean;
-  pathname: string;
   onNavigate: (path: string) => void;
   sidebarOpen: boolean;
   toggleSidebar: () => void;

@@ -3,7 +3,7 @@
  *  page, starred tokens are in the ticker bar.) */
 export type ColumnType = "deploy" | "migrating" | "migration";
 
-export const COLUMN_TYPES: ColumnType[] = ["deploy", "migrating", "migration"];
+const COLUMN_TYPES: ColumnType[] = ["deploy", "migrating", "migration"];
 
 export const COLUMN_LABEL: Record<ColumnType, string> = {
   deploy: "New Deploys",
@@ -47,7 +47,7 @@ export interface MonitorTemplate {
   slots: Slot[];
 }
 
-export const STORAGE_KEY = "monitor:template:v2";
+const STORAGE_KEY = "monitor:template:v2";
 
 export const DEFAULT_SLOT_STYLE: SlotStyle = {
   flex: 1,
@@ -64,7 +64,7 @@ export const DEFAULT_CARD_STYLE: CardStyle = {
   showSparkline: false,
 };
 
-export const DEFAULT_CONTAINER_STYLE: ContainerStyle = {
+const DEFAULT_CONTAINER_STYLE: ContainerStyle = {
   paddingX: 0,
   paddingY: 0,
   gap: 1,
@@ -85,7 +85,7 @@ export function defaultTemplate(): MonitorTemplate {
  * its type had (the first one, if a layout had several), else the default.
  * Saved Trending or Watchlist columns are dropped.
  */
-export function launchColumns(saved: Slot[]): Slot[] {
+function launchColumns(saved: Slot[]): Slot[] {
   return COLUMN_TYPES.map((type) => {
     const had = saved.find((s) => s.type === type);
     return had
@@ -94,7 +94,7 @@ export function launchColumns(saved: Slot[]): Slot[] {
   });
 }
 
-export function makeId(): string {
+function makeId(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
@@ -151,7 +151,7 @@ function sanitizeContainerStyle(raw: unknown): ContainerStyle {
   };
 }
 
-export function sanitizeTemplate(raw: unknown): MonitorTemplate {
+function sanitizeTemplate(raw: unknown): MonitorTemplate {
   if (!raw || typeof raw !== "object") return defaultTemplate();
   const o = raw as Record<string, unknown>;
   const slotsRaw = Array.isArray(o.slots) ? o.slots : [];

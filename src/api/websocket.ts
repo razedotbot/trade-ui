@@ -61,10 +61,10 @@ export type WsEventType =
   | "trending"
   | "trending_summary";
 
-export type WsHandler = (data: Record<string, unknown>) => void;
+type WsHandler = (data: Record<string, unknown>) => void;
 
 /** Per-token channels a caller can hold. `candles` has its own method. */
-export type TokenChannel = "trades" | "token" | "holders" | "traders";
+type TokenChannel = "trades" | "token" | "holders" | "traders";
 
 type Channel =
   | "trades"

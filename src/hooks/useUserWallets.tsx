@@ -95,7 +95,7 @@ function decorate(w: VaultWallet, chain: ChainId): UserWallet {
   return { ...b, displayLabel: defaultLabel(b) };
 }
 
-export interface WalletBalance {
+interface WalletBalance {
   /** Native balance in whole coins (SOL / ETH / BNB). */
   sol: number;
   /** mint → token amount in display units (already divided by decimals). */

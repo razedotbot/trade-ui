@@ -783,7 +783,6 @@ function HoldingsList({
                     size="xs"
                     onOpen={onTokenClick}
                     chartToken={{ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", created_at: "" }}
-                    chartSolPrice={solPrice}
                   />
                 </Td>
                 <Td align="right" mono label="Amount">{fmtTokenAmount(h.amount, h.decimals)}</Td>

@@ -6,8 +6,3 @@ export function hash(str: string): number {
   }
   return h >>> 0;
 }
-
-/** Pick a random element from an array. */
-export function pick<T>(arr: T[], r: () => number): T {
-  return arr[Math.floor(r() * arr.length)];
-}

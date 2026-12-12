@@ -8,7 +8,7 @@ import { mergeLiveFrame } from "../lib/streamMerge";
 import type { TokenEvent } from "../types";
 
 /** The ranking's depth: the API's maximum. */
-export const RANKING_LIMIT = 100;
+const RANKING_LIMIT = 100;
 /** Coalesce a burst of ranking changes into one render. */
 const FLUSH_MS = 250;
 

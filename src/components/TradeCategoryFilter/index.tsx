@@ -4,7 +4,7 @@ import { Icon } from "../atoms";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { viewportMaxWidth } from "../../lib/popover";
 
-export interface TradeCategoryFilterProps<C extends string> {
+interface TradeCategoryFilterProps<C extends string> {
   categories: readonly C[];
   labels: Record<C, string>;
   active: C | null;

@@ -182,7 +182,6 @@ export function HoldingsTab({
                   size="xs"
                   onOpen={onTokenClick}
                   chartToken={{ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", created_at: "" }}
-                  chartSolPrice={solPrice}
                 />
               </td>
               {showWallets && (
@@ -331,7 +330,6 @@ export function ActivityTab({
                 size="xs"
                 onOpen={onTokenClick}
                 chartToken={{ mint_address: t.tokenMint, name: "", symbol: t.tokenSymbol ?? "", dex: "", created_at: "" }}
-                chartSolPrice={solPrice}
               />
             </td>
             {!phone && <td data-label="Tokens" style={cellRight}>{formatAmount(t.tokensAmount)}</td>}

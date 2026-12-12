@@ -14,7 +14,7 @@ import { byProgress, useLaunchpadBoard } from "./useLaunchpadBoard";
  * UniswapCCA, Base's Flap), so the column was empty where other terminals
  * show the fullest live curves.
  */
-export const EVM_MIGRATING_MIN_PERCENT = 10;
+const EVM_MIGRATING_MIN_PERCENT = 10;
 
 const almostBonded = (t: TokenEvent) =>
   !t.graduated && !t.migrated_at && (t.graduationPercent ?? 0) >= EVM_MIGRATING_MIN_PERCENT;

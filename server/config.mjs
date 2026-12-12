@@ -13,7 +13,7 @@ import path from "node:path";
 import { EVM_CHAINS } from "./evm.mjs";
 
 /** Parse `KEY=value` lines (comments, blank lines and optional quotes). */
-export function parseEnv(text) {
+function parseEnv(text) {
   const out = {};
   for (const line of text.split(/\r?\n/)) {
     const t = line.trim();
@@ -28,7 +28,7 @@ export function parseEnv(text) {
   return out;
 }
 
-export function loadEnvFile(file, env = process.env) {
+function loadEnvFile(file, env = process.env) {
   let text;
   try {
     text = fs.readFileSync(file, "utf8");

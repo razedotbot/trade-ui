@@ -178,7 +178,6 @@ export interface SearchResult {
   event?: TokenEvent;
 }
 
-export type TrendingPeriod = "recent" | "daily" | "weekly" | "monthly";
 
 export interface TokenHolding {
   mint: string;
@@ -270,4 +269,3 @@ export interface ChainSentiment {
   trades: number;
 }
 
-export type Timeframe = "1s" | "5s" | "30s" | "1m" | "5m" | "15m" | "1h";

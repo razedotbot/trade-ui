@@ -121,7 +121,7 @@ function tradeToAlert(
   };
 }
 
-export interface UseWalletTradeStream {
+interface UseWalletTradeStream {
   alerts: WalletTradeAlert[];
   loading: boolean;
   error: string | null;

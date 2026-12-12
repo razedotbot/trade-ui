@@ -5,7 +5,7 @@ import { useUserPreference } from "./useUserPreference";
 // Notification preferences — shared by the Notifications modal (the UI) and the
 // toast plumbing (ToastRail) that actually enforces them.
 
-export const NOTIF_KEYS = {
+const NOTIF_KEYS = {
   display:       "spool.notif.display.v1",     // master: render toasts at all
   fillToasts:    "spool.notif.fillToasts.v1",  // buy/sell fill toasts
   position:      "spool.notif.position.v1",    // toast-rail corner
@@ -26,7 +26,7 @@ export const TOAST_POSITIONS: { id: ToastPosition; label: string }[] = [
   { id: "bottom-right", label: "Bottom Right" },
 ];
 
-export const DEFAULT_POSITION: ToastPosition = "bottom-right";
+const DEFAULT_POSITION: ToastPosition = "bottom-right";
 
 export const useNotifDisplay = () => useUserPreference<boolean>(NOTIF_KEYS.display, true);
 export const useNotifFillToasts = () => useUserPreference<boolean>(NOTIF_KEYS.fillToasts, true);

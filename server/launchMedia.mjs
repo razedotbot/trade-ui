@@ -18,7 +18,7 @@ export const MEDIA_MAX_BYTES = 4 * 1024 * 1024;
 const TTL_MS = 30 * 60_000;
 const MAX_ITEMS = 24;
 
-export const MEDIA_ROUTE = /^\/launch-media\/([0-9a-f]{32})\.(png|jpg|gif|webp)$/;
+const MEDIA_ROUTE = /^\/launch-media\/([0-9a-f]{32})\.(png|jpg|gif|webp)$/;
 
 const TYPES = {
   png: "image/png",

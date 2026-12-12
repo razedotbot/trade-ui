@@ -6,22 +6,16 @@ import type {
   ResolutionString,
 } from "@razedotbot/charts";
 
-export { widget, formatCompact, formatPrice } from "@razedotbot/charts";
 export type {
   Bar,
-  ChartingLibraryWidgetOptions,
-  ChartOverrides,
   DatafeedConfiguration,
   DatafeedErrorCallback,
   EntityId,
   GetMarksCallback,
   HistoryCallback,
-  IBasicDataFeed,
   IChartingLibraryWidget,
-  IChartWidgetApi,
   IDatafeedChartApi,
   IExternalDatafeed,
-  ITradingLineAdapter,
   LibrarySymbolInfo,
   Mark,
   OnReadyCallback,
@@ -31,15 +25,13 @@ export type {
   SearchSymbolsCallback,
   SubscribeBarsCallback,
   ThemeName,
-  TradingLineEvent,
-  TradingLineOptions,
 } from "@razedotbot/charts";
 
 export const TOKEN_CHART_INTERVALS = [
   "1S", "5S", "15S", "30S", "1", "5", "15", "30", "60", "240", "1D",
 ] as ResolutionString[];
 
-export const RAZE_CHART_OVERRIDES: ChartOverrides = {
+const RAZE_CHART_OVERRIDES: ChartOverrides = {
   "paneProperties.background": "#181615",
   "paneProperties.backgroundType": "solid",
   "paneProperties.vertGridProperties.color": "rgba(244,238,225,0.04)",
@@ -58,7 +50,7 @@ export const RAZE_CHART_OVERRIDES: ChartOverrides = {
   "mainSeriesProperties.candleStyle.wickDownColor": "#e57359",
 };
 
-export function formatRazeChartPrice(value: number, pricescale?: number): string {
+function formatRazeChartPrice(value: number, pricescale?: number): string {
   if (!Number.isFinite(value)) return "";
   if (Math.abs(value) >= 1000) return formatCompact(value);
   return formatPrice(value, pricescale && pricescale > 0 ? pricescale : 100);

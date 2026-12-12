@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 
-export type TooltipPlacement = "top" | "bottom" | "left" | "right";
+type TooltipPlacement = "top" | "bottom" | "left" | "right";
 
 type Props = {
   content: React.ReactNode;

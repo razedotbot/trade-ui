@@ -86,7 +86,6 @@ export function MigratingColumn({ onSelect, maxHeight = "100%", titleSlot }: Pro
           <TokenRow
             key={t.mint_address}
             t={t}
-            variant="deploy"
             quickBuyScope="migrating"
             rowIndex={i}
             live={liveMap.get(t.mint_address)}

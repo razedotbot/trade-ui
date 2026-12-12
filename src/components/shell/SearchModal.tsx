@@ -205,7 +205,6 @@ export function SearchModal() {
           <TokenRow
             key={`${t.chain ?? ""}:${t.mint_address}`}
             t={t}
-            variant="trending"
             live={liveMap.get(t.mint_address)}
             solPrice={solPrice ?? undefined}
             active={i === active}

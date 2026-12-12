@@ -8,7 +8,7 @@ import {
   type ColumnKey,
 } from "../lib/tokenFilters";
 
-export { countActive, defaultFilters } from "../lib/tokenFilters";
+export { countActive } from "../lib/tokenFilters";
 export type { ColumnFilters, ColumnKey, Range } from "../lib/tokenFilters";
 
 export const COLUMN_META: Record<ColumnKey, { label: string }> = {

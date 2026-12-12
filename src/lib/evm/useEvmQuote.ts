@@ -5,7 +5,7 @@ import { evmDecimals } from "./trade";
 import type { ChainId } from "../chains";
 import type { EvmToken } from "./plan";
 
-export interface EvmQuoteState {
+interface EvmQuoteState {
   status: "idle" | "connecting" | "live" | "error";
   quote: EvmQuote | null;
   /** the router found no route for the pair */

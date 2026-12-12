@@ -1,7 +1,7 @@
 import React from "react";
 
-export type BtnTone = "primary" | "buy" | "sell" | "solid" | "ghost" | "quiet";
-export type BtnSize = "xs" | "sm" | "md" | "lg";
+type BtnTone = "primary" | "buy" | "sell" | "solid" | "ghost" | "quiet";
+type BtnSize = "xs" | "sm" | "md" | "lg";
 
 interface Props extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   tone?: BtnTone;

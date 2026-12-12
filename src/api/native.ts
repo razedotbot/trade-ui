@@ -10,8 +10,7 @@ import { evmapiGet } from "./evmapi";
  * (`setNativePrices`). REST `/prices` only primes the store before the
  * socket's snapshot lands, or when no socket is up.
  */
-export type { NativeKey };
-export type NativePrices = Partial<Record<NativeKey, { usd: number; updatedAt?: number } | null>>;
+type NativePrices = Partial<Record<NativeKey, { usd: number; updatedAt?: number } | null>>;
 
 let prices: NativePrices = {};
 let receivedAt = 0;

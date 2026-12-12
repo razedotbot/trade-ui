@@ -13,13 +13,13 @@ import React, { useMemo } from "react";
 import { useUserWallets } from "./useUserWallets";
 import { shortAddr } from "../lib/format";
 
-export interface WalletLabelInfo {
+interface WalletLabelInfo {
   label: string;
 }
 
-export type WalletLabelMap = Map<string, WalletLabelInfo>;
+type WalletLabelMap = Map<string, WalletLabelInfo>;
 
-export function useWalletLabels(): {
+function useWalletLabels(): {
   labels: WalletLabelMap;
   getLabel: (addr?: string | null) => WalletLabelInfo | null;
 } {

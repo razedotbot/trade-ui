@@ -7,7 +7,7 @@
 /** JSON-RPC methods `/api/solana/rpc` forwards: the confirmation fallback and
  *  the reads a trade needs (exact token balances, decimals). Sending is the
  *  server's own job (server/solana.mjs). */
-export const RPC_METHODS = new Set([
+const RPC_METHODS = new Set([
   "getSignatureStatuses",
   "getBalance",
   "getTokenAccountsByOwner",

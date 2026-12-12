@@ -2,12 +2,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { TokenChartPopup } from "../TokenRow/TokenChartPopup";
 import type { TokenEvent } from "../../types";
-import type { LivePrice } from "../../hooks/useLiveTradePrices";
 
 interface Props {
   token: TokenEvent;
-  live?: LivePrice;
-  solPrice?: number;
   children: React.ReactNode;
   /** Render as display:block instead of inline-flex — use when wrapping block-level displays like TokenIdentity */
   block?: boolean;
@@ -17,8 +14,6 @@ interface Props {
 
 export function TokenChartHover({
   token,
-  live,
-  solPrice,
   children,
   block = false,
   style,
@@ -82,8 +77,6 @@ export function TokenChartHover({
         <TokenChartPopup
           anchorRef={anchorRef}
           token={token}
-          live={live}
-          solPrice={solPrice}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
         />

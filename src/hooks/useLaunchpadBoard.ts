@@ -12,14 +12,14 @@ import type { TokenEvent } from "../types";
 
 /** Rows a column renders at first, and how many more each scroll to the
  *  bottom adds, up to the whole board (the API's 100). */
-export const COLUMN_PAGE = 20;
-export const COLUMN_CAP = 100;
+const COLUMN_PAGE = 20;
+const COLUMN_CAP = 100;
 /** Coalesce a burst of board frames (the `new` board moves ~20×/s). */
 const FLUSH_MS = 150;
 /** The REST prime: `new` and `graduated` keep the latest 100 per chain. */
 const PRIME_LIMIT = 100;
 
-export interface BoardOptions {
+interface BoardOptions {
   /** `deploy` = board new, `migrating` = graduating, `migration` = graduated
    *  (also the column's key). */
   event: Extract<WsEventType, "deploy" | "migrating" | "migration">;
@@ -41,7 +41,7 @@ export interface BoardOptions {
   } | null;
 }
 
-export function sameRow(a: TokenEvent, b: TokenEvent): boolean {
+function sameRow(a: TokenEvent, b: TokenEvent): boolean {
   const x = a as unknown as Record<string, unknown>;
   const y = b as unknown as Record<string, unknown>;
   const keys = new Set([...Object.keys(x), ...Object.keys(y)]);

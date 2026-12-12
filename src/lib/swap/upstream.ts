@@ -19,7 +19,7 @@ export function rpcUrl(): string {
   return (process.env.SOLANA_RPC_URL || "").trim() || "https://api.mainnet-beta.solana.com";
 }
 
-export interface Upstream {
+interface Upstream {
   status: number;
   text: string;
 }
@@ -54,7 +54,7 @@ export async function fetchUp(
   }
 }
 
-export function isJson(text: string): boolean {
+function isJson(text: string): boolean {
   try {
     JSON.parse(text);
     return true;

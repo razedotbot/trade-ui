@@ -17,14 +17,13 @@ import {
   usdToNative,
   type Rec,
 } from "./mappers";
-import { fetchNativePrices, nativeUsd, nativeUsdSync } from "./native";
+import { nativeUsd, nativeUsdSync } from "./native";
 import type { BatchEnrichEntry } from "../lib/batchEnrichCoordinator";
 import type {
   TokenEvent,
   Trade,
   Holder,
   TopTrader,
-  TrendingPeriod,
   SearchResult,
   WalletHoldingsResponse,
   WalletSummaryResponse,
@@ -32,7 +31,6 @@ import type {
   WalletPnlHistoryResponse,
 } from "../types";
 
-export { fetchNativePrices, nativeUsd };
 
 function chain(): ChainId {
   return getActiveChain();
@@ -54,7 +52,7 @@ type CacheEntry = { ts: number; value: unknown };
 const responseCache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<unknown>>();
 
-export function clearRazeResponseCache(): void {
+function clearRazeResponseCache(): void {
   responseCache.clear();
   inFlight.clear();
 }
@@ -103,7 +101,7 @@ async function get<T>(
 
 /** One wallet's position in a token, as `/tokens/{chain}/{token}/positions`
  *  answers it: USD at the time of each swap, the holding at today's price. */
-export interface TokenPosition {
+interface TokenPosition {
   wallet: string;
   balance: number | null;
   valueUsd: number | null;
@@ -138,7 +136,7 @@ function rows(data: unknown): Rec[] {
   return Array.isArray(data) ? data.map((r) => asRecord(r) ?? {}) : [];
 }
 
-export async function fetchTokenRaw(mint: string, c: string = chain()): Promise<Rec> {
+async function fetchTokenRaw(mint: string, c: string = chain()): Promise<Rec> {
   const { data } = await get<Rec>(tokenPath(mint, "", c), {}, 5_000);
   return data;
 }
@@ -317,14 +315,6 @@ export const fetchTopTraders = async (mint: string, limit = 100) => {
 
 // ── discovery ──────────────────────────────────────────────────────────────
 
-/** The API's trending windows: 1m, 5m, 1h, 6h, 24h. */
-export function trendingInterval(period: TrendingPeriod): string {
-  switch (period) {
-    case "recent": return "1h";
-    default: return "24h";
-  }
-}
-
 /** Ranking windows of `/trending`, and what it can rank by. */
 export type RankInterval = "1m" | "5m" | "1h" | "6h" | "24h";
 export type RankSort = "trades" | "volume" | "marketCap" | "holders" | "priceChange" | "liquidity" | "age";
@@ -337,17 +327,7 @@ export async function fetchRanking(interval: RankInterval, sort: RankSort, limit
   return rows(data).map((r) => apiTokenToEvent(r, native)).filter((t) => t.mint_address);
 }
 
-export const fetchTrending = async (period: TrendingPeriod = "daily", limit = 50): Promise<{ data: TokenEvent[] }> => {
-  const c = chain();
-  const native = await nativeUsd(c).catch(() => 0);
-  const interval = trendingInterval(period);
-  const { data } = await get<unknown>("/trending", { chain: c, limit, interval }, 5_000);
-  // Rows carry the token's own 24h stats, which the mapper reads before the
-  // ranking window.
-  return { data: rows(data).map((r) => apiTokenToEvent(r, native)).filter((t) => t.mint_address) };
-};
-
-export interface SearchOptions {
+interface SearchOptions {
   q?: string;
   creator?: string;
   limit?: number;
@@ -578,7 +558,7 @@ export const fetchWalletPnlHistory = async (
   }) as WalletPnlHistoryResponse;
 };
 
-export interface SignerCountsResponse {
+interface SignerCountsResponse {
   success: boolean;
   data: {
     signer: string;

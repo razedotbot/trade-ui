@@ -2,7 +2,7 @@ import { fetchSearch } from "./client";
 import { seedPublicMetadata } from "./metadata";
 import type { SearchResult } from "../types";
 
-export const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 export function looksLikeSolanaAddress(value: string): boolean {
   const q = value.trim();

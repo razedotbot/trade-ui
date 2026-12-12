@@ -18,14 +18,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CHAIN_CHANGED_EVENT, getActiveChain, coerceChainId, type ChainId } from "../lib/chains";
 import type { TokenEvent } from "../types";
 
-export const WATCHLIST_STORAGE_KEY = "trade.watchlist.v1";
+const WATCHLIST_STORAGE_KEY = "trade.watchlist.v1";
 
 /** Legacy entries (pre chain-scoping) and anything unrecognized are Solana. */
 function coerceChain(v: unknown): ChainId {
   return coerceChainId(v);
 }
 
-export interface WatchlistEntry {
+interface WatchlistEntry {
   mint: string;
   addedAt: string; // ISO timestamp
   chainId: ChainId; // chain the token belongs to (mints don't collide cross-chain)
@@ -81,7 +81,7 @@ function notifyInProcess() {
   inProcessListeners.forEach((fn) => fn());
 }
 
-export interface UseWatchlist {
+interface UseWatchlist {
   entries: WatchlistEntry[];
   watchedMints: Set<string>;
   count: number;

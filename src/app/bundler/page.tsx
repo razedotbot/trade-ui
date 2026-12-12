@@ -15,7 +15,7 @@
  * server's RPC.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { useChain } from "../../contexts/ChainContext";
 import { useApp } from "../../contexts/AppContext";

@@ -1,11 +1,11 @@
 /** Accent palette for wallet avatars — stable per row index. */
-export const WALLET_AVATAR_PALETTE = [
+const WALLET_AVATAR_PALETTE = [
   "#6366f1", "#8b5cf6", "#ec4899", "#f43f5e",
   "#f97316", "#eab308", "#22c55e", "#14b8a6",
   "#06b6d4", "#3b82f6",
 ] as const;
 
-export function walletInitials(label: string): string {
+function walletInitials(label: string): string {
   const parts = label.replace(/[^a-zA-Z0-9]/g, " ").trim().split(/\s+/);
   if (parts.length >= 2) {
     return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toUpperCase();

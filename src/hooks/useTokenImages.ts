@@ -15,7 +15,7 @@ import type { ChainId } from "../lib/chains";
 import { preloadTokenImage } from "../lib/tokenImages";
 
 /** The wrapped token whose logo stands for the chain's coin. */
-export const WRAPPED_NATIVE: Partial<Record<ChainId, string>> = {
+const WRAPPED_NATIVE: Partial<Record<ChainId, string>> = {
   sol: "So11111111111111111111111111111111111111112",
   eth: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
   base: "0x4200000000000000000000000000000000000006",
@@ -63,7 +63,7 @@ function resolve(chain: ChainId, address: string | null | undefined): string | n
 }
 
 /** The logo of `address` on `chain` if already known (`native` for the coin). */
-export function tokenImage(chain: ChainId, address: string | null | undefined): string | null {
+function tokenImage(chain: ChainId, address: string | null | undefined): string | null {
   restore();
   const a = resolve(chain, address);
   return a ? known.get(keyOf(chain, a)) ?? null : null;

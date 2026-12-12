@@ -27,7 +27,7 @@
  */
 
 /** Minimal OHLC shape — structurally compatible with the datafeed's `Bar`. */
-export interface OhlcLike {
+interface OhlcLike {
   open: number;
   high: number;
   low: number;
@@ -39,7 +39,7 @@ export interface OhlcLike {
  * Deliberately insensitive: 1.10 / 1.15 / 1.25 gave p95 3.41 / 3.62 / 3.69 on
  * the print-level equivalent, so the exact value is not load-bearing.
  */
-export const TAU = 1.15;
+const TAU = 1.15;
 
 /**
  * Band width when a bar has only ONE neighbour (first/last of a series).
@@ -49,7 +49,7 @@ export const TAU = 1.15;
  * artifact, so we only catch the catastrophic case. 50 mirrors the ingest-side
  * `OUTLIER_RATIO` in `history/src/db/ohlcv.rs`.
  */
-export const EDGE_TAU = 50;
+const EDGE_TAU = 50;
 
 /** Two closes that agree with each other establish a regime; one does not. */
 function agree(a: number, b: number): boolean {

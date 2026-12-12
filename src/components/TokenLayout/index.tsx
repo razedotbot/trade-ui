@@ -12,7 +12,7 @@ import { useTrades } from "../../hooks/useTrades";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { solPriceToChartAxis } from "../../lib/chartAxis";
-import { mergeTradeLists, tradeLegKey } from "../../lib/trades";
+import { mergeTradeLists, tradeKey } from "../../lib/trades";
 import { useUserPreference } from "../../hooks/useUserPreference";
 import { PREF_KEYS } from "../TradingPanel/presets";
 import { TradeCategoryFilter } from "../TradeCategoryFilter";
@@ -259,7 +259,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
           })
         : undefined;
       out.push({
-        id: tradeLegKey(t),
+        id: tradeKey(t),
         time: ts,
         kind,
         side: t.transactionType === "buy" ? "buy" : "sell",

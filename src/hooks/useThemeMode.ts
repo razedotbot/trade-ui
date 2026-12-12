@@ -23,7 +23,7 @@ export interface ThemePreset {
 }
 
 // Swatch preview colours (bg / panel / accent) rendered on the picker card.
-export interface ThemeSwatch {
+interface ThemeSwatch {
   bg: string;
   panel: string;
   accent: string;
@@ -41,10 +41,10 @@ export const THEME_PRESETS: ThemePreset[] = [
   { id: "custom",  label: "Custom",       base: "dark",  accent: "#526FFF" },
 ];
 
-export const DEFAULT_THEME_ID = "dark";
-export const DEFAULT_PRIMARY = "#3DD96F";
-export const THEME_PREF_KEY = "spool.theme.preset";
-export const PRIMARY_PREF_KEY = "spool.theme.primary";
+const DEFAULT_THEME_ID = "dark";
+const DEFAULT_PRIMARY = "#3DD96F";
+const THEME_PREF_KEY = "spool.theme.preset";
+const PRIMARY_PREF_KEY = "spool.theme.primary";
 
 // Neutral surface + text palettes. `dark` mirrors the :root defaults in
 // globals.css exactly, so selecting Dark is a visual no-op.

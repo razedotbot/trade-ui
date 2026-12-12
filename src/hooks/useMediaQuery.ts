@@ -14,8 +14,8 @@ import { useSyncExternalStore } from "react";
  */
 
 // Keep these in sync with the breakpoints used in styles/globals.css.
-export const MOBILE_BREAKPOINT = 768; // tablet-and-below: stacked / drawer chrome
-export const PHONE_BREAKPOINT = 480; // small phone: most aggressive condensing
+const MOBILE_BREAKPOINT = 768; // tablet-and-below: stacked / drawer chrome
+const PHONE_BREAKPOINT = 480; // small phone: most aggressive condensing
 
 const serverSnapshot = () => false;
 
@@ -33,7 +33,7 @@ function subscribe(query: string) {
   };
 }
 
-export function useMediaQuery(query: string): boolean {
+function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
     subscribe(query),
     () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : false),

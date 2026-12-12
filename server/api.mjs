@@ -47,7 +47,7 @@ import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
 const JSON_LIMIT = 256 * 1024;
 const LEGACY_COOKIES = ["trade_ui_api_key", "trade_ui_api_base"];
 
-export class HttpError extends Error {
+class HttpError extends Error {
   constructor(status, code, message, extra) {
     super(message);
     this.status = status;
@@ -56,7 +56,7 @@ export class HttpError extends Error {
   }
 }
 
-export function sendJson(res, status, body, extraHeaders = {}) {
+function sendJson(res, status, body, extraHeaders = {}) {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",

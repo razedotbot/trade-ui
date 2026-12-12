@@ -15,9 +15,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-export const HIDDEN_DEVS_STORAGE_KEY = "trade.hiddenDevs.v1";
+const HIDDEN_DEVS_STORAGE_KEY = "trade.hiddenDevs.v1";
 
-export interface HiddenDevEntry {
+interface HiddenDevEntry {
   address: string;
   hiddenAt: string;          // ISO timestamp
   label?: string;            // free-form label saved by the user (optional)
@@ -70,7 +70,7 @@ function notifyInProcess() {
   inProcessListeners.forEach((fn) => fn());
 }
 
-export interface UseHiddenDevs {
+interface UseHiddenDevs {
   hidden: HiddenMap;
   hiddenAddresses: Set<string>;
   count: number;

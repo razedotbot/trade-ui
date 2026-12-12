@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchPublicMetadata, type MetaResult } from "../../api/metadata";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
-import { useLiveTradePrices, type LivePrice } from "../../hooks/useLiveTradePrices";
+import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useSolPrice } from "../../hooks/useSolPrice";
 import { useMigration } from "../../hooks/useMigration";
 import { MigrationCelebration } from "./MigrationCelebration";
@@ -12,7 +12,6 @@ import { MayhemCountdown } from "../atoms/MayhemCountdown";
 import { fmtMcap, fmtNum, fmtPrice, fmtSol, tokenVolumeUsd } from "../../lib/format";
 import { computeTokenMetrics } from "../../lib/tokenMetrics";
 import { formatAge } from "../../lib/ageRegistry";
-import { clampWidth } from "../../lib/responsive";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { dexscreenerSlug, getActiveChain } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
@@ -229,7 +228,6 @@ export function TokenHeader({
           <StatsStrip
             token={token}
             solPrice={solPrice}
-            live={live}
             top10Pct={top10Pct}
             migrated={isMigrated}
           />
@@ -281,13 +279,11 @@ export function TokenHeader({
 function StatsStrip({
   token,
   solPrice,
-  live,
   top10Pct,
   migrated,
 }: {
   token: TokenEvent;
   solPrice: number | null | undefined;
-  live?: LivePrice;
   top10Pct?: number;
   migrated: boolean;
 }) {

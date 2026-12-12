@@ -13,7 +13,6 @@ import { TokenIcon } from "./TokenIcon";
 import { Tooltip } from "./Tooltip";
 import { TokenChartHover } from "./TokenChartHover";
 import type { TokenEvent } from "../../types";
-import type { LivePrice } from "../../hooks/useLiveTradePrices";
 
 interface Props {
   mint?: string | null;
@@ -40,8 +39,6 @@ interface Props {
   style?: React.CSSProperties;
   /** When provided, hovering the token identity shows a mini chart popup */
   chartToken?: TokenEvent;
-  chartLive?: LivePrice;
-  chartSolPrice?: number;
   /** Read the token's identity when the props lack it (a row known only by
    *  its mint). Off for rows the API names (wallet trades carry the token's
    *  name, symbol and image): they show what they carry. */
@@ -75,8 +72,6 @@ export function TokenIdentity({
   className,
   style,
   chartToken,
-  chartLive,
-  chartSolPrice,
   lookup = true,
 }: Props) {
   const { navigate } = useClientNav();
@@ -337,8 +332,6 @@ export function TokenIdentity({
     return (
       <TokenChartHover
         token={chartToken}
-        live={chartLive}
-        solPrice={chartSolPrice}
         block
         className={className}
         style={style}

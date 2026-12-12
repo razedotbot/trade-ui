@@ -1,7 +1,7 @@
 /* AUTO-GENERATED from solana/crates/parser/data/launchpad_registry.json — do not edit.
  * Regenerate: python3 solana/scripts/gen_launchpad_registry.py
  */
-export interface PlatformChip {
+interface PlatformChip {
   label: string;
   value: string;
 }
@@ -232,4 +232,3 @@ export const PLATFORM_ICONS: Record<string, string> = {
   "MeteoraDBC": "meteora.svg"
 };
 
-export const REGISTRY_GENERATED = "2026-07-22T22:36:35Z";

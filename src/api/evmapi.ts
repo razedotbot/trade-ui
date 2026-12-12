@@ -2,13 +2,13 @@
  * The API's envelope: `{"data": …}` on success (plus `"next"` on paged lists),
  * `{"error": {"code", "message"}}` with an HTTP status on failure.
  */
-export type Envelope<T> = {
+type Envelope<T> = {
   data?: T | null;
   next?: string | null;
   error?: { code?: string; message?: string } | null;
 };
 
-export class EvmapiError extends Error {
+class EvmapiError extends Error {
   status: number;
   code?: string;
   constructor(status: number, message: string, code?: string) {

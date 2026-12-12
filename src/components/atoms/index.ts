@@ -1,6 +1,5 @@
 export { Icon } from "./Icon";
 export { ChainIcon } from "./ChainIcon";
-export { Pill } from "./Pill";
 export { Btn } from "./Btn";
 export { TokenIcon } from "./TokenIcon";
 export { TokenIdentity } from "./TokenIdentity";
@@ -15,12 +14,10 @@ export { ColumnPauseToggle } from "./ColumnPauseToggle";
 export { ColumnSoundToggle } from "./ColumnSoundToggle";
 export { ColumnSearchInput } from "./ColumnSearchInput";
 export { ColumnQuickBuyInput } from "./ColumnQuickBuyInput";
-export type { TooltipPlacement } from "./Tooltip";
 export { MayhemCountdown } from "./MayhemCountdown";
 export { QuoteAssetIcon, QuoteAmount } from "./QuoteAssetIcon";
 
 // Other modules add atoms used elsewhere — re-export here so consumers
 // don't need to know the file layout.
-export { TokenChartHover } from "./TokenChartHover";
 export { TokenPreviewCard } from "./TokenPreviewCard";
 export { BrandMark } from "./BrandMark";

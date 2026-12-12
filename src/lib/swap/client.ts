@@ -13,7 +13,7 @@ import {
   type VenueInfo,
 } from "./quote";
 
-export interface QuoteRequest {
+interface QuoteRequest {
   inputMint: string;
   outputMint: string;
   amount: bigint;
@@ -23,7 +23,7 @@ export interface QuoteRequest {
   excludeDexes?: string[];
 }
 
-export type QuoteResult =
+type QuoteResult =
   | { ok: true; quote: RouterQuote }
   | { ok: false; status: number; body: ErrorBody };
 
@@ -78,7 +78,7 @@ export async function fetchVenues(): Promise<VenueInfo[]> {
 }
 
 /** One JSON-RPC call through `/api/solana/rpc` (whitelisted methods only). */
-export async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
+async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
   const r = await fetch(withBasePath("/api/solana/rpc"), {
     method: "POST",
     headers: { "content-type": "application/json", "x-trade-ui": "1" },

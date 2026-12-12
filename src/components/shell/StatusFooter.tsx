@@ -16,13 +16,12 @@ import { useApp } from "../../contexts/AppContext";
 import { useTickerBar } from "../../hooks/useTickerBar";
 import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
 import { tokenHref } from "../../lib/tokenHref";
-import { fmtNum, fmtUsd } from "../../lib/format";
+import { fmtUsd } from "../../lib/format";
 import { PORTFOLIO_STORAGE_KEY, readUserWallets } from "../../lib/userWalletsMirror";
 import type { LivePrice } from "../../hooks/useLiveTradePrices";
 import type { TokenEvent, TokenHolding } from "../../types";
 
 export function StatusFooter() {
-  const { chainId } = useChain();
   const solPrice = useSolPrice();
   const fps = useFps();
   const isPhone = useIsPhone();
@@ -803,8 +802,6 @@ function HoldingItem({
         <TokenChartPopup
           anchorRef={anchorRef}
           token={chartToken}
-          live={live}
-          solPrice={solPrice ?? undefined}
           holdingAmount={h.amount}
           holdingUsd={liveUsdValue > 0 ? liveUsdValue : undefined}
           onMouseEnter={cancelClose}

@@ -17,7 +17,7 @@ import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
-export const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
+const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
 export class SolanaError extends Error {
   /** @param {string} code @param {string} message @param {number} [status] */
@@ -175,7 +175,7 @@ export function transferMessage({ from, to, lamports, blockhash }) {
 }
 
 /** A signed legacy transaction around `message`, base64. */
-export function signedLegacy(message, secret) {
+function signedLegacy(message, secret) {
   const sig = solanaSign(secret, message);
   return {
     b64: Buffer.from(Uint8Array.from([...shortvec(1), ...sig, ...message])).toString("base64"),

@@ -30,12 +30,6 @@ export function tradeNative(t: Pick<Trade, "solAmount">): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
-/** The row's key: every leg of a transaction has its own id. */
-export const tradeLegKey = tradeKey;
-
-/** tradeLegKey for a list that spans tokens (a wallet's activity). */
-export const tradeLegKeyAcrossTokens = tradeKeyAcrossTokens;
-
 /**
  * Merges an API answer (a REST page or a WS snapshot) into a list: a row the
  * list holds is replaced by the answer's copy (its tags and amounts are the

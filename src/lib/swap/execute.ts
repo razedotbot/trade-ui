@@ -21,7 +21,7 @@ export interface SwapSigner {
   owner: string;
 }
 
-export interface SwapRequest extends SwapPlan {
+interface SwapRequest extends SwapPlan {
   slippageBps: number;
   /** the trader's priority fee, total lamports; absent = the router's estimate */
   priorityFeeLamports?: number;
@@ -30,7 +30,7 @@ export interface SwapRequest extends SwapPlan {
 
 export type SwapStage = "quote" | "sign" | "confirm";
 
-export interface SwapResult {
+interface SwapResult {
   signature: string;
   quote: QuoteView;
 }

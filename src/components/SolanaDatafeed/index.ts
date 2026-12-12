@@ -28,7 +28,7 @@ import type {
   GetMarksCallback,
 } from "../../lib/razeChart";
 
-export type MarksProvider = (from: number, to: number) => Mark[];
+type MarksProvider = (from: number, to: number) => Mark[];
 /** Snapshot of an all-time high in the chart's current display scale. */
 export interface ATHInfo { price: number; time: number }
 type ATHCallback = (ath: ATHInfo | null) => void;
@@ -633,7 +633,6 @@ export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
     resolution: ResolutionString,
     onTick: SubscribeBarsCallback,
     listenerGuid: string,
-    onResetCacheNeededCallback?: () => void,
   ): void {
     const mint = symbolInfo.ticker ?? symbolInfo.name;
     this._subscribers.set(listenerGuid, onTick);
