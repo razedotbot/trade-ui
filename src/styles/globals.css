@@ -637,8 +637,25 @@ input, textarea { font-family: inherit; color: inherit; }
   background: var(--ink-1);
 }
 
-/* Hide the per-column search input when the column is too narrow (e.g. high zoom). */
-@container (max-width: 320px) {
+/* Column header (Trenches): title + tools. Narrow columns compact the tools
+   so the title keeps its room; the per-column search hides below 300px
+   (a phone's column, or a high zoom). */
+.col-head { gap: 8px; padding: 10px 12px; }
+.col-head-title { font-size: 15px; }
+.col-head-tools { gap: 8px; }
+@container (max-width: 400px) {
+  .col-head { gap: 6px; padding: 10px 10px; }
+  .col-head-title { font-size: 14px; }
+  .col-head-tools { gap: 4px; }
+  .col-head-tools > button,
+  .col-head-tools > span > button { padding-left: 6px !important; padding-right: 6px !important; }
+  .col-head-tools [data-col-quickbuy] { padding: 0 6px !important; }
+  .col-head-tools [data-col-quickbuy] input { width: 32px !important; }
+  /* An idle search is its icon; typing in it widens it again. */
+  .col-search-idle { flex: 0 0 28px !important; }
+  .col-search-idle input::placeholder { color: transparent; }
+}
+@container (max-width: 300px) {
   [data-col-search] { display: none !important; }
 }
 

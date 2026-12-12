@@ -1,5 +1,8 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+/** The narrowest a Trenches column reads cleanly at (token rows, header tools). */
+const COLUMN_MIN_W = 330;
 import { useClientSearchParams, useClientNav } from "../../components/shell/ClientPages";
 import { DeployColumn, MigratingColumn, MigrationColumn } from "../../components/TrenchesColumn";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
@@ -36,6 +39,17 @@ export default function MonitorPage() {
   const [selectedSlotId, setSelectedSlotIdState] = useState<string | null>(null);
   const [panelCollapsed, setPanelCollapsedState] = useState(false);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
+  const [firstShown, setFirstShown] = useState(0);
+  const [boardWidth, setBoardWidth] = useState(Number.POSITIVE_INFINITY);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = boardRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBoardWidth(el.clientWidth));
+    ro.observe(el);
+    setBoardWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [template === null, isMobile]);
   const { navigate } = useClientNav();
 
   useEffect(() => {
@@ -86,6 +100,16 @@ export default function MonitorPage() {
   };
 
   const clampedTabIdx = Math.min(activeTabIdx, template.slots.length - 1);
+  const slotCount = template.slots.length;
+  // Narrower than every column at its floor: show the columns that fit, a
+  // run of them starting at `firstShown`, and tabs to bring the others in.
+  const fit = Math.max(1, Math.min(slotCount, Math.floor((boardWidth - 2 * template.container.paddingX + template.container.gap) / (COLUMN_MIN_W + template.container.gap))));
+  const first = Math.min(firstShown, slotCount - fit);
+  const shownSlots = template.slots.slice(first, first + fit);
+  const pickColumn = (i: number) => {
+    if (i < first) setFirstShown(i);
+    else if (i >= first + fit) setFirstShown(i - fit + 1);
+  };
 
   if (isMobile) {
     const activeSlot = template.slots[clampedTabIdx];
@@ -99,38 +123,12 @@ export default function MonitorPage() {
           />
         )}
         {template.slots.length > 1 && (
-          <div style={{
-            display: "flex",
-            flexShrink: 0,
-            borderBottom: "1px solid var(--line-soft)",
-            overflowX: "auto",
-            background: template.container.background || "var(--ink)",
-          }}>
-            {template.slots.map((slot, i) => (
-              <button
-                key={slot.id}
-                onClick={() => setActiveTabIdx(i)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: "10px 12px",
-                  fontSize: 13,
-                  fontWeight: i === clampedTabIdx ? 700 : 500,
-                  color: i === clampedTabIdx ? "var(--paper)" : "var(--paper-3)",
-                  background: "none",
-                  border: "none",
-                  borderBottom: i === clampedTabIdx ? "2px solid var(--accent)" : "2px solid transparent",
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                  transition: "color 160ms ease, border-color 160ms ease",
-                  outline: "none",
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                {COLUMN_LABEL[slot.type]}
-              </button>
-            ))}
-          </div>
+          <ColumnTabs
+            slots={template.slots}
+            shown={(i) => i === clampedTabIdx}
+            onPick={setActiveTabIdx}
+            background={template.container.background}
+          />
         )}
         <div style={{
           display: "flex",
@@ -188,6 +186,14 @@ export default function MonitorPage() {
           onDone={exitEdit}
         />
       )}
+      {fit < slotCount && (
+        <ColumnTabs
+          slots={template.slots}
+          shown={(i) => i >= first && i < first + fit}
+          onPick={pickColumn}
+          background={template.container.background}
+        />
+      )}
       <div style={{
         display: "flex",
         flex: 1, minHeight: 0,
@@ -195,6 +201,7 @@ export default function MonitorPage() {
         position: "relative",
       }}>
         <div
+          ref={boardRef}
           style={{
           display: "flex",
           flexDirection: "row",
@@ -204,7 +211,7 @@ export default function MonitorPage() {
           gap: template.container.gap,
           background: template.container.background,
         }}>
-          {template.slots.map((slot, i) => (
+          {shownSlots.map((slot, i) => (
             <SlotShell
               key={slot.id}
               style={slot.style}
@@ -241,6 +248,57 @@ export default function MonitorPage() {
           />
         )}
       </div>
+    </div>
+  );
+}
+
+/** The columns as tabs: on a phone one shows at a time, on a narrow desktop
+ *  the ones that fit. */
+function ColumnTabs({
+  slots, shown, onPick, background,
+}: {
+  slots: Slot[];
+  shown: (index: number) => boolean;
+  onPick: (index: number) => void;
+  background?: string;
+}) {
+  return (
+    <div role="tablist" style={{
+      display: "flex",
+      flexShrink: 0,
+      borderBottom: "1px solid var(--line-soft)",
+      overflowX: "auto",
+      background: background || "var(--ink)",
+    }}>
+      {slots.map((slot, i) => {
+        const on = shown(i);
+        return (
+          <button
+            key={slot.id}
+            role="tab"
+            aria-selected={on}
+            onClick={() => onPick(i)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: "10px 12px",
+              fontSize: 13,
+              fontWeight: on ? 700 : 500,
+              color: on ? "var(--paper)" : "var(--paper-3)",
+              background: "none",
+              border: "none",
+              borderBottom: on ? "2px solid var(--accent)" : "2px solid transparent",
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              transition: "color 160ms ease, border-color 160ms ease",
+              outline: "none",
+              letterSpacing: "-0.01em",
+            }}
+          >
+            {COLUMN_LABEL[slot.type]}
+          </button>
+        );
+      })}
     </div>
   );
 }

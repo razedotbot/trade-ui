@@ -22,7 +22,6 @@ import { useHiddenMints } from "../../lib/hiddenTokens";
 import { useHiddenDevAddresses } from "../../lib/hiddenDevs";
 import { useFreezeOnHover } from "../../hooks/useFreezeOnHover";
 import { useColumnSoundToggle, useNewTokenSound } from "../../hooks/useNewTokenSound";
-import { useIsMobile } from "../../hooks/useMediaQuery";
 import type { TokenEvent } from "../../types";
 
 type BoardKind = "deploy" | "migrating" | "migration";
@@ -139,13 +138,12 @@ function BoardColumn({
 }
 
 function Column({ children }: { children: React.ReactNode }) {
-  const isMobile = useIsMobile();
+  // The Trenches page shows only the columns that fit at their floor, so a
+  // column never needs a minimum of its own (it would overflow the board).
   return (
     <div style={{
       display: "flex", flexDirection: "column",
-      // Desktop columns hold a 280px floor so the board reads as columns; on
-      // mobile (stacked, full-width) let them shrink fully to the viewport.
-      flex: 1, minWidth: isMobile ? 0 : 280, minHeight: 0,
+      flex: 1, minWidth: 0, minHeight: 0,
       background: "var(--ink-1)",
       overflow: "hidden",
     }}>{children}</div>

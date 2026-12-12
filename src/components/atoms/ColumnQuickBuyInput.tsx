@@ -32,6 +32,7 @@ export function ColumnQuickBuyInput({ column }: { column?: string }) {
   return (
     <Tooltip content={`Quick-buy amount · pay with ${quote.label}`}>
       <span
+        data-col-quickbuy
         style={{
           display: "inline-flex",
           alignItems: "center",

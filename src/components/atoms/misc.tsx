@@ -93,19 +93,19 @@ export function ColumnHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div style={{
+    <div className="col-head" style={{
       display: "flex", alignItems: "center", justifyContent: "space-between",
-      gap: 8,
-      padding: "10px 12px", borderBottom: "1px solid var(--line-soft)",
+      borderBottom: "1px solid var(--line-soft)",
       background: "var(--ink-1)", flexShrink: 0,
     }}>
-      {/* The title keeps its width (two columns read "Migr…" otherwise);
-          the tools give way, the search box first. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 0 }}>
+      {/* The tools keep their width and the title gives way (an ellipsis),
+          so nothing ever overlaps; narrow columns compact the tools first
+          (globals.css, .col-head). */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexShrink: 1 }}>
         {icon}
         {typeof title === "string"
-          ? <span style={{
-              fontSize: 15, fontStyle: "normal", fontWeight: 700, letterSpacing: "-0.01em",
+          ? <span className="col-head-title" style={{
+              fontStyle: "normal", fontWeight: 700, letterSpacing: "-0.01em",
               whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
               minWidth: 0,
             }}>{title}</span>
@@ -114,7 +114,7 @@ export function ColumnHeader({
           <span className="mono" style={{ fontSize: 10, color: "var(--paper-3)" }}>· {count}</span>
         )}
       </div>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexShrink: 1, minWidth: 0 }}>
+      <div className="col-head-tools" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexShrink: 0 }}>
         {actions}
       </div>
     </div>

@@ -29,6 +29,7 @@ export function ColumnSearchInput({ column }: Props) {
     <Tooltip content="Filter tokens by name / symbol — comma-separated keywords">
       <span
         data-col-search
+        className={showExpanded ? undefined : "col-search-idle"}
         onClick={() => inputRef.current?.focus()}
         style={{
           display: "inline-flex", alignItems: "center",
