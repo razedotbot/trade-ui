@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Icon, Tooltip } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
 import { useUserPreference } from "../../hooks/useUserPreference";
+import { DEFAULT_SLIPPAGE_BPS, MIN_TRANSACTIONS_FEE_LAMPORTS } from "../../hooks/useWalletTrade";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { PREF_KEYS } from "../TradingPanel/presets";
 import { quoteMints, defaultQuoteMint } from "../../lib/quoteMints";
@@ -372,9 +373,9 @@ function GeneralPanel() {
 /* ───────── Trading ───────── */
 
 function TradingPanel() {
-  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, 100);
+  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
   const [feeLamports, setFeeLamports] = useUserPreference<number>(
-    PREF_KEYS.transactionsFee, 100_000,
+    PREF_KEYS.transactionsFee, MIN_TRANSACTIONS_FEE_LAMPORTS,
   );
   const [quote, setQuote] = useUserPreference<string>(
     PREF_KEYS.buyInputMint, defaultQuoteMint().label,

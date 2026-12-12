@@ -14,7 +14,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
-import { executeLocalTrade, type TradeBody } from "../../api/localTrade";
+import { clampSlippageBps, type TradeBody } from "../../api/localTrade";
+import { DEFAULT_SLIPPAGE_BPS, MIN_TRANSACTIONS_FEE_LAMPORTS, useWalletTrade } from "../../hooks/useWalletTrade";
 import { useTokenPnl } from "../../hooks/useTokenPnl";
 import { Icon, Tooltip, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
 import { fmtNum, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
@@ -34,13 +35,6 @@ import { useDocumentHidden, useMintDecimals, useSwapQuote } from "../../lib/swap
 import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { evmRouteLabel } from "../../lib/vault/client";
 import { EXACT_OUT_EVM } from "../../lib/evm/plan";
-import { explorerTxUrl } from "../../lib/chains";
-
-const MIN_TRANSACTIONS_FEE_LAMPORTS = 100_000;
-
-function clampSlippageBps(v: number) {
-  return Math.min(10_000, Math.max(0, Math.round(v)));
-}
 
 function fmtNativeBalance(amount: number, label: string): string {
   if (label === "SOL") return fmtSol(amount, amount < 10 ? 3 : 2);
@@ -84,7 +78,7 @@ export function TradingPanel({ mint }: Props) {
   // default) ⇄ "quote" = receive an exact quote-currency amount (exactOut).
   const [buyDenom, setBuyDenom] = useUserPreference<"quote" | "token">(PREF_KEYS.buyDenom, "quote");
   const [sellDenom, setSellDenom] = useUserPreference<"quote" | "token">(PREF_KEYS.sellDenom, "token");
-  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, 100);
+  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
   const [transactionsFeeLamports, setTransactionsFeeLamports] = useUserPreference<number>(
     PREF_KEYS.transactionsFee,
     MIN_TRANSACTIONS_FEE_LAMPORTS,
@@ -118,7 +112,7 @@ export function TradingPanel({ mint }: Props) {
   const activeQuote = side === "buy" ? buyInputMint : sellOutputMint;
   const [sellAmount, setSellAmount] = useState<string>("");
   const [editingPresets, setEditingPresets] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { trade, busy } = useWalletTrade();
   const activeSlot = instantPresets[activePreset] ?? defaultInstantPresets[activePreset] ?? defaultInstantPresets["1"];
 
   // ── Wallets that sign: the active ones (top-bar picker), each trading
@@ -140,11 +134,10 @@ export function TradingPanel({ mint }: Props) {
     return { tokens, quote };
   }, [effectiveWallets, userWallets.balances, mint, activeQuote.mint]);
 
-  // ── Trade execution paths ──────────────────────────────────────────
-  // Market trades run on the Raze routers (Solana, or EVM on Ethereum, BNB
-  // Chain, Base and Robinhood): per wallet one quote, then the server builds,
-  // signs with the vault's key and sends; then the confirmation. All wallets
-  // at once (src/api/localTrade.ts).
+  // ── Trade execution ────────────────────────────────────────────────
+  // A market trade runs on the Raze router of the chain: per wallet one
+  // quote, then the server builds, signs with the vault's key and sends, then
+  // the confirmation. All wallets at once (useWalletTrade).
   async function placeMarketTrade(
     thisSide: Side,
     amountInput: string,
@@ -155,19 +148,10 @@ export function TradingPanel({ mint }: Props) {
       pushToast({ title: "ENTER AMOUNT", body: "Amount must be greater than 0", tone: "sell" });
       return;
     }
-    const targets = effectiveWallets;
-    if (targets.length === 0) {
-      pushToast({
-        title: "NO WALLET",
-        body: "Pick the wallets that trade in the top bar, or add one in Portfolio.",
-        tone: "sell",
-      });
-      return;
-    }
     // Each wallet trades the amount (a percentage is of its own holding).
     const each = denom === "percent" ? Math.min(100, n) : n;
     const q = thisSide === "buy" ? buyInputMint : sellOutputMint;
-    const common = { side: thisSide, mint, slippageBps: clampSlippageBps(slipBps), transactionsFeeLamports };
+    const common = { side: thisSide, mint, slippageBps: slipBps, transactionsFeeLamports };
     let body: Omit<TradeBody, "walletId">;
     if (thisSide === "buy") {
       const pay = q.mint ? { inputMint: q.mint } : {};
@@ -183,35 +167,7 @@ export function TradingPanel({ mint }: Props) {
           : { ...common, ...receive, tokensAmount: each };
     }
 
-    setBusy(true);
-    try {
-      const results = await Promise.allSettled(targets.map((w) => executeLocalTrade({ ...body, walletId: w.id })));
-      const ok: string[] = [];
-      results.forEach((r, i) => {
-        if (r.status === "fulfilled") ok.push(r.value.signature);
-        else {
-          pushToast({
-            title: targets.length > 1 ? "WALLET FAILED" : "TRADE FAILED",
-            body: `${targets.length > 1 ? `${targets[i].displayLabel}: ` : ""}${r.reason instanceof Error ? r.reason.message : String(r.reason)}`,
-            tone: "sell",
-            duration: 8000,
-          });
-        }
-      });
-      if (ok.length > 0) {
-        pushToast({
-          title: `${thisSide === "buy" ? "BUY" : "SELL"} CONFIRMED`,
-          body: ok.length === 1
-            ? <a href={explorerTxUrl(ok[0])} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>tx {shortAddr(ok[0], 6)} ↗</a>
-            : `${ok.length}/${targets.length} wallets`,
-          tone: thisSide,
-          duration: 7000,
-        });
-        void userWallets.refreshBalances();
-      }
-    } finally {
-      setBusy(false);
-    }
+    await trade(body);
   }
 
   function onSubmit() {

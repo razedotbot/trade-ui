@@ -13,8 +13,6 @@ import { evmRoutes, vault } from "../vault/client";
 import { evmWallet } from "../../api/vaultWallets";
 import { planEvmTrade, type EvmToken } from "./plan";
 
-const DEFAULT_SLIPPAGE_BPS = 100;
-
 /** Decimals do not change: read once per token and page load. */
 const decimalsCache = new Map<string, Promise<number>>();
 
@@ -29,19 +27,19 @@ export function evmDecimals(chain: ChainId, token: EvmToken): Promise<number> {
   return p;
 }
 
+/** `body.slippageBps` as executeLocalTrade sets it (whole bps, 0 to 100%). */
 export async function executeEvmTrade(chain: ChainId, body: TradeBody): Promise<{ signature: string }> {
   const w = evmWallet(body.walletId);
   const plan = await planEvmTrade(body, {
     decimals: (token) => evmDecimals(chain, token),
     balanceRaw: async (token) => BigInt((await evmRoutes.balance(chain, w.address, token)).raw ?? "0"),
   });
-  const slippageBps = Number.isFinite(body.slippageBps) ? Math.max(0, Math.round(body.slippageBps!)) : DEFAULT_SLIPPAGE_BPS;
   const quote = await evmRoutes.quote({
     chain,
     inputMint: plan.tokenIn,
     outputMint: plan.tokenOut,
     amount: plan.amountIn.toString(),
-    slippageBps,
+    slippageBps: body.slippageBps ?? 100,
   });
   const { signature } = await vault.swap(w.id, quote.quoteToken);
   await evmRoutes.confirm(chain, signature);
