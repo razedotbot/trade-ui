@@ -5,6 +5,7 @@ import { useIsPhone } from "../../hooks/useMediaQuery";
 import { fetchPublicMetadata, seedPublicMetadata } from "../../api/metadata";
 import { useApp } from "../../contexts/AppContext";
 import { hideToken, unhideToken, useIsTokenHidden } from "../../lib/hiddenTokens";
+import { useCopy } from "../../lib/clipboard";
 import { addToWatchlist, removeFromWatchlist, useIsWatched } from "../../lib/watchlist";
 import { shortAddr } from "../../lib/format";
 import { tokenHref } from "../../lib/tokenHref";
@@ -80,7 +81,7 @@ export function TokenIdentity({
   // drop the avatar there and let the name/ticker reclaim the full width.
   const renderImage = showImage && !isPhone;
   const [meta, setMeta] = useState<{ name?: string; symbol?: string; image?: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, copyText] = useCopy(1100);
   const cleanMint = mint?.trim() || "";
   const initialName = name?.trim() || "";
   const initialSymbol = symbol?.trim() || "";
@@ -150,16 +151,10 @@ export function TokenIdentity({
     onOpen ? onOpen(cleanMint) : navigate(tokenHref(cleanMint, chain));
   }
 
-  async function copy(e: React.MouseEvent) {
+  function copy(e: React.MouseEvent) {
     if (!cleanMint) return;
     e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(cleanMint);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1100);
-    } catch {
-      /* clipboard is best-effort */
-    }
+    void copyText(cleanMint);
   }
 
   // Trailing column only renders when at least one action button is visible.

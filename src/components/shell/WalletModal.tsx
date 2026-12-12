@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
 import { tokenHref } from "../../lib/tokenHref";
+import { useCopy } from "../../lib/clipboard";
 import { explorerAccountUrl, explorerName } from "../../lib/chains";
 import { useClientNav } from "./ClientPages";
 import { Modal, Icon, Change, SolAmount, TokenIdentity, Tooltip } from "../atoms";
@@ -24,7 +25,7 @@ export function WalletModal() {
   const { navigate } = useClientNav();
   const { walletModalAddress, closeWalletModal, pushToast } = useApp();
   const solPrice = useSolPrice();
-  const [copied, setCopied] = useState(false);
+  const [copied, copyText] = useCopy();
   const [spotTab, setSpotTab] = useState<SpotTab>("holdings");
   const isMobile = useIsMobile();
 
@@ -32,15 +33,7 @@ export function WalletModal() {
   const open = !!address;
 
   const copy = async () => {
-    if (!address) return;
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      pushToast({ title: "COPIED", body: shortAddr(address, 6), tone: "buy" });
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      /* ignore */
-    }
+    if (address && (await copyText(address))) pushToast({ title: "COPIED", body: shortAddr(address, 6), tone: "buy" });
   };
 
   const goToken = (mint: string) => {

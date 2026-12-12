@@ -1,3 +1,6 @@
+import { useEffect, useRef } from "react";
+import { fmtClock } from "./format";
+
 // Shared age display registry — ONE setInterval for every time display on the page.
 // Components register their DOM element + timestamp; the interval updates them directly,
 // bypassing React's scheduler entirely.
@@ -58,14 +61,36 @@ export function formatCountdown(
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function registerAge(el: HTMLElement, tsMs: number): void {
+function registerAge(el: HTMLElement, tsMs: number): void {
   _registry.set(el, tsMs);
   ensureInterval();
 }
 
-export function unregisterAge(el: HTMLElement): void {
+function unregisterAge(el: HTMLElement): void {
   _registry.delete(el);
   maybeStopInterval();
+}
+
+/**
+ * A ref for an element that shows how long ago `tsMs` was, kept current by
+ * the shared tick without re-rendering; `frozen` shows the clock time
+ * (HH:MM:SS) instead and stops ticking. Render the same text as children
+ * (formatAge or fmtClock) so the first paint is right.
+ */
+export function useLiveAge<T extends HTMLElement>(tsMs: number, frozen = false) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (frozen) {
+      el.textContent = fmtClock(tsMs);
+      return;
+    }
+    el.textContent = formatAge(tsMs);
+    registerAge(el, tsMs);
+    return () => unregisterAge(el);
+  }, [tsMs, frozen]);
+  return ref;
 }
 
 export function registerCountdown(

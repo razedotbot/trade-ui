@@ -1,6 +1,6 @@
 "use client";
 import React from "react";
-import { Modal, Icon, ModalHeader } from "../atoms";
+import { Modal, Icon, ModalHeader, Switch } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import {
@@ -78,7 +78,7 @@ function NotificationsBody({ onClose }: { onClose: () => void }) {
           padding: "10px 12px",
         }}>
           <span style={{ fontSize: 12, color: "var(--paper)" }}>Play a sound when a trade lands</span>
-          <Toggle on={sound} onChange={setSound} />
+          <Switch on={sound} onChange={setSound} />
         </div>
 
         <div style={{ marginTop: 12, opacity: sound ? 1 : 0.5, pointerEvents: sound ? "auto" : "none" }}>
@@ -143,7 +143,7 @@ function ToggleRow({
         <span style={{ fontSize: 12.5, color: "var(--paper)", fontWeight: 500 }}>{label}</span>
         <span style={{ fontSize: 11, color: "var(--paper-3)", lineHeight: 1.4 }}>{hint}</span>
       </div>
-      <Toggle on={on} onChange={onChange} disabled={disabled} />
+      <Switch on={on} onChange={onChange} disabled={disabled} />
     </div>
   );
 }
@@ -213,34 +213,6 @@ function PositionCard({
       <span style={{ fontSize: 11, textAlign: "center", color: active ? "var(--paper)" : "var(--paper-3)", fontWeight: active ? 600 : 500 }}>
         {label}
       </span>
-    </button>
-  );
-}
-
-function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
-      style={{
-        position: "relative",
-        width: 40, height: 22, flexShrink: 0,
-        borderRadius: 999,
-        border: 0,
-        background: on ? "var(--accent)" : "var(--ink-3)",
-        cursor: disabled ? "not-allowed" : "pointer",
-        transition: "background 140ms",
-      }}
-    >
-      <span style={{
-        position: "absolute", top: 2, left: on ? 20 : 2,
-        width: 18, height: 18, borderRadius: 999,
-        background: "#fff",
-        transition: "left 140ms",
-      }} />
     </button>
   );
 }

@@ -9,6 +9,7 @@ import { fmtNum, fmtUsd } from "../../lib/format";
 import { Icon, SolSymbol, Tooltip } from "../atoms";
 import { WalletLabel } from "../../hooks/useWalletLabels";
 import type { Holder } from "../../types";
+import { useCopy } from "../../lib/clipboard";
 import styles from "./styles.module.css";
 
 const CHUNK = 30;
@@ -139,15 +140,8 @@ const HolderRow = React.memo(function HolderRow({
   onAddressClick?: (a: string) => void;
 }) {
   const { openWalletModal } = useApp();
-  const [copied, setCopied] = useState(false);
-
-  function copyAddress() {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(holder.address).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  }
+  const [copied, copy] = useCopy();
+  const copyAddress = () => void copy(holder.address);
 
   const pct = holder.percentage ?? 0;
   const barColor =

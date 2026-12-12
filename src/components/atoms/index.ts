@@ -10,6 +10,7 @@ export { TokenSocialLinks } from "./TokenSocialLinks";
 export { Change, ColumnHeader, Modal, SolAmount, SolSymbol } from "./misc";
 export { ModalHeader, ModalFooter, ModalNote } from "./ModalKit";
 export { Tooltip } from "./Tooltip";
+export { Switch } from "./Switch";
 export { ColumnPauseToggle } from "./ColumnPauseToggle";
 export { ColumnSoundToggle } from "./ColumnSoundToggle";
 export { ColumnSearchInput } from "./ColumnSearchInput";

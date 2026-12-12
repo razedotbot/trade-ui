@@ -5,10 +5,11 @@ import { useFreezeSnapshotOnHover } from "../../hooks/useFreezeSnapshotOnHover";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { useApp } from "../../contexts/AppContext";
-import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
+import { formatAge, useLiveAge } from "../../lib/ageRegistry";
 import { Icon, Tooltip, SolSymbol } from "../atoms";
 import { WalletLabel } from "../../hooks/useWalletLabels";
 import { mergeTradeLists, tradeKey, tradeNative } from "../../lib/trades";
+import { fmtClock, fmtPrice, fmtTokens, fmtUsd } from "../../lib/format";
 import {
   formatTimestampRangeShort,
   msToDatetimeLocal,
@@ -48,27 +49,10 @@ interface Props {
   onAddressClick?: (address: string) => void;
 }
 
-function formatClock(tsMs: number): string {
-  const d = new Date(tsMs);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
 function TimeCell({ tsMs, mode, frozen }: { tsMs: number; mode: TimeMode; frozen?: boolean }) {
-  const ref = useRef<HTMLTableCellElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (mode === "age" && !frozen) {
-      el.textContent = formatAge(tsMs);
-      registerAge(el, tsMs);
-      return () => unregisterAge(el);
-    } else {
-      unregisterAge(el);
-      el.textContent = formatClock(tsMs);
-    }
-  }, [tsMs, mode, frozen]);
-  return <td ref={ref} data-label={mode === "age" ? "Age" : "Time"} className={styles.time}>{mode === "age" && !frozen ? formatAge(tsMs) : formatClock(tsMs)}</td>;
+  const clock = mode !== "age" || !!frozen;
+  const ref = useLiveAge<HTMLTableCellElement>(tsMs, clock);
+  return <td ref={ref} data-label={mode === "age" ? "Age" : "Time"} className={styles.time}>{clock ? fmtClock(tsMs) : formatAge(tsMs)}</td>;
 }
 
 export function TradesTable({
@@ -386,10 +370,10 @@ const TradeRow = React.memo(function TradeRow({
   let mcapOrPrice = "–";
   if (display === "mcap") {
     const mc = avgP * solPrice * supply;
-    if (mc > 0) mcapOrPrice = fmtUsdCompact(mc);
+    if (mc > 0) mcapOrPrice = fmtUsd(mc);
   } else {
     const price = avgP * solPrice;
-    if (price > 0) mcapOrPrice = fmtPriceCompact(price);
+    if (price > 0) mcapOrPrice = fmtPrice(price);
   }
 
   // Unknown volume renders "–" (never "0"), with no bar and the lightest tint.
@@ -400,7 +384,7 @@ const TradeRow = React.memo(function TradeRow({
     : typeof trade.usdValue === "number" && Number.isFinite(trade.usdValue) ? trade.usdValue : null;
   const totalLabel =
     currency === "usd" && solPrice > 0
-      ? usd != null ? fmtUsdCompact(usd) : "–"
+      ? usd != null ? fmtUsd(usd) : "–"
       : native != null ? native.toFixed(native >= 100 ? 1 : native >= 1 ? 2 : 3) : "–";
 
   const pct = volumeBarPct(solAmt);
@@ -643,28 +627,3 @@ function rowTintOpacity(sol: number): number {
   return 3;
 }
 
-function fmtTokens(v?: number) {
-  if (!v) return "–";
-  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  if (v >= 1) return v.toFixed(v >= 100 ? 0 : 2);
-  // A fraction of a coin worth hundreds (0.0131 cirBTC) is not "0".
-  return Number(v.toPrecision(3)).toString();
-}
-
-function fmtUsdCompact(v: number): string {
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  if (v >= 1)   return `$${v.toFixed(2)}`;
-  if (v >= 0.01) return `$${v.toFixed(2)}`;
-  return `$${v.toFixed(4)}`;
-}
-
-function fmtPriceCompact(v: number): string {
-  if (v < 1e-6) return `$${v.toExponential(2)}`;
-  if (v < 0.01) return `$${v.toFixed(6)}`;
-  if (v < 1) return `$${v.toFixed(4)}`;
-  return `$${v.toFixed(2)}`;
-}

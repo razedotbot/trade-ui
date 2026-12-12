@@ -3,6 +3,7 @@ import React from "react";
 import type { ChainSentiment } from "../../types";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { viewportMaxWidth } from "../../lib/popover";
+import { fmtNum } from "../../lib/format";
 
 type Props = {
   sentiment: ChainSentiment | null;
@@ -97,7 +98,7 @@ export function ChainHealthPopup({ sentiment, placement = "below" }: Props) {
           }}
         >
           <MetricRow label="Buys" value={data ? `${Math.round(data.buyRatio * 100)}%` : "–"} />
-          <MetricRow label="Trades 1h" value={data ? formatNumber(data.trades) : "–"} />
+          <MetricRow label="Trades 1h" value={data ? fmtNum(data.trades ?? 0) : "–"} />
         </div>
       </div>
     </div>
@@ -182,11 +183,3 @@ function scoreLabel(score: number): string {
   return "Fearful";
 }
 
-function formatNumber(value: number | undefined) {
-  const n = Number(value ?? 0);
-  if (!Number.isFinite(n)) return "0";
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-  return n.toFixed(0);
-}

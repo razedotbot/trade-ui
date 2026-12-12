@@ -1,11 +1,9 @@
 import type { TokenEvent } from "../types";
 
-// ⚠️ HARDENING (P0-bis 2026-07-22): never trust that `v` really is a number.
-// Upstreams may serialize numbers as JSON strings; the old guard used the
-// GLOBAL `isFinite`, which coerces strings
-// (`isFinite("0.01") === true`), and then `v.toFixed()` crashed the WHOLE
-// React tree. We coerce once here and use `Number.isFinite`: a formatter
-// must NEVER be able to take the page down because of bad data.
+// Upstream numbers can arrive as JSON strings, and the global `isFinite`
+// coerces them (`isFinite("0.01")` is true) before `toFixed` throws on the
+// string. Every formatter goes through here: a bad value reads "–" instead
+// of taking the page down.
 function asNum(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v === "string" && v !== "") {
@@ -15,15 +13,7 @@ function asNum(v: unknown): number | null {
   return null;
 }
 
-export function fmtMcap(raw?: number | null): string {
-  const v = asNum(raw);
-  if (v == null) return "–";
-  if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  return `$${v.toFixed(0)}`;
-}
-
+/** A count or amount, compact: 1.23B, 4.56M, 7.8K, 912. */
 export function fmtNum(raw?: number | null): string {
   const v = asNum(raw);
   if (v == null) return "–";
@@ -31,6 +21,29 @@ export function fmtNum(raw?: number | null): string {
   if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
   if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
   return v.toFixed(0);
+}
+
+/** A market cap: fmtNum in dollars. */
+export function fmtMcap(raw?: number | null): string {
+  const s = fmtNum(raw);
+  return s === "–" ? s : `$${s}`;
+}
+
+/** A token amount: like fmtNum, with decimals under 100 and three significant
+ *  digits under 1 (0.0131 cirBTC is not "0"). Nothing or 0 reads "–". */
+export function fmtTokens(raw?: number | null): string {
+  const v = asNum(raw);
+  if (!v) return "–";
+  if (v >= 1e3) return fmtNum(v);
+  if (v >= 1) return v.toFixed(v >= 100 ? 0 : 2);
+  return Number(v.toPrecision(3)).toString();
+}
+
+/** A time of day, HH:MM:SS (local). */
+export function fmtClock(tsMs: number): string {
+  const d = new Date(tsMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export function fmtPrice(raw?: number | null): string {
@@ -74,7 +87,6 @@ export function fmtUsd(raw?: number | null): string {
   if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
   if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  if (v >= 1) return `$${v.toFixed(2)}`;
   if (v >= 0.01) return `$${v.toFixed(2)}`;
   return `$${v.toFixed(4)}`;
 }

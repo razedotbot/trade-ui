@@ -1,6 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Icon, Tooltip } from "../atoms";
+import { Modal, Icon, Switch, Tooltip } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
 import { useUserPreference } from "../../hooks/useUserPreference";
 import { DEFAULT_SLIPPAGE_BPS, MIN_TRANSACTIONS_FEE_LAMPORTS } from "../../hooks/useWalletTrade";
@@ -273,36 +273,6 @@ const inputStyle: React.CSSProperties = {
   outline: "none",
 };
 
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      onClick={() => onChange(!on)}
-      style={{
-        width: 36, height: 20,
-        borderRadius: 999,
-        background: on ? "var(--accent, var(--amber))" : "var(--ink-2)",
-        border: "1px solid var(--line-soft)",
-        position: "relative",
-        cursor: "pointer",
-        transition: "background 150ms",
-        padding: 0,
-      }}
-    >
-      <span style={{
-        position: "absolute",
-        top: 1, left: on ? 17 : 1,
-        width: 16, height: 16,
-        borderRadius: "50%",
-        background: "var(--paper)",
-        transition: "left 150ms",
-      }} />
-    </button>
-  );
-}
-
 /* ───────── General ───────── */
 
 const STARTUP_ROUTE_KEY = "spool.startup.route";
@@ -340,13 +310,13 @@ function GeneralPanel() {
         label="Sidebar"
         hint="Show or hide the left sidebar."
       >
-        <Toggle on={sidebarOpen} onChange={() => toggleSidebar()} />
+        <Switch size={20} on={sidebarOpen} onChange={() => toggleSidebar()} />
       </Row>
       <Row
         label="Floating trade panel"
         hint="Open the floating trading panel by default."
       >
-        <Toggle on={autoOpenTrading} onChange={setAutoOpenTrading} />
+        <Switch size={20} on={autoOpenTrading} onChange={setAutoOpenTrading} />
       </Row>
       <Row
         label="Default landing page"

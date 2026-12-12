@@ -1,7 +1,7 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
-import { Icon, SolSymbol, Tooltip, TokenIcon, Modal, ModalHeader } from "../atoms";
+import { Icon, SolSymbol, Switch, Tooltip, TokenIcon, Modal, ModalHeader } from "../atoms";
 import { useWatchlistEntries } from "../../lib/watchlist";
 import { useHeldTokens } from "../../hooks/useUserWallets";
 import { useHiddenMints } from "../../lib/hiddenTokens";
@@ -367,15 +367,8 @@ function ToggleRow({ label, on, onChange }: { label: string; on: boolean; onChan
   return (
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 16 }}>
       <span style={{ fontSize: 12.5, color: "var(--paper)" }}>{label}</span>
-      <Toggle on={on} onChange={onChange} />
+      <Switch on={on} onChange={onChange} />
     </div>
-  );
-}
-function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} style={{ position: "relative", width: 40, height: 22, flexShrink: 0, borderRadius: 999, border: 0, background: on ? "var(--accent)" : "var(--ink-3)", cursor: "pointer", transition: "background 140ms" }}>
-      <span style={{ position: "absolute", top: 2, left: on ? 20 : 2, width: 18, height: 18, borderRadius: 999, background: "#fff", transition: "left 140ms" }} />
-    </button>
   );
 }
 function cardStyle(active: boolean): React.CSSProperties {

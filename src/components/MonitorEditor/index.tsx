@@ -14,7 +14,7 @@ import {
   type SlotStyle,
 } from "../../lib/monitorTemplate";
 import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
-import { Modal, Btn, ModalHeader, ModalFooter } from "../atoms";
+import { Modal, Btn, ModalHeader, ModalFooter, Switch } from "../atoms";
 
 const SWATCHES = [
   "var(--line-soft)",
@@ -535,32 +535,10 @@ function ToggleRow({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "var(--paper-3)", cursor: "pointer" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, color: "var(--paper-3)" }}>
       <span style={{ flex: 1 }}>{label}</span>
-      <button
-        type="button"
-        onClick={() => onChange(!value)}
-        style={{
-          width: 30, height: 16,
-          borderRadius: 9,
-          border: "1px solid var(--line-soft)",
-          background: value ? "var(--accent)" : "var(--ink-1)",
-          position: "relative",
-          cursor: "pointer",
-          padding: 0,
-          transition: "background 140ms ease",
-        }}
-      >
-        <span style={{
-          position: "absolute",
-          top: 1, left: value ? 15 : 1,
-          width: 12, height: 12,
-          borderRadius: "50%",
-          background: value ? "var(--ink-0)" : "var(--paper-3)",
-          transition: "left 140ms ease",
-        }} />
-      </button>
-    </label>
+      <Switch on={value} onChange={onChange} size={16} label={label} />
+    </div>
   );
 }
 

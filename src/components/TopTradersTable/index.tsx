@@ -8,6 +8,7 @@ import { fmtNum } from "../../lib/format";
 import { Icon, SolSymbol, Tooltip } from "../atoms";
 import { WalletLabel } from "../../hooks/useWalletLabels";
 import type { TopTrader } from "../../types";
+import { useCopy } from "../../lib/clipboard";
 import styles from "./styles.module.css";
 
 const CHUNK = 30;
@@ -112,15 +113,8 @@ const TraderRow = React.memo(function TraderRow({
   onAddressClick?: (a: string) => void;
 }) {
   const { openWalletModal } = useApp();
-  const [copied, setCopied] = useState(false);
-
-  function copyAddress() {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(trader.trader).catch(() => {});
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  }
+  const [copied, copy] = useCopy();
+  const copyAddress = () => void copy(trader.trader);
 
   const buySol        = trader.buySol        ?? 0;
   const sellSol       = trader.sellSol       ?? 0;

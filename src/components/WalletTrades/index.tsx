@@ -4,6 +4,8 @@ import { useWalletTrades } from "../../hooks/useWalletTrades";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { TokenIdentity } from "../atoms";
 import { tradeKeyAcrossTokens, tradeNative } from "../../lib/trades";
+import { fmtTokens } from "../../lib/format";
+import { formatAge } from "../../lib/ageRegistry";
 import type { WalletTradeRow } from "../../api/client";
 import type { Trade } from "../../types";
 import styles from "../TradesTable/styles.module.css";
@@ -13,22 +15,6 @@ interface Props {
   solPrice?: number;
   limit?: number;
   onTokenClick?: (mint: string) => void;
-}
-
-function fmtAge(ms: number): string {
-  const s = Math.floor((Date.now() - ms) / 1000);
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
-}
-
-function fmtTokens(v?: number) {
-  if (!v) return "–";
-  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  return v.toFixed(0);
 }
 
 // Unknown volume is "–", never "0".
@@ -102,7 +88,7 @@ export function WalletTrades({ address, solPrice = 0, limit = 50, onTokenClick }
                   key={tradeKeyAcrossTokens(t)}
                   className={`${styles.tradeRow} ${isBuy ? styles.buy : styles.sell}`}
                 >
-                  <td data-label="Time" className={styles.time}>{fmtAge(t.timestamp)}</td>
+                  <td data-label="Time" className={styles.time}>{formatAge(t.timestamp)}</td>
                   <td data-label="Type" className={styles.typeCell}>
                     <span className={`${styles.badge} ${isBuy ? styles.buyBadge : styles.sellBadge}`}>
                       {isBuy ? "BUY" : "SELL"}

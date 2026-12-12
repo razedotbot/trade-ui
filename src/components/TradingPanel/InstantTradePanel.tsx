@@ -17,7 +17,7 @@ import { useUserPreference } from "../../hooks/useUserPreference";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import type { TokenPnlData } from "../../hooks/useTokenPnl";
-import { fmtUsd } from "../../lib/format";
+import { fmtNum, fmtUsd } from "../../lib/format";
 import {
   defaultInstantPresets, PREF_KEYS, PRESET_KEYS,
   type InstantPresets,
@@ -378,7 +378,7 @@ export function InstantTradePanel({ isOpen, onClose, mint, buyQuote, pnl, onTrad
           </div>
         )}
         <div style={{ marginTop: 4 }}>
-          <SectionHeader label="Sell" sub="%" ticker={tickerLabel} value={tokenHolding > 0 ? formatHolding(tokenHolding) : "0"} />
+          <SectionHeader label="Sell" sub="%" ticker={tickerLabel} value={tokenHolding > 0 ? fmtNum(tokenHolding) : "0"} />
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
           {currentPreset.sellAmounts.slice(0, 4).map((val, i) => (
@@ -511,13 +511,6 @@ function Footer({ pnl: p }: { pnl: TokenPnlData }) {
       <div style={cell} title="PnL"><LayersIcon size={10} color="#fff" /><span style={{ color: pnl == null ? "#cbd5e1" : pnl >= 0 ? "#00FF88" : "#FF3366" }}>{pnl == null ? "–" : (pnl >= 0 ? "+" : "") + fmtUsd(pnl)}</span></div>
     </div>
   );
-}
-
-function formatHolding(v: number): string {
-  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  return v.toFixed(0);
 }
 
 // ── Icons ────────────────────────────────────────────────────────────

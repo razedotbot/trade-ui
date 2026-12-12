@@ -1,11 +1,12 @@
 "use client";
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import type { Trade } from "../../types";
-import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
+import { formatAge, useLiveAge } from "../../lib/ageRegistry";
 import { SolSymbol } from "../atoms";
 import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { tradeKey, tradeNative } from "../../lib/trades";
+import { fmtClock, fmtUsd } from "../../lib/format";
 
 /// Compact live trade tape pinned to the right of the chart on the token page:
 /// fixed width, only as tall as the chart, trades only (spot tokens have no
@@ -13,39 +14,11 @@ import { tradeKey, tradeNative } from "../../lib/trades";
 /// `useTrades(mint)` — no extra REST fetch or WS subscription.
 const TOKEN_TRADES_SIDEBAR_WIDTH = 240;
 
-// Live-ticking age cell driven by the shared 1Hz ageRegistry interval (no
-// per-row React re-render). Preview trades (deploy form plan) are frozen —
-// static clock time, never registered with the ticking interval.
+// The age, ticking with the shared 1 Hz tick (no re-render). A preview trade
+// (the Bundler's plan) is frozen at its clock time.
 function AgeCell({ tsMs, frozen }: { tsMs: number; frozen?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (frozen) {
-      unregisterAge(el);
-      el.textContent = formatClock(tsMs);
-      return;
-    }
-    el.textContent = formatAge(tsMs);
-    registerAge(el, tsMs);
-    return () => unregisterAge(el);
-  }, [tsMs, frozen]);
-  return <span ref={ref}>{frozen ? formatClock(tsMs) : formatAge(tsMs)}</span>;
-}
-
-function formatClock(tsMs: number): string {
-  const d = new Date(tsMs);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function fmtUsdCompact(n: number): string {
-  if (!isFinite(n) || n <= 0) return "–";
-  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
-  if (n >= 1)   return `$${n.toFixed(2)}`;
-  return `$${n.toFixed(2)}`;
+  const ref = useLiveAge<HTMLSpanElement>(tsMs, frozen);
+  return <span ref={ref}>{frozen ? fmtClock(tsMs) : formatAge(tsMs)}</span>;
 }
 
 function priceUsd(t: Trade, solPrice: number): number {
@@ -56,12 +29,14 @@ function priceUsd(t: Trade, solPrice: number): number {
   return (Number(t.avgPrice) || 0) * solPrice;
 }
 
+const fmtUsdIfAny = (n: number) => (n > 0 ? fmtUsd(n) : "–");
+
 // Unknown volume is "–", never "0".
 function fmtAmountLabel(t: Trade, currency: "usd" | "sol", solPrice: number): string {
   const sol = tradeNative(t);
   if (currency === "usd" && solPrice > 0) {
-    if (sol != null) return fmtUsdCompact(sol * solPrice);
-    return typeof t.usdValue === "number" ? fmtUsdCompact(t.usdValue) : "–";
+    if (sol != null) return fmtUsdIfAny(sol * solPrice);
+    return typeof t.usdValue === "number" ? fmtUsdIfAny(t.usdValue) : "–";
   }
   return sol != null ? sol.toFixed(sol >= 100 ? 1 : sol >= 1 ? 2 : 3) : "–";
 }
@@ -149,7 +124,7 @@ export function TokenTradesSidebar({
                   textAlign: "right",
                   color: isBuy ? "var(--buy)" : "var(--sell)",
                   fontWeight: 600,
-                }}>{fmtUsdCompact(mcap)}</span>
+                }}>{fmtUsdIfAny(mcap)}</span>
                 <span style={{
                   textAlign: "right",
                   display: "inline-flex",

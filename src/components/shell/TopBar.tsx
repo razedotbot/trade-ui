@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useClientNav } from "./ClientPages";
 import { BrandMark, ChainIcon, Icon, QuoteAssetIcon, Tooltip } from "../atoms";
 import type { BrandMarkHandle } from "../atoms/BrandMark";
+import { ScrollHint, useScrollHints } from "../atoms/ScrollHint";
 import { useApp } from "../../contexts/AppContext";
 import { useChain } from "../../contexts/ChainContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
@@ -682,34 +683,7 @@ function ScrollableNav({
   isActive: (path: string) => boolean;
   onNavigate: (path: string) => void;
 }) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const updateScrollHints = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const { scrollLeft, scrollWidth, clientWidth } = el;
-    setCanScrollLeft(scrollLeft > 1);
-    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 1);
-  }, []);
-
-  const scrollBy = useCallback((delta: number) => {
-    scrollerRef.current?.scrollBy({ left: delta, behavior: "smooth" });
-  }, []);
-
-  useEffect(() => {
-    updateScrollHints();
-    const el = scrollerRef.current;
-    if (!el) return;
-    el.addEventListener("scroll", updateScrollHints, { passive: true });
-    const ro = new ResizeObserver(updateScrollHints);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener("scroll", updateScrollHints);
-      ro.disconnect();
-    };
-  }, [updateScrollHints, items]);
+  const { ref: scrollerRef, canScrollLeft, canScrollRight, scrollBy, update: updateScrollHints } = useScrollHints([items]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -737,7 +711,7 @@ function ScrollableNav({
 .raze-navbtn[data-nav-active="true"]{color:var(--amber)}
 .raze-navbtn[data-nav-active="true"]:hover{background:transparent}`}</style>
       {canScrollLeft && (
-        <NavScrollHint side="left" onClick={() => scrollBy(-140)} />
+        <ScrollHint side="left" what="navigation" width={28} onClick={() => scrollBy(-140)} />
       )}
       <div
         ref={scrollerRef}
@@ -774,7 +748,7 @@ function ScrollableNav({
         })}
       </div>
       {canScrollRight && (
-        <NavScrollHint side="right" onClick={() => scrollBy(140)} />
+        <ScrollHint side="right" what="navigation" width={28} onClick={() => scrollBy(140)} />
       )}
     </div>
   );
@@ -948,45 +922,6 @@ function MobileSheetSecondary({ label, onClick }: { label: string; onClick: () =
       onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--paper-2)"; }}
     >
       {label}
-    </button>
-  );
-}
-
-function NavScrollHint({
-  side,
-  onClick,
-}: {
-  side: "left" | "right";
-  onClick: () => void;
-}) {
-  const isLeft = side === "left";
-  return (
-    <button
-      type="button"
-      aria-label={isLeft ? "Scroll navigation left" : "Scroll navigation right"}
-      onClick={onClick}
-      style={{
-        position: "absolute",
-        [isLeft ? "left" : "right"]: 0,
-        top: 0,
-        bottom: 0,
-        width: 28,
-        zIndex: 2,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 0,
-        background: isLeft
-          ? "linear-gradient(to left, transparent, var(--ink-1) 60%)"
-          : "linear-gradient(to right, transparent, var(--ink-1) 60%)",
-        border: 0,
-        cursor: "pointer",
-        color: "var(--paper-3)",
-        fontSize: 16,
-        lineHeight: 1,
-      }}
-    >
-      {isLeft ? "‹" : "›"}
     </button>
   );
 }

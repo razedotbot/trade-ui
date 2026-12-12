@@ -2,7 +2,8 @@
 import React, { memo, useEffect, useRef, useState } from "react";
 import { TokenAvatarFrame, Sparkline, Change, TokenSocialLinks, Icon, SolAmount, QuoteAmount, Tooltip, MayhemCountdown, ChainIcon, TokenPreviewCard } from "../atoms";
 import { fmtMcap, fmtNum, fmtPrice, fmtSol, fmtUsd, shortAddr, tokenVolumeUsd } from "../../lib/format";
-import { formatAge, registerAge, unregisterAge } from "../../lib/ageRegistry";
+import { formatAge, useLiveAge } from "../../lib/ageRegistry";
+import { useCopy } from "../../lib/clipboard";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { useApp } from "../../contexts/AppContext";
 import { hideToken } from "../../lib/hiddenTokens";
@@ -267,7 +268,7 @@ function isProbablyShortenedSymbol(symbol?: string | null, name?: string | null)
 }
 
 function TokenRowIdentity({ token, rowIndex = 0 }: { token: TokenEvent; rowIndex?: number }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, copyText] = useCopy(1100);
   const [meta, setMeta] = useState<{ symbol?: string; name?: string } | null>(null);
   const mint = token.mint_address;
   const needsMeta = isProbablyShortenedSymbol(token.symbol, token.name) || !token.symbol?.trim();
@@ -303,16 +304,9 @@ function TokenRowIdentity({ token, rowIndex = 0 }: { token: TokenEvent; rowIndex
     shortAddr(mint, 4);
   const name = token.name?.trim() || meta?.name?.trim() || "";
 
-  const copy = async (e: React.MouseEvent) => {
+  const copy = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!mint) return;
-    try {
-      await navigator.clipboard.writeText(mint);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1100);
-    } catch {
-      /* clipboard is best-effort */
-    }
+    if (mint) void copyText(mint);
   };
 
   return (
@@ -412,14 +406,7 @@ function TokenRowIdentity({ token, rowIndex = 0 }: { token: TokenEvent; rowIndex
 // ── "last seen" badge — auto-updating relative time via ageRegistry ─────────
 
 function RowAgeBadge({ tsMs }: { tsMs: number }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.textContent = formatAge(tsMs);
-    registerAge(el, tsMs);
-    return () => unregisterAge(el);
-  }, [tsMs]);
+  const ref = useLiveAge<HTMLSpanElement>(tsMs);
   return (
     <Tooltip content={new Date(tsMs).toLocaleString()}>
     <span
@@ -438,14 +425,7 @@ function RowAgeBadge({ tsMs }: { tsMs: number }) {
 }
 
 function SeenBadge({ tsMs }: { tsMs: number }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.textContent = formatAge(tsMs);
-    registerAge(el, tsMs);
-    return () => unregisterAge(el);
-  }, [tsMs]);
+  const ref = useLiveAge<HTMLSpanElement>(tsMs);
   return (
     <Tooltip content={`Last opened ${new Date(tsMs).toLocaleString()}`}>
     <span

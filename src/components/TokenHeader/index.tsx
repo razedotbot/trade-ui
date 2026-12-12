@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { fetchPublicMetadata, type MetaResult } from "../../api/metadata";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
@@ -13,6 +13,7 @@ import { fmtMcap, fmtNum, fmtPrice, fmtSol, tokenVolumeUsd } from "../../lib/for
 import { computeTokenMetrics } from "../../lib/tokenMetrics";
 import { formatAge } from "../../lib/ageRegistry";
 import { useIsMobile } from "../../hooks/useMediaQuery";
+import { ScrollHint, useScrollHints } from "../atoms/ScrollHint";
 import { dexscreenerSlug, getActiveChain } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
 
@@ -336,34 +337,7 @@ type StatItem = {
 };
 
 function StatsCarousel({ items }: { items: StatItem[] }) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const [canScrollLeft, setCanScrollLeft] = useState(false);
-  const [canScrollRight, setCanScrollRight] = useState(false);
-
-  const updateScrollHints = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const { scrollLeft, scrollWidth, clientWidth } = el;
-    setCanScrollLeft(scrollLeft > 1);
-    setCanScrollRight(scrollLeft + clientWidth < scrollWidth - 1);
-  }, []);
-
-  const scrollBy = useCallback((delta: number) => {
-    scrollerRef.current?.scrollBy({ left: delta, behavior: "smooth" });
-  }, []);
-
-  useEffect(() => {
-    updateScrollHints();
-    const el = scrollerRef.current;
-    if (!el) return;
-    el.addEventListener("scroll", updateScrollHints, { passive: true });
-    const ro = new ResizeObserver(updateScrollHints);
-    ro.observe(el);
-    return () => {
-      el.removeEventListener("scroll", updateScrollHints);
-      ro.disconnect();
-    };
-  }, [updateScrollHints, items]);
+  const { ref: scrollerRef, canScrollLeft, canScrollRight, scrollBy } = useScrollHints([items]);
 
   return (
     <div style={{
@@ -380,7 +354,7 @@ function StatsCarousel({ items }: { items: StatItem[] }) {
     }}>
       <style>{`.token-stats-scroll::-webkit-scrollbar{display:none}`}</style>
       {canScrollLeft && (
-        <StatsScrollHint side="left" onClick={() => scrollBy(-120)} />
+        <ScrollHint side="left" what="stats" onClick={() => scrollBy(-120)} />
       )}
       <div
         ref={scrollerRef}
@@ -445,47 +419,9 @@ function StatsCarousel({ items }: { items: StatItem[] }) {
         ))}
       </div>
       {canScrollRight && (
-        <StatsScrollHint side="right" onClick={() => scrollBy(120)} />
+        <ScrollHint side="right" what="stats" onClick={() => scrollBy(120)} />
       )}
     </div>
   );
 }
 
-function StatsScrollHint({
-  side,
-  onClick,
-}: {
-  side: "left" | "right";
-  onClick: () => void;
-}) {
-  const isLeft = side === "left";
-  return (
-    <button
-      type="button"
-      aria-label={isLeft ? "Scroll stats left" : "Scroll stats right"}
-      onClick={onClick}
-      style={{
-        position: "absolute",
-        [isLeft ? "left" : "right"]: 0,
-        top: 0,
-        bottom: 0,
-        width: 24,
-        zIndex: 2,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 0,
-        background: isLeft
-          ? "linear-gradient(to left, transparent, var(--ink-1) 65%)"
-          : "linear-gradient(to right, transparent, var(--ink-1) 65%)",
-        border: 0,
-        cursor: "pointer",
-        color: "var(--paper-3)",
-        fontSize: 15,
-        lineHeight: 1,
-      }}
-    >
-      {isLeft ? "‹" : "›"}
-    </button>
-  );
-}

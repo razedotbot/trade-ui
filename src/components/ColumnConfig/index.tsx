@@ -584,8 +584,12 @@ function SpecRange({ spec, r, onChange }: { spec: RangeSpec; r: Range; onChange:
 }
 
 function FlagPill({ spec, on, onChange }: { spec: FlagSpec; on: boolean; onChange: (v: boolean) => void }) {
+  return <TogglePill label={spec.label} hint={spec.hint ?? spec.label} on={on} onChange={onChange} />;
+}
+
+function TogglePill({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (v: boolean) => void }) {
   return (
-    <Tooltip content={spec.hint ?? spec.label}>
+    <Tooltip content={hint}>
     <button
       onClick={() => onChange(!on)}
       aria-pressed={on}
@@ -602,7 +606,7 @@ function FlagPill({ spec, on, onChange }: { spec: FlagSpec; on: boolean; onChang
       }}
     >
       <Switch on={on} />
-      {spec.label}
+      {label}
     </button>
     </Tooltip>
   );
@@ -833,31 +837,10 @@ function NumberCell({
 function SpamPill({
   on, onChange,
 }: { on: boolean; onChange: (v: boolean) => void }) {
-  const tooltip = on
+  const hint = on
     ? "Dead tokens and same-name duplicates are hidden"
     : "All tokens in the stream are shown";
-  return (
-    <Tooltip content={tooltip}>
-    <button
-      onClick={() => onChange(!on)}
-      aria-pressed={on}
-      style={{
-        display: "inline-flex", alignItems: "center", gap: 8,
-        padding: "5px 10px 5px 6px",
-        background: on ? "var(--accent-w)" : "transparent",
-        border: `1px solid ${on ? "var(--accent)" : "var(--line-soft)"}`,
-        borderRadius: "var(--r-5)",
-        color: on ? "var(--paper)" : "var(--paper-3)",
-        fontSize: "var(--t-12)", fontFamily: "var(--font-ui)",
-        cursor: "pointer",
-        transition: "all 140ms",
-      }}
-    >
-      <Switch on={on} />
-      Hide dead tokens
-    </button>
-    </Tooltip>
-  );
+  return <TogglePill label="Hide dead tokens" hint={hint} on={on} onChange={onChange} />;
 }
 
 // ═══ primitives ══════════════════════════════════════════════════════════════

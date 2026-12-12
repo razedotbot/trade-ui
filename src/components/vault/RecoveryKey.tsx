@@ -9,6 +9,7 @@
  */
 import React, { useMemo, useState } from "react";
 import { Icon } from "../atoms";
+import { downloadText } from "../../lib/clipboard";
 
 /** As the server reads it: any case, no separators, O for 0, I or L for 1. */
 function normalizeGroup(text: string): string {
@@ -60,11 +61,7 @@ export function RecoveryKeyView({ recoveryKey, onConfirmed, confirmLabel = "Cont
       `Made ${new Date().toISOString().slice(0, 10)} for ${window.location.host}.`,
       "",
     ].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = "trade-ui-recovery-key.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1_000);
+    downloadText("trade-ui-recovery-key.txt", text);
     setNote("Saved as trade-ui-recovery-key.txt. Move it somewhere offline: a USB key, a printout.");
   }
 

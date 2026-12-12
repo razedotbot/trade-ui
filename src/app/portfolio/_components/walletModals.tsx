@@ -10,6 +10,7 @@ import { Field, ModalNote, ModalShell, TextInput } from "./atoms";
 import { useApp } from "../../../contexts/AppContext";
 import { explorerTxUrl } from "../../../lib/chains";
 import { shortAddr } from "../../../lib/format";
+import { downloadText } from "../../../lib/clipboard";
 import { confirmSignature } from "../../../lib/swap/client";
 import { ApiError, vault, type ExportedKey, type ImportResult, type RuntimeConfig, type VaultWallet, type WalletFamily } from "../../../lib/vault/client";
 import { SecurityPanel } from "../../../components/vault/SecurityPanel";
@@ -326,12 +327,7 @@ export function ExportModal({ wallet, onClose }: { wallet: VaultWallet | null; o
   }
 
   function download(k: Extract<ExportedKey, { family: "sol" }>) {
-    const blob = new Blob([k.json], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${k.address}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1_000);
+    downloadText(`${k.address}.json`, k.json, "application/json");
   }
 
   return (
