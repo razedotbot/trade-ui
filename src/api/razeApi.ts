@@ -1,3 +1,5 @@
+/** The Raze API through this Trade UI's same-origin proxy (`/api/raze/*`). */
+
 /**
  * The API's envelope: `{"data": …}` on success (plus `"next"` on paged lists),
  * `{"error": {"code", "message"}}` with an HTTP status on failure.
@@ -8,7 +10,7 @@ type Envelope<T> = {
   error?: { code?: string; message?: string } | null;
 };
 
-class EvmapiError extends Error {
+class ApiError extends Error {
   status: number;
   code?: string;
   constructor(status: number, message: string, code?: string) {
@@ -23,7 +25,7 @@ class EvmapiError extends Error {
  * the key), e.g. `/tokens/sol/<mint>`. `nextCursor` is the page's `next`, to pass back as
  * `cursor`.
  */
-export async function evmapiGet<T>(
+export async function apiGet<T>(
   path: string,
   params: Record<string, string | number | boolean | undefined | null> = {},
   { timeout = 25_000 } = {},
@@ -46,7 +48,7 @@ export async function evmapiGet<T>(
   } catch (e) {
     const timedOut =
       e instanceof Error && (e.name === "TimeoutError" || /timed out/i.test(e.message));
-    throw new EvmapiError(
+    throw new ApiError(
       timedOut ? 504 : 502,
       timedOut ? "Upstream timed out" : (e instanceof Error ? e.message : "fetch failed"),
       timedOut ? "upstream_timeout" : "upstream_error",
@@ -54,17 +56,17 @@ export async function evmapiGet<T>(
   }
   const json = await res.json().catch(() => null) as Envelope<T> | null;
   if (!json || typeof json !== "object") {
-    throw new EvmapiError(res.status, `HTTP ${res.status}`, "bad_json");
+    throw new ApiError(res.status, `HTTP ${res.status}`, "bad_json");
   }
   if (!res.ok || json.error) {
-    throw new EvmapiError(
+    throw new ApiError(
       res.status,
       json.error?.message || `HTTP ${res.status}`,
       json.error?.code,
     );
   }
   if (json.data == null) {
-    throw new EvmapiError(404, "Not found", "not_found");
+    throw new ApiError(404, "Not found", "not_found");
   }
   // `/holdings` carries the chain's coin beside the rows.
   const native = (json as unknown as Record<string, unknown>).native;

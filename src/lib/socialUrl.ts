@@ -1,6 +1,6 @@
 // Classify a token's "website" link (or any generic social URL) into a known
 // platform so the UI can swap the generic globe glyph for the platform's own
-// logo — mirroring how Axiom previews every link attached to a token.
+// logo.
 //
 // The token feed only carries three flat fields (website/twitter/telegram),
 // but in practice the `website` field is where devs drop a GitHub repo, an

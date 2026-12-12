@@ -17,9 +17,6 @@ interface TokenSocialLinksProps {
   showLaunchpad?: boolean;
   /** Show the X-search magnifier → x.com/search?q=<mint> (token page only). */
   showXSearch?: boolean;
-  /** Optional node slotted right after the launchpad pill (Axiom order:
-   *  launchpad → cashback → socials). Used by TokenHeader for the cashback icon. */
-  cashbackSlot?: React.ReactNode;
   iconSize?: number;
   gap?: number;
   stopPropagation?: boolean;
@@ -57,7 +54,7 @@ const PLATFORM_ICON: Record<SocialPlatform, (s: number) => React.ReactNode> = {
 
 // Pick the right X icon based on the URL kind so the user can see at a
 // glance whether the link points at a tweet vs a profile vs a community —
-// Axiom-style: quill = single tweet, user = X account, group = community.
+// quill = a single post, user = an account, group = a community.
 function xIconFor(info: XUrlInfo, size: number): React.ReactNode {
   if (info.kind === "tweet") return Icon.quillPen(size);
   if (info.kind === "community" || info.kind === "list") return Icon.group3(size);
@@ -89,7 +86,6 @@ export function TokenSocialLinks({
   launchpad,
   showLaunchpad = false,
   showXSearch = false,
-  cashbackSlot,
   iconSize = 12,
   gap = 6,
   stopPropagation = false,
@@ -133,7 +129,7 @@ export function TokenSocialLinks({
 
   const items: React.ReactNode[] = [];
 
-  // Axiom order: launchpad pill first, then X / telegram / website, then search.
+  // Launchpad first, then X / Telegram / website, then search.
   const lp = showLaunchpad ? launchpadInfo(launchpad, mint) : null;
   if (lp) {
     items.push(
@@ -152,11 +148,6 @@ export function TokenSocialLinks({
         </a>
       </Tooltip>,
     );
-  }
-
-  // Cashback icon slot — Axiom order: right after the launchpad pill.
-  if (cashbackSlot) {
-    items.push(<React.Fragment key="cashback">{cashbackSlot}</React.Fragment>);
   }
 
   if (xInfo) {

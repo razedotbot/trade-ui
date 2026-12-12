@@ -1,12 +1,11 @@
-/* AUTO-GENERATED from solana/crates/parser/data/launchpad_registry.json — do not edit.
- * Regenerate: python3 solana/scripts/gen_launchpad_registry.py
- */
+/* The launchpads the UI names: the Solana filter chips, and the logo file of
+ * each launchpad under public/platforms. */
 interface PlatformChip {
   label: string;
   value: string;
 }
 
-/** Curated Solana launchpad chips (competitor parity + high-signal brands). */
+/** The Solana launchpads offered as filter chips. */
 export const SOL_PLATFORM_CHIPS: PlatformChip[] = [
   {
     "label": "Pumpfun",

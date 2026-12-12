@@ -1,14 +1,10 @@
 "use client";
 /**
- * Embedded right-side trading panel — layout from solana-ui's TradingForm:
- * BUY/SELL toggle | wallet count; amount input + denomination toggle;
- * preset tabs + quick-amount grid; slip+fee row; submit. Market orders
- * only: every trade is swapped on the router at once.
- *
- * Re-skinned with Raze Terminal's design tokens (--ink/--paper/--buy/--sell)
- * and atoms (Btn / Tooltip / Pill / Icon / SolAmount). Preferences
- * (presets, slip, fee, INSTANT-TRADE position, etc.) persist in this
- * browser through useUserPreference.
+ * The token page's trading panel: BUY/SELL toggle and wallet count; amount
+ * and its denomination; preset tabs and quick amounts; slippage and fee;
+ * submit. Market orders only: every trade is swapped on the router at once.
+ * Preferences (presets, slippage, fee, the Instant Trade card's place)
+ * persist in this browser through useUserPreference.
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";

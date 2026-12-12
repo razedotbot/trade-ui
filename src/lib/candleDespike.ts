@@ -22,8 +22,6 @@
  * work: `is_bundle` is true on 54.2% of spike prints and 57.6% of ALL prints
  * (on Pumpfun 39.9% vs 62.3%, i.e. LESS). The flag says a trade was in a
  * bundle, not that its price is untradeable. Corroboration, not provenance.
- *
- * Full analysis: vault `10-Decisions/2026-08-08-ohlcv-clean-vs-raw-despike-design.md`
  */
 
 /** Minimal OHLC shape — structurally compatible with the datafeed's `Bar`. */

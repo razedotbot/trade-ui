@@ -115,7 +115,7 @@ export function StatusFooter() {
 const FOOTER_ICON = 14;
 
 // Action icons sit brighter than the passive readouts (paper-2, not paper-4)
-// so they read as tappable — mirrors Axiom's footer icon cluster.
+// so they read as tappable.
 const footerActionBtnStyle: React.CSSProperties = {
   display: "inline-flex", alignItems: "center", justifyContent: "center",
   height: "100%", padding: "0 8px",

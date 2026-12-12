@@ -1,14 +1,10 @@
 "use client";
 /**
- * Caesar-skin UI primitives — themed with Raze's green/cream tokens.
+ * The Portfolio's UI pieces: bordered cards with muted header strips, action
+ * buttons, underlined sub-tabs, a pill search and muted-header data tables,
+ * in the app's inline styles and design tokens.
  *
- * Recreates the visual language of the Caesar trading app's portfolio
- * (bordered cards with muted header strips, glassy "premium" action buttons,
- * full-underline sub-tabs, pill search, muted-header data tables) using Raze's
- * inline-CSS + OKLCH design tokens — NOT Tailwind, and the green `--accent`
- * rather than Caesar's blue. Shape/structure matches Caesar; palette stays Raze.
- *
- * Consumed by tabs.tsx, PnlAreaChart, PnlCalendarModal.
+ * Used by tabs.tsx, PnlAreaChart and PnlCalendarModal.
  */
 
 import React from "react";
@@ -88,7 +84,7 @@ export function MiniToggle<T extends string>({
   );
 }
 
-/* ── Data table chrome — Caesar muted-header tables ──────────────────── */
+/* ── Data table chrome: muted-header tables ────────────────────────── */
 
 export const dataCell: React.CSSProperties = {
   padding: "10px 12px",
@@ -160,7 +156,7 @@ export function EmptyRow({
   );
 }
 
-/* ── Small glyphs used by the Caesar surfaces ────────────────────────── */
+/* ── Small glyphs used by the Portfolio ─────────────────────────────── */
 
 export const UiGlyph = {
   receive: (

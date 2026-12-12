@@ -1,6 +1,6 @@
 "use client";
 /**
- * Any-pair Solana swap on the Raze router (what swap.raze.bot was): a live
+ * Any-pair Solana swap on the Raze router: a live
  * quote, the route and its split, the DEX filter, slippage, and the swap
  * itself from a wallet of the vault (the server signs, the key stays there).
  *

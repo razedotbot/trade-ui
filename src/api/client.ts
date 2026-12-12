@@ -3,7 +3,7 @@ import {
   normalizeWalletHoldingsResponse,
   normalizeWalletPnlHistoryResponse,
 } from "./normalize";
-import { evmapiGet, imageSrc } from "./evmapi";
+import { apiGet, imageSrc } from "./razeApi";
 import {
   apiCandle,
   apiHolderToHolder,
@@ -82,7 +82,7 @@ async function get<T>(
   if (hit && Date.now() - hit.ts < ttlMs) return hit.value as { data: T; nextCursor: string | null; native?: unknown };
   const existing = inFlight.get(key);
   if (existing) return existing as Promise<{ data: T; nextCursor: string | null; native?: unknown }>;
-  const p = evmapiGet<T>(path, params).then(
+  const p = apiGet<T>(path, params).then(
     ({ data, nextCursor, native }) => {
       const value = { data, nextCursor, native };
       responseCache.set(key, { ts: Date.now(), value });

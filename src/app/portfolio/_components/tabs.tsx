@@ -65,7 +65,7 @@ function formatAmount(n: number): string {
   return (n / 1_000_000_000).toFixed(2) + "B";
 }
 
-/* ── Shared table chrome — Caesar muted-header tables (DataTable in ./ui) ─ */
+/* ── Shared table chrome: muted-header tables (DataTable in ./ui) ─────── */
 
 function dataRowStyle(highlight?: boolean): React.CSSProperties {
   return {

@@ -3,8 +3,8 @@
  * API's `id` (the same on REST pages, the trades snapshot, live frames and
  * retracts).
  * Run: `npm test` (or `node --test src/lib/trades.test.ts`) from trade-ui/.
- * Kept out of tsconfig, like candleDespike.parity.test.ts: Node needs the
- * `.ts` extension in the import below.
+ * Kept out of tsconfig, like the other tests here: Node needs the `.ts`
+ * extension in the import below.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

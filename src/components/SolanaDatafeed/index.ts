@@ -775,7 +775,7 @@ export function destroySolanaDatafeedInstance(): void {
   _instance = null;
 }
 
-/** Kick off chart data in parallel with token-info / trades (same wire, concurrent RPCs). */
+/** Starts the chart's data read alongside the token and trades reads. */
 export function prefetchSolanaChartData(mint: string): void {
   getSolanaDatafeedInstance().prefetchMint(mint);
 }

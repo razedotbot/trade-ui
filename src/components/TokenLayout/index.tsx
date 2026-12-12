@@ -22,9 +22,9 @@ import { viewportMaxWidth } from "../../lib/popover";
 import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
 import { getActiveChain, nativeSymbol, swapsOn } from "../../lib/chains";
 
-// TVChart is imported eagerly so OHLC prefetch + chart init start with
-// token-info/trades (wire RPCs are concurrent on the backend). Other heavy
-// panels stay lazy so the shell still paints quickly.
+// TVChart is imported eagerly so the candles read and the chart start with
+// the token and trades reads. Other heavy panels stay lazy so the shell
+// still paints quickly.
 const TradesTable = lazy(() => import("../TradesTable").then(m => ({ default: m.TradesTable })));
 const HoldersTable = lazy(() => import("../HoldersTable").then(m => ({ default: m.HoldersTable })));
 const TopTradersTable = lazy(() => import("../TopTradersTable").then(m => ({ default: m.TopTradersTable })));
@@ -140,10 +140,10 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
       .catch(() => {});
   }, [mint]);
 
-  // Page-level fetches feed chart marks (trades). The corresponding tables run their own copies of these hooks;
-  // REST duplication is collapsed by the cachedRazeGet wrapper in
-  // src/api/client.ts, and WS subscriptions are ref-counted in websocket.ts,
-  // so the on-the-wire cost is a single fetch + a single subscribe per mint.
+  // The page's trades feed the chart marks. The tables hold the same hooks:
+  // the API client shares one read (src/api/client.ts) and the socket
+  // counts subscriptions (websocket.ts), so each mint costs one read and one
+  // subscription.
   const { trades, loading: tradesLoading } = useTrades(mint);
 
   // ── Chart marks: dev / own-wallet trades ────────────────────────────────

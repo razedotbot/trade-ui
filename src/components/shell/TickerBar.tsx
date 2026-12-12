@@ -273,7 +273,7 @@ function useRecentSource(
 
 const EMPTY_TOKENS: TokenEvent[] = [];
 
-/* ── settings modal (Axiom-style) ─────────────────────────────────── */
+/* ── settings modal ───────────────────────────────────────────────── */
 
 const SORT_LABELS: Record<TickerSortField, string> = {
   price: "Price", name: "Name", added: "Added",

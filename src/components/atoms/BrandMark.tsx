@@ -53,7 +53,7 @@ export const BrandMark = forwardRef<BrandMarkHandle, {
     >
       <img
         src={RAZE_LOGO_SRC}
-        alt="Raze Terminal"
+        alt="Raze Trade UI"
         width={innerSize}
         height={innerSize}
         draggable={false}

@@ -94,7 +94,10 @@ same browser…) and what they get.
   while the router or the RPC was answering is not signed.
 - **The browser never holds a key** unless you export one. The Raze API key
   never reaches it either: the server adds it to the requests it proxies, and
-  nothing the browser sends can point those proxies elsewhere.
+  nothing the browser sends can point those proxies elsewhere. The browser
+  stores no wallet list either: addresses and labels are read from the vault
+  while it is unlocked; its own storage keeps preferences, the watchlist and
+  hidden tokens.
 
 ## What protects the server
 

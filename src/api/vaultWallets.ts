@@ -5,7 +5,7 @@
  * every EVM chain (one key, one address). Every wallet has its key.
  */
 import { getActiveChain, type ChainId } from "../lib/chains";
-import { evmapiGet } from "./evmapi";
+import { apiGet } from "./razeApi";
 import { friendlyFetchError } from "./chainError";
 import { cachedWallets, type VaultWallet, type WalletFamily } from "../lib/vault/client";
 
@@ -114,7 +114,7 @@ export async function fetchBalances(walletIds?: string[]): Promise<{ balances: R
   const balances: Record<string, BalanceEntry> = {};
   await Promise.all(targets.map(async (w) => {
     try {
-      const holdings = await evmapiGet<HoldingRow[]>(
+      const holdings = await apiGet<HoldingRow[]>(
         `/wallets/${chain}/${encodeURIComponent(w.address)}/holdings`,
         { limit: 100 },
       );

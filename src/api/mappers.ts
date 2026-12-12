@@ -7,7 +7,7 @@
  * and live frames alike. Unknown stays `undefined` — never a made-up 0.
  */
 import { getActiveChain, isChainId, nativeSymbol } from "../lib/chains";
-import { imageSrc } from "./evmapi";
+import { imageSrc } from "./razeApi";
 import type { Holder, TokenEvent, TokenWindow, TopTrader, Trade, WindowKey } from "../types";
 
 export type Rec = Record<string, unknown>;
@@ -60,7 +60,7 @@ function quoteKind(symbol: unknown, chain: string): string | undefined {
 
 /**
  * The API's launchpad names → the platform values the UI's filters and icons
- * use (lib/launchpadPlatforms.generated.ts, components/PlatformFilter). Names
+ * use (lib/launchpadPlatforms.ts, components/PlatformFilter). Names
  * with no counterpart pass through unchanged.
  */
 const PLATFORM_ALIASES: Record<string, string> = {

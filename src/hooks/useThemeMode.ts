@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useUserPreference } from "./useUserPreference";
 
 /**
- * Theme presets — Axiom-style "Customize Theme". A preset is a neutral base
+ * Theme presets ("Customize Theme"). A preset is a neutral base
  * palette (dark / light / dusk) plus a primary accent. The accent presets
  * (Astro / Neo / Crimson / Stealth Blue / Orange) all ride the dark base and
  * only swap the accent; Dark / Light / Dusk swap the neutral surfaces.

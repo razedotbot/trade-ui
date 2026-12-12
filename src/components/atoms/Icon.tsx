@@ -58,11 +58,6 @@ export const Icon = {
       <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   ),
-  trash: (s = 14) => (
-    <svg width={s} height={s} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  ),
   search: (s = 14) => (
     <svg width={s} height={s} viewBox="0 0 16 16" fill="none">
       <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.3" />
@@ -72,12 +67,6 @@ export const Icon = {
   bolt: (s = 14) => (
     <svg width={s} height={s} viewBox="0 0 16 16" fill="currentColor">
       <path d="M9 1 3 9h4l-1 6 6-8H8l1-6z" />
-    </svg>
-  ),
-  bell: (s = 14) => (
-    <svg width={s} height={s} viewBox="0 0 16 16" fill="none">
-      <path d="M4 6a4 4 0 1 1 8 0v3l1 2H3l1-2V6Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-      <path d="M6.5 13a1.5 1.5 0 0 0 3 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
     </svg>
   ),
   wallet: (s = 14) => (
@@ -200,16 +189,6 @@ export const Icon = {
   ),
   fees: (s = 12) => <SolanaMark s={s} />,
   solana: (s = 12) => <SolanaMark s={s} />,
-  bitcoin: (s = 12) => (
-    <svg width={s} height={s} viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{ display: "block" }}>
-      <circle cx="8" cy="8" r="7" fill="currentColor" />
-      <path d="M6.05 3.25v1.25M7.55 3.25v1.25M6.05 11.5v1.25M7.55 11.5v1.25" stroke="var(--ink-0)" strokeWidth="0.85" strokeLinecap="round" />
-      <path
-        d="M5.35 4.55h3.15c1.35 0 2.15.62 2.15 1.65 0 .73-.4 1.25-1.06 1.48.82.2 1.31.77 1.31 1.68 0 1.23-.93 2.09-2.44 2.09H5.35V4.55Zm1.43 1.13v1.55h1.43c.66 0 1.02-.29 1.02-.79 0-.49-.36-.76-1.02-.76H6.78Zm0 2.63v1.99h1.58c.72 0 1.1-.36 1.1-1 0-.63-.39-.99-1.12-.99H6.78Z"
-        fill="var(--ink-0)"
-      />
-    </svg>
-  ),
   ethereum: (s = 12) => (
     <svg width={s} height={s} viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{ display: "block" }}>
       <path d="M8 1.3 3.55 8.05 8 10.65l4.45-2.6L8 1.3Z" fill="currentColor" />
@@ -290,18 +269,6 @@ export const Icon = {
       <path d="m17.687 3.063l-4.996 5.711l-4.32-5.711H2.112l7.477 9.776l-7.086 8.099h3.034l5.469-6.25l4.78 6.25h6.102l-7.794-10.304l6.625-7.571zm-1.064 16.06L5.654 4.782h1.803l10.846 14.34z" />
     </svg>
   ),
-  // Tweet icon = X mark inside a speech bubble. Drawn so the X reads at
-  // 12px without becoming a blob — the bubble is a rounded square with a
-  // tail, knocked out with a fill-rule trick to leave the X transparent.
-  xTweet: (s = 12) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d="M3.5 3a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 3.5 17H7v3.4a.6.6 0 0 0 1 .45L12.6 17h7.9a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 20.5 3h-17Zm5.34 3.2 2.62 3.6 3.04-3.6h1.79l-3.96 4.66 4.43 5.94h-3.7l-2.9-3.99-3.36 3.99H5.01l4.16-4.92L5 6.2h3.84Zm5.59 9.6h1l-6.95-9.32H7.45l6.98 9.32Z"
-      />
-    </svg>
-  ),
   // Remix Icon `ri-telegram-2-fill`.
   telegram: (s = 12) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -362,7 +329,7 @@ export const Icon = {
       <path d="M6.158 3h11.684A3.16 3.16 0 0 1 21 6.158v3.366a4 4 0 0 0-.245-.008a2.91 2.91 0 0 0-2.294 1.1c-.472.586-.758 1.377-.828 2.266q-.022.266-.017.532c.047 2.014 1.135 3.624 3.068 3.624q.162 0 .316-.015v.82A3.16 3.16 0 0 1 17.842 21H6.158A3.16 3.16 0 0 1 3 17.842V6.158A3.16 3.16 0 0 1 6.158 3M21 15.388v-2.726h-1.653c-.074 1.316.646 2.43 1.653 2.726m0-3.107V9.973a1 1 0 0 0-.256-.035c-.815.017-1.3.992-1.36 2.343zM17.697 7.3l.015-.003v-.11h-2.9l-2.69 6.326L9.43 7.187H6.306v.11l.014.003c.529.12.797.298.797.94v7.52c0 .642-.27.82-.798.94l-.014.002v.11h2.12v-.11L8.41 16.7c-.529-.12-.798-.298-.798-.94V8.676l3.458 8.137h.196l3.559-8.364v7.496c-.046.508-.312.665-.791.773l-.014.003v.109h3.692v-.11l-.015-.002c-.48-.108-.752-.265-.797-.773l-.003-7.705h.003c0-.642.268-.82.797-.94" />
     </svg>
   ),
-  // X-link kind glyphs (Axiom-style differentiation). Remix Icon:
+  // What an X link points at. Remix Icon:
   // ri-quill-pen-line (single tweet), ri-user-line (X account), ri-group-3-line (community).
   quillPen: (s = 12) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -438,12 +405,6 @@ export const Icon = {
   arrowDown: (s = 10) => (
     <svg width={s} height={s} viewBox="0 0 10 10">
       <path d="M5 8V2M2.5 5.5 5 8l2.5-2.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-    </svg>
-  ),
-  rocketSharp: (s = 14) => (
-    <svg width={s} height={s} viewBox="0 0 512 512" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
-      <path d="M477.64 38.26a4.75 4.75 0 00-3.55-3.66c-58.57-14.32-193.9 36.71-267.22 110a317 317 0 00-35.63 42.1c-22.61-2-45.22-.33-64.49 8.07C52.38 218.7 36.55 281.14 32.14 308a9.64 9.64 0 0010.55 11.2l87.31-9.63a194.1 194.1 0 001.19 19.7 19.53 19.53 0 005.7 12L170.7 375a19.59 19.59 0 0012 5.7 193.53 193.53 0 0019.59 1.19l-9.58 87.2a9.65 9.65 0 0011.2 10.55c26.81-4.3 89.36-20.13 113.15-74.5 8.4-19.27 10.12-41.77 8.18-64.27a317.66 317.66 0 0042.21-35.64C441 232.05 491.74 99.74 477.64 38.26zM294.07 217.93a48 48 0 1167.86 0 47.95 47.95 0 01-67.86 0z" />
-      <path d="M168.4 399.43c-5.48 5.49-14.27 7.63-24.85 9.46-23.77 4.05-44.76-16.49-40.49-40.52 1.63-9.11 6.45-21.88 9.45-24.88a4.37 4.37 0 00-3.65-7.45 60 60 0 00-35.13 17.12C50.22 376.69 48 464 48 464s87.36-2.22 110.87-25.75A59.69 59.69 0 00176 403.09c.37-4.18-4.72-6.67-7.6-3.66z" />
     </svg>
   ),
   bsc: (s = 14) => (
@@ -547,25 +508,6 @@ export const Icon = {
   eyeLine: (s = 12) => (
     <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
       <path d="M12.0003 3C17.3924 3 21.8784 6.87976 22.8189 12C21.8784 17.1202 17.3924 21 12.0003 21C6.60812 21 2.12215 17.1202 1.18164 12C2.12215 6.87976 6.60812 3 12.0003 3ZM12.0003 19C16.2359 19 19.8603 16.052 20.7777 12C19.8603 7.94803 16.2359 5 12.0003 5C7.7646 5 4.14022 7.94803 3.22278 12C4.14022 16.052 7.7646 19 12.0003 19ZM12.0003 16.5C9.51498 16.5 7.50026 14.4853 7.50026 12C7.50026 9.51472 9.51498 7.5 12.0003 7.5C14.4855 7.5 16.5003 9.51472 16.5003 12C16.5003 14.4853 14.4855 16.5 12.0003 16.5ZM12.0003 14.5C13.381 14.5 14.5003 13.3807 14.5003 12C14.5003 10.6193 13.381 9.5 12.0003 9.5C10.6196 9.5 9.50026 10.6193 9.50026 12C9.50026 13.3807 10.6196 14.5 12.0003 14.5Z" />
-    </svg>
-  ),
-  // Remix Icon `ri-refund-2-line` — cashback enabled.
-  refund: (s = 12) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
-      <path d="M5.67591 4.25667C9.60392 1.03828 15.4094 1.26236 19.076 4.92893C22.9812 8.83418 22.9812 15.1658 19.076 19.0711C15.1707 22.9763 8.83906 22.9763 4.93382 19.0711C2.40932 16.5466 1.51676 13.0081 2.25611 9.76666L2.33275 9.45394L4.26718 9.96315C3.56967 12.623 4.26329 15.5721 6.34803 17.6569C9.47222 20.781 14.5375 20.781 17.6617 17.6569C20.7859 14.5327 20.7859 9.46734 17.6617 6.34315C14.8441 3.5255 10.4475 3.24903 7.32006 5.51375L7.09886 5.67983L8.1158 6.6967L3.5196 7.75736L4.58026 3.16117L5.67591 4.25667ZM13.0049 6V8H15.5049V10H10.0049C9.72874 10 9.50488 10.2239 9.50488 10.5C9.50488 10.7455 9.68176 10.9496 9.91501 10.9919L10.0049 11H14.0049C15.3856 11 16.5049 12.1193 16.5049 13.5C16.5049 14.8807 15.3856 16 14.0049 16H13.0049V18H11.0049V16H8.50488V14H14.0049C14.281 14 14.5049 13.7761 14.5049 13.5C14.5049 13.2545 14.328 13.0504 14.0948 13.0081L14.0049 13H10.0049C8.62417 13 7.50488 11.8807 7.50488 10.5C7.50488 9.11929 8.62417 8 10.0049 8H11.0049V6H13.0049Z" />
-    </svg>
-  ),
-  // Remix Icon `ri-vip-crown-2-line` — dev migration count.
-  vipCrown2: (s = 12) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
-      <path d="M3.49709 8.06464L4.78355 18.9996H19.2266L20.513 8.06464L16.5032 10.7379L12.0051 4.44051L7.50694 10.7379L3.49709 8.06464ZM2.80577 5.20006L7.00505 7.99958L11.1913 2.13881C11.5123 1.6894 12.1369 1.58531 12.5863 1.90631C12.6761 1.97045 12.7546 2.04901 12.8188 2.13881L17.0051 7.99958L21.2043 5.20006C21.6639 4.89371 22.2847 5.01788 22.5911 5.47741C22.7228 5.67503 22.7799 5.91308 22.7522 6.14895L21.109 20.1164C21.0497 20.62 20.6229 20.9996 20.1158 20.9996H3.8943C3.38722 20.9996 2.9604 20.62 2.90115 20.1164L1.25792 6.14895C1.19339 5.60045 1.58573 5.10349 2.13423 5.03896C2.37011 5.01121 2.60816 5.06832 2.80577 5.20006ZM12.0051 14.9996C10.9005 14.9996 10.0051 14.1042 10.0051 12.9996C10.0051 11.895 10.9005 10.9996 12.0051 10.9996C13.1096 10.9996 14.0051 11.895 14.0051 12.9996C14.0051 14.1042 13.1096 14.9996 12.0051 14.9996Z" />
-    </svg>
-  ),
-  // DNA double-helix — "Clone token" (relaunch from an existing token's meta).
-  dna: (s = 12) => (
-    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ display: "block" }}>
-      <path d="M8 3C8 8 16 8 16 12C16 16 8 16 8 21M16 3C16 8 8 8 8 12C8 16 16 16 16 21" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-      <path d="M9.2 6H14.8M10 9H14M10 15H14M9.2 18H14.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
     </svg>
   ),
   pause: (s = 12) => (

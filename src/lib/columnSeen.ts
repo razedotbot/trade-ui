@@ -6,7 +6,7 @@ import {
   platformKey,
   type ColumnKey,
 } from "./tokenFilters";
-import { SOL_PLATFORM_CHIPS } from "./launchpadPlatforms.generated";
+import { SOL_PLATFORM_CHIPS } from "./launchpadPlatforms";
 import type { TokenEvent } from "../types";
 
 /**

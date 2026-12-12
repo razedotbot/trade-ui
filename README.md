@@ -409,7 +409,7 @@ directly: the API routes refuse to serve without the lock in front of them.
 | `src/lib/vault/` | The browser's client for the lock and the wallets. |
 | `electron/` | The desktop shell and its first-run window. |
 | `scripts/bundle-server.mjs` | `dist/server` (self-contained server) and `dist/app` (desktop). |
-| `test/` | Server tests (`node --test`). |
+| `test/` | Server tests (`node --test`); the browser's tests sit beside their code (`src/lib/**/*.test.ts`). |
 
 ## Troubleshooting
 

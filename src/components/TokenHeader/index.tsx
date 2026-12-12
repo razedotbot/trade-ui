@@ -71,7 +71,7 @@ export function TokenHeader({
 
   // Tab title mirrors the live header — "COBIE ↑ $30.1K | Trade UI" — so a
   // backgrounded tab shows which token is open, its live market cap, and the
-  // direction of the last price tick (↑/↓), Axiom-style.
+  // direction of the last price tick (↑/↓).
   useEffect(() => {
     if (symbolText === "—") return;
     const arrow = live?.flash === "up" ? " ↑" : live?.flash === "down" ? " ↓" : "";
@@ -151,8 +151,7 @@ export function TokenHeader({
                 }}>{age}</span>
               </Tooltip>
             )}
-            {/* Fixed Axiom order: launchpad · X · telegram · website · X-search,
-                then Raze-specific extras. */}
+            {/* Launchpad · X · Telegram · website · X search. */}
             <TokenSocialLinks
               twitter={displayTwitter}
               telegram={displayTelegram}

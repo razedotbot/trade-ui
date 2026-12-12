@@ -2,22 +2,19 @@
 import { useEffect } from "react";
 
 /**
- * Hard-refresh the page when it returns from a backgrounded / frozen state
- * instead of letting the live wire silently reconnect and replay a catch-up
- * flood of buffered stream events.
+ * Reloads the page when it comes back from the background or a freeze,
+ * instead of letting the live socket reconnect and replay what queued.
  *
- * Browsers (especially mobile, and Chrome's background-tab freezing) suspend
- * backgrounded tabs to reclaim memory: the WebSocket stops draining, the
- * backend sheds our stream events for the stale connection (see
- * backend lib/wire/server.ts), and on resume the socket would either
- * reconnect-and-replay every active subscription or dump whatever queued while
- * we were away. None of that is useful — the operator wants the *current*
- * state, not a stale replay — so we reload from scratch the moment the page
- * becomes interactive again.
+ * Browsers (phones especially, and Chrome's background-tab freezing) suspend
+ * background tabs: the WebSocket stops draining, the API drops the stale
+ * connection's events, and on resume the socket would either resubscribe and
+ * replay every stream or dump whatever queued meanwhile. The trader wants
+ * the state now, not a stale replay, so the page starts fresh the moment it
+ * is interactive again.
  *
  * Triggers:
  *   • Page Lifecycle `resume` (the tab was frozen, then revived) — always reload.
- *   • `pageshow` restored from the bfcache (`persisted`) — the wire was torn
+ *   • `pageshow` restored from the bfcache (`persisted`) — the socket was torn
  *     down on `pagehide`, so reload.
  *   • `visibilitychange` back to visible after being hidden for
  *     ≥ RELOAD_AFTER_HIDDEN_MS — covers desktop tabs left in the background

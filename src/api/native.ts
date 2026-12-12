@@ -1,5 +1,5 @@
 import { getActiveChain, nativePriceKey, NATIVE_KEYS, type ChainId, type NativeKey } from "../lib/chains";
-import { evmapiGet } from "./evmapi";
+import { apiGet } from "./razeApi";
 
 /**
  * The chains' coins in USD (SOL, ETH, BNB, USDC, OKB, MON, HYPE). The UI
@@ -60,7 +60,7 @@ export function onNativePrices(cb: (p: NativePrices) => void): () => void {
 export async function fetchNativePrices(): Promise<NativePrices> {
   if (receivedAt && Date.now() - receivedAt < REST_TTL_MS && Object.keys(prices).length) return prices;
   if (inflight) return inflight;
-  inflight = evmapiGet<NativePrices>("/prices")
+  inflight = apiGet<NativePrices>("/prices")
     .then(({ data }) => {
       setNativePrices(data);
       return prices;

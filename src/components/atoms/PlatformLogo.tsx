@@ -2,7 +2,7 @@ import React from "react";
 import {
   PLATFORM_FAMILY,
   PLATFORM_ICONS,
-} from "../../lib/launchpadPlatforms.generated";
+} from "../../lib/launchpadPlatforms";
 
 interface Props {
   platform?: string | null;
