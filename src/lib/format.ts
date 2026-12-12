@@ -1,11 +1,11 @@
 import type { TokenEvent } from "../types";
 
-// ⚠️ HARDENING (P0-bis 2026-07-22): mai fidarsi che `v` sia davvero un number.
-// Gli upstream possono serializzare numerici come stringhe JSON; il vecchio
-// guard usava il GLOBAL `isFinite`, che coercisce le stringhe
-// (`isFinite("0.01") === true`) e poi `v.toFixed()` crashava l'INTERO tree
-// React. Coerciamo una volta qui e usiamo `Number.isFinite` — un formatter
-// non deve MAI poter buttare giù la pagina per un dato sporco.
+// ⚠️ HARDENING (P0-bis 2026-07-22): never trust that `v` really is a number.
+// Upstreams may serialize numbers as JSON strings; the old guard used the
+// GLOBAL `isFinite`, which coerces strings
+// (`isFinite("0.01") === true`), and then `v.toFixed()` crashed the WHOLE
+// React tree. We coerce once here and use `Number.isFinite`: a formatter
+// must NEVER be able to take the page down because of bad data.
 function asNum(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v === "string" && v !== "") {
