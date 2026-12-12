@@ -16,10 +16,25 @@ import { useSyncExternalStore } from "react";
 // Keep these in sync with the breakpoints used in styles/globals.css.
 const MOBILE_BREAKPOINT = 768; // tablet-and-below: stacked / drawer chrome
 const PHONE_BREAKPOINT = 480; // small phone: most aggressive condensing
+/** Below this the wallet rail would squeeze the pages: it opens as a drawer. */
+export const RAIL_DOCK_MIN = 1280;
 
 const serverSnapshot = () => false;
 
+// One subscribe function per query: a new one each render would make React
+// unsubscribe and subscribe again on every render.
+const subscribers = new Map<string, (onChange: () => void) => () => void>();
+
 function subscribe(query: string) {
+  let s = subscribers.get(query);
+  if (!s) {
+    s = makeSubscribe(query);
+    subscribers.set(query, s);
+  }
+  return s;
+}
+
+function makeSubscribe(query: string) {
   return (onChange: () => void) => {
     if (typeof window === "undefined" || !window.matchMedia) return () => {};
     const mql = window.matchMedia(query);
@@ -49,4 +64,9 @@ export function useIsMobile(): boolean {
 /** True on small phones (≤480px) — the most aggressive layout condensing. */
 export function useIsPhone(): boolean {
   return useMediaQuery(`(max-width: ${PHONE_BREAKPOINT}px)`);
+}
+
+/** True where the wallet rail opens as a drawer over the page (< 1280px). */
+export function useRailIsDrawer(): boolean {
+  return useMediaQuery(`(max-width: ${RAIL_DOCK_MIN - 1}px)`);
 }

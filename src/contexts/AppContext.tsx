@@ -1,5 +1,6 @@
 "use client";
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { RAIL_DOCK_MIN } from "../hooks/useMediaQuery";
 
 interface Toast {
   id: string;
@@ -33,6 +34,7 @@ interface AppCtxValue {
 }
 
 const SIDEBAR_OPEN_KEY = "spool.sidebar.open";
+const RAIL_DRAWER_QUERY = `(max-width: ${RAIL_DOCK_MIN - 1}px)`;
 
 const Ctx = createContext<AppCtxValue | null>(null);
 
@@ -43,9 +45,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     // SSR: window not available — return true so server output matches desktop default.
     if (typeof window === "undefined") return true;
-    // Mobile: the sidebar is a full-screen overlay drawer — always start closed
-    // so it never blocks the TopBar, regardless of any stored desktop preference.
-    if (window.matchMedia?.("(max-width: 768px)").matches) return false;
+    // Where the rail is a drawer over the page it always starts closed, so it
+    // never covers the page, whatever was stored on a wider screen.
+    if (window.matchMedia?.(RAIL_DRAWER_QUERY).matches) return false;
     try {
       const raw = localStorage.getItem(SIDEBAR_OPEN_KEY);
       return raw != null ? raw === "1" : true;
@@ -66,6 +68,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((prev) => {
       const next = !prev;
+      // Opening or closing the drawer is not a choice for the docked rail.
+      if (window.matchMedia?.(RAIL_DRAWER_QUERY).matches) return next;
       try {
         localStorage.setItem(SIDEBAR_OPEN_KEY, next ? "1" : "0");
       } catch {
@@ -90,19 +94,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, t.duration ?? 4200);
   }, []);
 
+  // Follow the window: the rail closes when it turns into a drawer, and takes
+  // the stored choice again when it docks.
   useEffect(() => {
-    try {
-      const isMob = window.matchMedia?.("(max-width: 768px)").matches;
-      if (isMob) {
-        // Mobile: drawer always starts closed — never inherit a desktop pref.
+    const mql = window.matchMedia?.(RAIL_DRAWER_QUERY);
+    if (!mql) return;
+    const apply = () => {
+      if (mql.matches) {
         setSidebarOpen(false);
-      } else {
-        const raw = localStorage.getItem(SIDEBAR_OPEN_KEY);
-        if (raw != null) setSidebarOpen(raw === "1");
+        return;
       }
-    } catch {
-      /* ignore */
-    }
+      try {
+        const raw = localStorage.getItem(SIDEBAR_OPEN_KEY);
+        setSidebarOpen(raw != null ? raw === "1" : true);
+      } catch {
+        /* ignore */
+      }
+    };
+    apply();
+    mql.addEventListener("change", apply);
+    return () => mql.removeEventListener("change", apply);
   }, []);
 
   return (

@@ -7,7 +7,7 @@ import { swapsOn } from "../../lib/chains";
 import { useClientNav } from "./ClientPages";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
-import { useIsMobile } from "../../hooks/useMediaQuery";
+import { useRailIsDrawer } from "../../hooks/useMediaQuery";
 import { useHeldTokens, useUserWallets } from "../../hooks/useUserWallets";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickSell } from "../../hooks/useQuickSell";
@@ -59,7 +59,7 @@ function readStoredPage(): SidebarPage {
 
 export function Sidebar() {
   const { sidebarOpen: open, toggleSidebar } = useApp();
-  const isMobile = useIsMobile();
+  const drawer = useRailIsDrawer();
 
   const [page, setPage] = useState<SidebarPage>("holdings");
 
@@ -82,8 +82,8 @@ export function Sidebar() {
 
   const aside = (
     <aside style={{
-      width: isMobile ? "100%" : 264,
-      height: isMobile ? "100%" : undefined,
+      width: drawer ? "100%" : 264,
+      height: drawer ? "100%" : undefined,
       flexShrink: 0,
       background: "var(--ink-1)",
       borderRight: "1px solid var(--line-soft)",
@@ -134,10 +134,10 @@ export function Sidebar() {
     </aside>
   );
 
-  // On phones/tablets the 264px rail would swallow the screen, so render it as
-  // an off-canvas overlay drawer (driven by the same sidebarOpen state) that
-  // sits above the content with a tap-to-dismiss backdrop.
-  if (isMobile) {
+  // Below 1280px the 264px rail would squeeze every page, so it opens as an
+  // overlay drawer (driven by the same sidebarOpen state) above the content,
+  // with a backdrop that closes it.
+  if (drawer) {
     return (
       <>
         <div className="drawer-backdrop" onClick={() => toggleSidebar()} aria-hidden />

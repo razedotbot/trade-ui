@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { BrandMark, ChainIcon, Icon, QuoteAssetIcon, Tooltip } from "../atoms";
 import type { BrandMarkHandle } from "../atoms/BrandMark";
@@ -9,7 +9,6 @@ import { useChain } from "../../contexts/ChainContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useUserPreference } from "../../hooks/useUserPreference";
 import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
-import { useAppZoom } from "../../contexts/AppZoomContext";
 import { quoteMints, defaultQuoteMint, findQuoteMint } from "../../lib/quoteMints";
 import { PREF_KEYS } from "../TradingPanel/presets";
 import { SettingsModal } from "./SettingsModal";
@@ -20,12 +19,17 @@ function QuoteMintIcon({ label, size }: { label: string; size: number }) {
   return <QuoteAssetIcon label={label} size={size} />;
 }
 
-// Below this frame width (the AppZoom frame's own CSS width = innerWidth /
-// effectiveZoom) the search bar collapses to a ⌘K icon so the full nav stays
-// readable. Above it the bar shows and shrinks progressively via the grid.
-// ~1280 leaves the nav + a comfortable (≥~220px) search + right cluster room;
-// below it the bar would truncate, so we switch to the icon instead.
-const SEARCH_COLLAPSE_WIDTH = 1400;
+// What the desktop header needs beside the navigation and the account
+// cluster: the sidebar chevron and logo, the grid gaps and padding, and the
+// search bar at its narrowest readable width (or its ⌘K icon).
+const BRAND_W = 72;
+const HEADER_CHROME_W = 14 * 2 + 14 * 2;
+const SEARCH_BAR_MIN_W = 200;
+const SEARCH_ICON_W = 42;
+
+/** How the desktop header fits its width: everything; the search as an
+ *  icon; or, too narrow for the whole navigation, the menu (☰) of phones. */
+type HeaderFit = "full" | "icon" | "menu";
 
 // Mirrors Sidebar's own key — writing it before opening the drawer deep-links
 // the mobile menu's "Holdings" / "Wallets" entries to the right sidebar page
@@ -48,27 +52,42 @@ export function TopBar() {
   const { setSearchOpen, sidebarOpen, toggleSidebar } = useApp();
   const headerRef = useRef<HTMLElement>(null);
   const isPhone = useIsPhone();
-
-  // Compute the AppZoom frame's own CSS width the SAME way the frame does
-  // (`calc(100vw / effectiveZoom)`, effectiveZoom = isMobile ? 1 : zoom). This
-  // is the real layout space the header gets — reading it from the zoom value +
-  // innerWidth is exact and dodges the CSS-`zoom` measurement quirks that make
-  // clientWidth/getBoundingClientRect unreliable inside a zoomed subtree.
-  const { zoom } = useAppZoom();
   const isMobile = useIsMobile();
-  const [viewportWidth, setViewportWidth] = useState<number>(Number.POSITIVE_INFINITY);
-  useEffect(() => {
-    const update = () => setViewportWidth(window.innerWidth);
-    update();
-    window.addEventListener("resize", update);
-    return () => window.removeEventListener("resize", update);
-  }, []);
-  const frameWidth = viewportWidth / (isMobile ? 1 : zoom);
 
-  // Phones always use the icon; below the frame-width threshold (tight laptops)
-  // the middle search bar collapses to a ⌘K icon so the full nav wins the
-  // space. Wide screens keep the bar — the grid shrinks it progressively first.
-  const searchCompact = isPhone || frameWidth < SEARCH_COLLAPSE_WIDTH;
+  // Fit the header to its own width (the page column's, beside the wallet
+  // rail), never to the window's: the navigation is never cut; the search bar
+  // yields first, then the navigation moves into the menu.
+  const [fit, setFit] = useState<HeaderFit>("full");
+  const navWidth = useRef(0);
+  const clusterWidth = useRef(0);
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const measure = () => {
+      // The navigation and the account cluster are measured where the
+      // desktop header shows them, and remembered for the menu layout: its
+      // own cluster is laid out differently, and deciding from it would flip
+      // the header back and forth.
+      if (fit !== "menu") {
+        const strip = header.querySelector<HTMLElement>(".topbar-nav-scroll");
+        if (strip) navWidth.current = strip.scrollWidth;
+        const cluster = header.querySelector<HTMLElement>("[data-header-cluster]");
+        if (cluster) {
+          clusterWidth.current = cluster.offsetWidth - (cluster.querySelector("[data-header-search-icon]") ? SEARCH_ICON_W : 0);
+        }
+      }
+      const room = header.clientWidth - HEADER_CHROME_W - BRAND_W - (clusterWidth.current || 260);
+      const nav = navWidth.current || 380;
+      setFit(room >= nav + SEARCH_BAR_MIN_W ? "full" : room >= nav + SEARCH_ICON_W ? "icon" : "menu");
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    const cluster = header.querySelector("[data-header-cluster]");
+    if (cluster) ro.observe(cluster);
+    return () => ro.disconnect();
+  }, [isMobile, fit]);
+  const searchCompact = isPhone || fit !== "full";
 
   // Mobile: the full nav can't fit, so it moves into a ☰ slide-in sheet.
   const [navOpen, setNavOpen] = useState(false);
@@ -83,10 +102,11 @@ export function TopBar() {
   const nav = NAV;
   const openSearch = () => setSearchOpen(true);
 
-  if (isMobile) {
+  if (isMobile || fit === "menu") {
     return (
       <>
         <header
+          ref={headerRef}
           style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "0 8px", height: 48,
@@ -109,10 +129,12 @@ export function TopBar() {
           </button>
           <BrandMark ref={brandRef} size={40} ariaLabel="Go to Trenches" onClick={() => navigate("/trenches")} />
           <div style={{ flex: 1, minWidth: 0 }} />
-          <HeaderSearchButton onOpen={openSearch} />
-          <ConnectedMenu />
-          <LockButton />
-          <SettingsButton />
+          <div data-header-cluster style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span data-header-search-icon style={{ display: "inline-flex" }}><HeaderSearchButton onOpen={openSearch} /></span>
+            <ConnectedMenu />
+            <LockButton />
+            <SettingsButton />
+          </div>
         </header>
         <MobileNavSheet
           open={navOpen}
@@ -188,8 +210,8 @@ export function TopBar() {
         </div>
       )}
 
-      <div style={{ display: "flex", alignItems: "center", gap: isPhone ? 4 : 10 }}>
-        {searchCompact && <HeaderSearchButton onOpen={openSearch} />}
+      <div data-header-cluster style={{ display: "flex", alignItems: "center", gap: isPhone ? 4 : 10 }}>
+        {searchCompact && <span data-header-search-icon style={{ display: "inline-flex" }}><HeaderSearchButton onOpen={openSearch} /></span>}
         <ConnectedMenu />
         <LockButton />
         <SettingsButton />
