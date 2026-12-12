@@ -241,25 +241,12 @@ export interface WalletSummaryResponse {
   timestamp?: string;
 }
 
+/** A wallet's realized PnL earned in one bucket (not cumulative). */
 export interface WalletPnlHistoryPoint {
   bucket: string;
-  realizedPnlSol: number;
-  /** Null: the API measures no unrealized PnL per bucket. */
-  unrealizedPnlSol: number | null;
-  totalPnlSol: number;
-  solPriceUsd: number;
-}
-
-export interface WalletPnlHistoryResponse {
-  success: boolean;
-  address: string;
-  resolution: "1h" | "1d";
-  data: WalletPnlHistoryPoint[];
-  count: number;
-  tradesProcessed: number;
-  tokensTracked: number;
-  solPriceUsd?: number;
-  timestamp?: string;
+  realizedPnlUsd: number;
+  /** The USD in the chain's coin at today's price. */
+  realizedPnlNative: number;
 }
 
 export interface ChainSentiment {

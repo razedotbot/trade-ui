@@ -10,7 +10,7 @@
  * path, so one read per wallet is fine.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { fetchWalletPnlHistory } from "../../../api/client";
 import type { WalletPnlHistoryPoint } from "../../../types";
 
@@ -52,12 +52,6 @@ function timeframeWindow(tf: PnlTimeframe, nowMs: number): TimeframeWindow {
   }
 }
 
-/** USD value of a bucket's realized PnL, falling back to a passed sol price. */
-function bucketRealizedUsd(p: WalletPnlHistoryPoint, solPriceFallback: number): number {
-  const price = p.solPriceUsd && p.solPriceUsd > 0 ? p.solPriceUsd : solPriceFallback;
-  return (p.realizedPnlSol ?? 0) * (price > 0 ? price : 0);
-}
-
 /** Every wallet's PnL history over one window, summed per bucket, oldest first.
  *  A wallet whose read fails adds nothing. */
 async function fetchMergedPnl(
@@ -69,7 +63,6 @@ async function fetchMergedPnl(
   const results = await Promise.all(
     addresses.map((address) =>
       fetchWalletPnlHistory(address, { from, to, resolution })
-        .then((resp) => (resp.success ? (resp.data ?? []) : []))
         .catch(() => [] as WalletPnlHistoryPoint[]),
     ),
   );
@@ -81,10 +74,8 @@ async function fetchMergedPnl(
         byBucket.set(p.bucket, { ...p });
         continue;
       }
-      existing.realizedPnlSol += p.realizedPnlSol ?? 0;
-      if (p.unrealizedPnlSol != null) existing.unrealizedPnlSol = (existing.unrealizedPnlSol ?? 0) + p.unrealizedPnlSol;
-      existing.totalPnlSol += p.totalPnlSol ?? 0;
-      if (p.solPriceUsd > 0) existing.solPriceUsd = p.solPriceUsd;
+      existing.realizedPnlUsd += p.realizedPnlUsd;
+      existing.realizedPnlNative += p.realizedPnlNative;
     }
   }
   return [...byBucket.values()].sort(
@@ -97,14 +88,10 @@ const EMPTY_SERIES: PnlSeriesState = { series: [], realizedUsd: 0, loading: fals
 export function usePnlSeries(
   addresses: string[],
   timeframe: PnlTimeframe,
-  solPriceFallback: number,
   refreshKey = 0,
 ): PnlSeriesState {
   const [state, setState] = useState<PnlSeriesState>(EMPTY_SERIES);
   const addrKey = addresses.join(",");
-  // Read the live SOL price at fetch time without re-fetching on every tick.
-  const priceRef = useRef(solPriceFallback);
-  priceRef.current = solPriceFallback;
 
   useEffect(() => {
     if (!addresses.length) { setState(EMPTY_SERIES); return; }
@@ -122,8 +109,7 @@ export function usePnlSeries(
       for (const p of merged) {
         const t = Date.parse(p.bucket);
         if (!Number.isFinite(t)) continue;
-        const usd = bucketRealizedUsd(p, priceRef.current);
-        cum += usd;
+        cum += p.realizedPnlUsd;
         series.push({ t, v: cum });
       }
 
@@ -157,15 +143,12 @@ const EMPTY_MONTH: MonthlyPnlState = { byDay: new Map(), totalUsd: 0, totalSol: 
 export function useMonthlyPnl(
   addresses: string[],
   monthDate: Date,
-  solPriceFallback: number,
   refreshKey = 0,
 ): MonthlyPnlState {
   const [state, setState] = useState<MonthlyPnlState>(EMPTY_MONTH);
   const addrKey = addresses.join(",");
   const year = monthDate.getUTCFullYear();
   const month = monthDate.getUTCMonth();
-  const priceRef = useRef(solPriceFallback);
-  priceRef.current = solPriceFallback;
 
   useEffect(() => {
     if (!addresses.length) { setState(EMPTY_MONTH); return; }
@@ -187,8 +170,8 @@ export function useMonthlyPnl(
         if (Number.isNaN(d.getTime())) continue;
         if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month) continue;
         const day = d.getUTCDate();
-        const usd = bucketRealizedUsd(p, priceRef.current);
-        const sol = p.realizedPnlSol ?? 0;
+        const usd = p.realizedPnlUsd;
+        const sol = p.realizedPnlNative;
         const cur = byDay.get(day) ?? { usd: 0, sol: 0 };
         byDay.set(day, { usd: cur.usd + usd, sol: cur.sol + sol });
         totalUsd += usd;

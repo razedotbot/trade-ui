@@ -435,7 +435,6 @@ export default function PortfolioPage() {
             onShowAll={() => setFocusId(null)}
             addresses={inView.map((w) => w.pubkey)}
             native={native}
-            nativePrice={nativePrice}
             totalValueUsd={viewTotal}
             cash={cash}
             loading={viewLoading}

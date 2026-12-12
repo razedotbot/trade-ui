@@ -29,7 +29,7 @@ function fmtStable(v: number): string {
 }
 
 export function Overview({
-  scope, onShowAll, addresses, native, nativePrice, totalValueUsd, cash, loading, balanceError, wide, phone,
+  scope, onShowAll, addresses, native, totalValueUsd, cash, loading, balanceError, wide, phone,
 }: {
   scope: ViewScope;
   onShowAll: () => void;
@@ -37,7 +37,6 @@ export function Overview({
   addresses: string[];
   /** SOL / ETH / BNB */
   native: string;
-  nativePrice: number;
   totalValueUsd: number;
   cash: CashLine[];
   loading: boolean;
@@ -48,7 +47,7 @@ export function Overview({
 }) {
   const [timeframe, setTimeframe] = useState<PnlTimeframe>("24H");
   const [calendarOpen, setCalendarOpen] = useState(false);
-  const chart = usePnlSeries(addresses, timeframe, nativePrice);
+  const chart = usePnlSeries(addresses, timeframe);
   const pct = chart.realizedUsd === 0
     ? 0
     : (chart.realizedUsd / Math.max(Math.abs(totalValueUsd - chart.realizedUsd), 1)) * 100;
@@ -106,7 +105,6 @@ export function Overview({
         open={calendarOpen}
         onClose={() => setCalendarOpen(false)}
         addresses={addresses}
-        solPrice={nativePrice}
         native={native}
       />
     </section>

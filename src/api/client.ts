@@ -1,8 +1,4 @@
 import { CHAIN_CHANGED_EVENT, getActiveChain, type ChainId } from "../lib/chains";
-import {
-  normalizeWalletHoldingsResponse,
-  normalizeWalletPnlHistoryResponse,
-} from "./normalize";
 import { apiGet, imageSrc } from "./razeApi";
 import {
   apiCandle,
@@ -21,6 +17,7 @@ import { nativeUsd, nativeUsdSync } from "./native";
 import type { BatchEnrichEntry } from "../lib/batchEnrichCoordinator";
 import type {
   TokenEvent,
+  TokenHolding,
   Trade,
   Holder,
   TopTrader,
@@ -28,7 +25,7 @@ import type {
   WalletHoldingsResponse,
   WalletSummaryResponse,
   WalletSummaryItem,
-  WalletPnlHistoryResponse,
+  WalletPnlHistoryPoint,
 } from "../types";
 
 
@@ -396,30 +393,35 @@ async function fetchWalletStats(address: string, period: WalletPeriod = "30d"): 
 
 /** A wallet's tokens (identity, decimals, value, liquidity per row) and its
  *  coin (`native`), one `/holdings` read. */
-export const fetchWalletHoldings = async (address: string) => {
+export const fetchWalletHoldings = async (address: string): Promise<WalletHoldingsResponse> => {
   const holdings = await get<unknown>(walletPath(address, "/holdings"), { limit: 100 }, 10_000);
-  const list = rows(holdings.data);
-  const nativeBalance = num(asRecord(holdings.native)?.amount);
-  return normalizeWalletHoldingsResponse({
-    success: true,
-    ownerAddress: address,
-    tokens: list.map((r) => ({
-      mint: String(r.token ?? ""),
-      amount: num(r.amount) ?? 0,
-      decimals: num(r.decimals),
+  const data: TokenHolding[] = rows(holdings.data).flatMap((r) => {
+    const mint = typeof r.token === "string" ? r.token : "";
+    if (!mint) return [];
+    const amount = num(r.amount) ?? 0;
+    return [{
+      mint,
+      amount,
+      decimals: num(r.decimals) ?? 0,
       usdValue: num(r.valueUsd),
-      liquidityUsd: num(r.liquidityUsd),
+      liquidityUsd: num(r.liquidityUsd) ?? null,
       symbol: typeof r.symbol === "string" ? r.symbol : undefined,
       name: typeof r.name === "string" ? r.name : undefined,
       image: imageSrc(typeof r.image === "string" ? r.image : null),
-      hasBalance: (num(r.amount) ?? 0) > 0,
-    })),
+      hasBalance: amount > 0,
+    }];
+  });
+  return {
+    success: true,
+    ownerAddress: address,
+    data,
+    count: data.length,
     summary: {
-      totalSolBalance: nativeBalance,
-      tokensWithBalance: list.length,
-      totalTokens: list.length,
+      totalSolBalance: num(asRecord(holdings.native)?.amount),
+      tokensWithBalance: data.length,
+      totalTokens: data.length,
     },
-  }) as WalletHoldingsResponse;
+  };
 };
 
 export type WalletTradeRow = Trade & {
@@ -523,29 +525,20 @@ async function fetchPnlPoints(address: string, from: number, to: number, resolut
   return rows(data);
 }
 
+/** A wallet's realized PnL per bucket over [from, to] (seconds), oldest
+ *  first: the API's USD, and the native coin at today's price. */
 export const fetchWalletPnlHistory = async (
   address: string,
-  options: { from: number; to: number; resolution?: "1h" | "1d"; limit?: number },
-) => {
+  options: { from: number; to: number; resolution?: "1h" | "1d" },
+): Promise<WalletPnlHistoryPoint[]> => {
   const native = await nativeUsd(chain()).catch(() => 0);
-  const resolution = options.resolution ?? "1d";
-  const points = await fetchPnlPoints(address, options.from, options.to, resolution);
-  return normalizeWalletPnlHistoryResponse({
-    success: true,
-    address,
-    resolution,
-    solPriceUsd: native,
-    data: points.map((p) => {
-      const sol = usdToNative(p.realizedPnlUsd, native) ?? 0;
-      return {
-        bucket: msToIso(p.time) ?? "",
-        realizedPnlSol: sol,
-        unrealizedPnlSol: null,
-        totalPnlSol: sol,
-        solPriceUsd: native,
-      };
-    }),
-  }) as WalletPnlHistoryResponse;
+  const points = await fetchPnlPoints(address, options.from, options.to, options.resolution ?? "1d");
+  return points.flatMap((p) => {
+    const bucket = msToIso(p.time);
+    if (!bucket) return [];
+    const usd = num(p.realizedPnlUsd) ?? 0;
+    return [{ bucket, realizedPnlUsd: usd, realizedPnlNative: usdToNative(usd, native) ?? 0 }];
+  });
 };
 
 interface SignerCountsResponse {

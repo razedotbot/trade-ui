@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchWalletTrades } from "../api/client";
-import { toArray } from "../api/normalize";
 import { RazeWebSocket } from "../api/websocket";
 import { useChain } from "../contexts/ChainContext";
 import type { Trade } from "../types";
@@ -226,7 +225,7 @@ export function useWalletTradeStream(
     Promise.allSettled(
       live.map((w) =>
         fetchWalletTrades(w.address, seedLimit).then(
-          (res) => ({ wallet: w, trades: toArray<Trade>(res) }),
+          (res) => ({ wallet: w, trades: res.data as Trade[] }),
         ),
       ),
     )

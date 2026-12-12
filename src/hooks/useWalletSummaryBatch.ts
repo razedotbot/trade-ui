@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { fetchWalletSummary } from "../api/client";
-import { normalizeWalletSummaryItems } from "../api/normalize";
 import type { WalletSummaryItem, WalletSummaryResponse } from "../types";
 
 interface WalletSummaryWindow {
@@ -46,7 +45,7 @@ export function useWalletSummaryBatch(
         if (cancelled) return;
 
         const typed = res as WalletSummaryResponse;
-        setSummaries(normalizeWalletSummaryItems(typed));
+        setSummaries(typed.data as WalletSummaryItem[]);
         setMeta({
           solPriceUsd: typed.solPriceUsd,
           from: typed.from,

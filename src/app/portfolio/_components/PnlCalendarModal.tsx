@@ -28,12 +28,11 @@ function fmtVal(currency: Currency, usd: number, sol: number): string {
 }
 
 export function PnlCalendarModal({
-  open, onClose, addresses, solPrice, native = "SOL", refreshKey = 0,
+  open, onClose, addresses, native = "SOL", refreshKey = 0,
 }: {
   open: boolean;
   onClose: () => void;
   addresses: string[];
-  solPrice: number;
   /** The chain's native coin, for the second currency's label. */
   native?: string;
   refreshKey?: number;
@@ -53,7 +52,7 @@ export function PnlCalendarModal({
   const [currency, setCurrency] = useState<Currency>("USD");
 
   const { byDay, totalUsd, totalSol, loading } = useMonthlyPnl(
-    open ? addresses : [], monthDate, solPrice, refreshKey,
+    open ? addresses : [], monthDate, refreshKey,
   );
 
   const year = monthDate.getUTCFullYear();

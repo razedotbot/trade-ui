@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { fetchWalletHoldings, fetchWalletTrades } from "../api/client";
-import { toArray } from "../api/normalize";
 import { dedupeTrades } from "../lib/trades";
 import type { TokenHolding, Trade } from "../types";
 
@@ -59,9 +58,7 @@ export function usePortfolioScope(addresses: string[]) {
           ]);
           return {
             holdings: holdings.status === "fulfilled" ? holdings.value.data ?? [] : [],
-            trades: trades.status === "fulfilled"
-              ? toArray<Trade>(trades.value).map((trade) => ({ ...trade, signer: trade.signer || address }))
-              : [],
+            trades: trades.status === "fulfilled" ? trades.value.data : [],
           };
         }),
       );
