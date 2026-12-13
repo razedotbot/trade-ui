@@ -33,7 +33,7 @@ import { EventEmitter } from "node:events";
 import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
 import {
   FINAL, MAX_ATTEMPTS, OrderError, checkOrderRequest, groupSold, isBuy, metricOf, publicOrder,
-  sellAmount, swapSides, triggers,
+  sellAmount, siblingInFlight, swapSides, triggers,
 } from "./model.mjs";
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
@@ -169,6 +169,9 @@ export function createOrderEngine(deps) {
       if (tokenKey(o.chain, o.token) !== tick.key) continue;
       if (o.retryAfter && now() < o.retryAfter) continue;
       if (!triggers(o, tick)) continue;
+      // Another level of its group is on its way: the balance it would read
+      // is about to change. The next tick (or that level's fill) judges it.
+      if (siblingInFlight([...mirror.values()], o)) continue;
       // Synchronous: the next tick of this burst sees it claimed.
       claimed.add(o.id);
       run(o.id, tick)
@@ -177,6 +180,13 @@ export function createOrderEngine(deps) {
     }
   }
   feed.on("tick", onTick);
+
+  /** Judge the feed's last price of a token. */
+  function judgeLast(chain, token) {
+    if (!running) return;
+    const t = feed.last(chain, token);
+    if (t) onTick(t);
+  }
 
   // ── one run: claim, quote, build, sign, send ──────────────────────────
 
@@ -306,20 +316,40 @@ export function createOrderEngine(deps) {
       x.fill = { ...x.tx, ...extra, at: now() };
       x.error = null;
     });
+    if (ok) await afterFill(id);
+  }
+
+  /**
+   * A level of a group filled: the group closes when its wallet holds none
+   * of the token any more (read from the chain, not added up from shares);
+   * then the other levels are judged on the last price.
+   */
+  async function afterFill(id) {
     const o = mirror.get(id);
-    if (!ok || !o || isBuy(o.kind) || !o.groupId) return;
-    // The group sold the whole position: its other orders have nothing left.
-    const closed = (o.fill?.pct ?? 0) >= 100 || groupSold([...mirror.values()], o) + (o.share ?? 0) >= 100;
-    if (!closed) return;
-    await update((list) => {
-      for (const x of list) {
-        if (x.groupId === o.groupId && x.id !== id && x.status === "active") {
-          x.status = "cancelled";
-          x.error = "The position was sold by another level";
-          x.updatedAt = now();
-        }
+    if (!o || isBuy(o.kind) || !o.groupId) return;
+    let balance = null;
+    try {
+      const w = vault.list().find((x) => x.id === o.walletId);
+      if (w) {
+        balance = o.chain === "sol"
+          ? await solana.tokenBalance(w.address, o.token)
+          : BigInt((await evm.balance(o.chain, w.address, o.token)).raw ?? "0");
       }
-    });
+    } catch (e) {
+      log(`${id}: could not read the balance after the fill: ${textOf(e)}`);
+    }
+    if (balance === 0n) {
+      await update((list) => {
+        for (const x of list) {
+          if (x.groupId === o.groupId && x.id !== id && x.status === "active") {
+            x.status = "cancelled";
+            x.error = "The position was sold by another level";
+            x.updatedAt = now();
+          }
+        }
+      });
+    }
+    judgeLast(o.chain, o.token);
   }
 
   function settle(id, ep) {

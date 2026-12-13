@@ -292,3 +292,45 @@ describe("F1: an error body after the send is no proof it did not go out", () =>
   });
 });
 
+// ── F2 ───────────────────────────────────────────────────────────────────
+
+describe("F2: take-profit levels and the balance in between", () => {
+  test("TP 50% + TP 50% + SL 100%: the second level waits for the first, sells the rest, then the stop is cancelled", async () => {
+    const s = await setup();
+    s.solana.autoConfirm = false;
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500, legs: [
+      { kind: "take_profit", metric: "price", value: 2, share: 50 },
+      { kind: "take_profit", metric: "price", value: 3, share: 50 },
+      { kind: "stop_loss", metric: "price", value: 0.5, share: 100 },
+    ] });
+    s.feed.tick("sol", TOKEN, 2.1); // TP1 fires, sells 500, lands; not confirmed yet
+    await until(() => s.solana.sent.length >= 1, "TP1's send");
+    s.feed.tick("sol", TOKEN, 3.2); // the price runs through TP2 meanwhile
+    await sleep(30);
+    s.solana.confirmed.add("sig1");
+    await until(() => s.solana.sent.length >= 2 || s.engine.busy === 0, "TP2");
+    s.solana.confirmed.add("sig2");
+    await idle(s.engine);
+    const o = byKind(s.engine);
+    assert.equal(s.solana.sent[0].quote.inAmount, "500");
+    assert.equal(s.solana.sent[1]?.quote.inAmount, "500", "TP2 sold the rest");
+    assert.equal(s.solana.balance, 0n);
+    assert.equal(o["take_profit:50:3"].status, "filled");
+    assert.equal(o["stop_loss:100:0.5"].status, "cancelled", "cancelled because nothing is left");
+  });
+
+  test("the group closes on the wallet's balance, not on the shares: a stop is kept while tokens remain", async () => {
+    const s = await setup();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500, legs: [
+      { kind: "take_profit", metric: "price", value: 2, share: 100 },
+      { kind: "stop_loss", metric: "price", value: 0.5, share: 100 },
+    ] });
+    // The take-profit sells everything it reads, but 300 more arrive at once (a buy by hand).
+    const swap = s.solana.swap.bind(s.solana);
+    s.solana.swap = async (...a) => { const r = await swap(...a); s.solana.balance += 300n; return r; };
+    s.feed.tick("sol", TOKEN, 2.1);
+    await idle(s.engine);
+    assert.equal(byKind(s.engine)["stop_loss:100:0.5"].status, "active", "300 still held: the stop stays");
+  });
+});
+

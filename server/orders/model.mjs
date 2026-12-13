@@ -37,6 +37,8 @@
  *     preflight refusal, a failure on chain or an expired blockhash; on EVM
  *     a known pool rejection or a revert. Anything else is settled on
  *     chain, never re-sent.
+ *   - A level of a group never fires while another of its levels is
+ *     triggered or sending; a group closes when its wallet holds none.
  */
 
 export const KINDS = Object.freeze(["limit_buy", "limit_sell", "take_profit", "stop_loss"]);
@@ -101,6 +103,12 @@ export function groupSold(orders, order) {
     if (o.id !== order.id && o.groupId === order.groupId && o.status === "filled" && !isBuy(o.kind)) sold += o.share ?? 0;
   }
   return Math.min(100, sold);
+}
+
+/** Another level of `order`'s group is being sent (or about to be). */
+export function siblingInFlight(orders, order) {
+  if (!order.groupId) return false;
+  return orders.some((o) => o.id !== order.id && o.groupId === order.groupId && (o.status === "triggered" || o.status === "sending"));
 }
 
 /** The swap of an order: what it pays with and what it receives. */
