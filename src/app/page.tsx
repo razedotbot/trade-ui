@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-const VALID_ROUTES = ["/discover", "/trenches", "/portfolio", "/swap", "/bundler", "/orders"];
+const VALID_ROUTES = ["/discover", "/trenches", "/portfolio", "/swap", "/bundler", "/orders", "/tracker"];
 
 // Wallets moved into the portfolio on 2026-10-11; saved routes still name it.
 // The live columns were /monitor until 2026-10-13 (now Trenches).

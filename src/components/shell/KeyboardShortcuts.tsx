@@ -35,6 +35,7 @@ export function KeyboardShortcuts() {
           if (k === "s") navRef.current("/swap");
           if (k === "b") navRef.current("/bundler");
           if (k === "o") navRef.current("/orders");
+          if (k === "r") navRef.current("/tracker");
           window.removeEventListener("keydown", next);
         };
         window.addEventListener("keydown", next);

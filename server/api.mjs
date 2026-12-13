@@ -31,7 +31,7 @@
  *   POST /api/launch/image           session: an image file (the body) → its public
  *                                    URL for the launch router (server/launchMedia.mjs)
  *
- * Orders: server/automation.mjs.
+ * Orders and tracked wallets: server/automation.mjs.
  *
  * Every other `/api/*` path needs a session too and goes on to Next.js.
  */
@@ -46,6 +46,7 @@ import { EvmLaunchError } from "./launchEvm.mjs";
 import { MEDIA_MAX_BYTES, MediaError } from "./launchMedia.mjs";
 import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
 import { AutomationError, isAutomationPath } from "./automation.mjs";
+import { TrackedError } from "./tracked.mjs";
 import { OrderError } from "./orders/model.mjs";
 import { FeedError } from "./market-feed.mjs";
 
@@ -532,7 +533,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
       else if (e instanceof QuoteError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof LaunchError || e instanceof EvmLaunchError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof MediaError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof OrderError || e instanceof FeedError || e instanceof AutomationError) {
+      else if (e instanceof OrderError || e instanceof FeedError || e instanceof AutomationError || e instanceof TrackedError) {
         sendError(res, e.status, e.code, e.message);
       }
       else {

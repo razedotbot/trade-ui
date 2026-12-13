@@ -5,7 +5,7 @@
  * the wallet, signs it with the key in the vault and sends it. Resolves once
  * the transaction is confirmed.
  */
-import { getActiveChain, isEvmChain } from "../lib/chains";
+import { getActiveChain, isEvmChain, type ChainId } from "../lib/chains";
 import { executeEvmTrade } from "../lib/evm/trade";
 import { mintDecimals, tokenBalanceRaw } from "../lib/swap/client";
 import { executeSwap, swapErrorText, type SwapSigner } from "../lib/swap/execute";
@@ -26,11 +26,10 @@ function solanaSigner(walletId: string): SwapSigner {
   return { kind: "vault", walletId: w.id, owner: w.address };
 }
 
-/** Sends one trade from one wallet of the vault; resolves with its signature
- *  once it is confirmed. */
-export async function executeLocalTrade(trade: TradeBody): Promise<{ signature: string }> {
+/** Sends one trade from one wallet of the vault on `chain` (the open one by
+ *  default); resolves with its signature once it is confirmed. */
+export async function executeLocalTrade(trade: TradeBody, chain: ChainId = getActiveChain()): Promise<{ signature: string }> {
   const body = { ...trade, slippageBps: clampSlippageBps(trade.slippageBps) };
-  const chain = getActiveChain();
   if (isEvmChain(chain)) return executeEvmTrade(chain, body);
   const signer = solanaSigner(body.walletId);
   try {

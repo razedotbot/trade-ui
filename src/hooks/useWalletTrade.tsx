@@ -7,10 +7,12 @@ import React, { useCallback, useMemo, useState } from "react";
 import { executeLocalTrade, type TradeBody } from "../api/localTrade";
 import { useApp } from "../contexts/AppContext";
 import { PREF_KEYS } from "../components/TradingPanel/presets";
-import { explorerTxUrl } from "../lib/chains";
+import { explorerTxUrl, getActiveChain, type ChainId } from "../lib/chains";
+import { cachedWallets } from "../lib/vault/client";
+import { familyOf } from "../api/vaultWallets";
 import { shortAddr } from "../lib/format";
 import { useUserPreference } from "./useUserPreference";
-import { useUserWallets, type UserWallet } from "./useUserWallets";
+import { activeWalletIdsFor, useUserWallets } from "./useUserWallets";
 
 export const DEFAULT_SLIPPAGE_BPS = 100;
 export const MIN_TRANSACTIONS_FEE_LAMPORTS = 100_000;
@@ -28,18 +30,24 @@ export function useWalletTrade() {
   const [busy, setBusy] = useState(false);
 
   /** Trades `body` from `walletId`, else from the wallets selected in the
-   *  top bar. Resolves once every wallet's trade settled. */
-  const trade = useCallback(async (body: Omit<TradeBody, "walletId">, walletId?: string) => {
-    const wallets: UserWallet[] = walletId
-      ? userWallets.wallets.filter((w) => w.id === walletId)
-      : userWallets.activeWallets;
+   *  top bar, on `chain` (the open one by default; another chain trades with
+   *  the wallets selected for it). Resolves once every wallet's trade settled. */
+  const trade = useCallback(async (body: Omit<TradeBody, "walletId">, walletId?: string, chain: ChainId = getActiveChain()) => {
+    const elsewhere = chain !== getActiveChain();
+    const wallets: Array<{ id: string; displayLabel: string }> = elsewhere
+      ? cachedWallets()
+        .filter((w) => w.family === familyOf(chain) && (walletId ? w.id === walletId : activeWalletIdsFor(chain).includes(w.id)))
+        .map((w) => ({ id: w.id, displayLabel: w.label || `Wallet ${w.address.slice(0, 4)}` }))
+      : walletId
+        ? userWallets.wallets.filter((w) => w.id === walletId)
+        : userWallets.activeWallets;
     if (wallets.length === 0) {
       pushToast({ title: "NO WALLET", body: "Pick the wallets that trade in the top bar, or add one in Portfolio.", tone: "sell" });
       return;
     }
     setBusy(true);
     try {
-      const results = await Promise.allSettled(wallets.map((w) => executeLocalTrade({ ...body, walletId: w.id })));
+      const results = await Promise.allSettled(wallets.map((w) => executeLocalTrade({ ...body, walletId: w.id }, chain)));
       const ok: string[] = [];
       results.forEach((r, i) => {
         if (r.status === "fulfilled") {
@@ -58,7 +66,7 @@ export function useWalletTrade() {
         pushToast({
           title: `${body.side === "buy" ? "BUY" : "SELL"} CONFIRMED`,
           body: ok.length === 1
-            ? <a href={explorerTxUrl(ok[0])} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>tx {shortAddr(ok[0], 6)} ↗</a>
+            ? <a href={explorerTxUrl(ok[0], chain)} target="_blank" rel="noreferrer" style={{ color: "inherit" }}>tx {shortAddr(ok[0], 6)} ↗</a>
             : `${ok.length}/${wallets.length} wallets`,
           tone: body.side,
           duration: 7000,

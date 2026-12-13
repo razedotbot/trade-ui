@@ -33,7 +33,7 @@ export function prefetchRoutes() {
 
     // Next.js page route JS — prefetch via link tags so the router
     // doesn't need to fetch them on navigation.
-    const routes = ["/discover", "/trenches", "/portfolio", "/swap", "/bundler", "/orders"];
+    const routes = ["/discover", "/trenches", "/portfolio", "/swap", "/bundler", "/orders", "/tracker"];
     for (const href of routes) {
       const link = document.createElement("link");
       link.rel = "prefetch";

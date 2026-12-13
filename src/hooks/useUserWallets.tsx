@@ -39,6 +39,11 @@ function activeStorageKey(chainId: ChainId): string {
   return `${ACTIVE_WALLETS_STORAGE_KEY}.${chainId}`;
 }
 
+/** The ids of the wallets selected to trade on `chainId` (any chain, not only the open one). */
+export function activeWalletIdsFor(chainId: ChainId): string[] {
+  return [...readActiveSet(chainId)];
+}
+
 function readActiveSet(chainId: ChainId): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {

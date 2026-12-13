@@ -286,6 +286,7 @@ const STARTUP_OPTIONS: { value: string; label: string }[] = [
   { value: "/swap",       label: "Swap" },
   { value: "/bundler",    label: "Bundler" },
   { value: "/orders",     label: "Orders" },
+  { value: "/tracker",    label: "Tracker" },
 ];
 
 function GeneralPanel() {

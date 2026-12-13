@@ -35,7 +35,7 @@ import { fetchNativePrices, nativeUsdSync, setNativePrices } from "./native";
  * | `token`          | token                      | `{tokenMint, token: TokenEvent, raw}` (snapshot)      |
  * | `tick`           | token                      | `{tokenMint, time, priceUsd, marketCapUsd, liquidityUsd, lastPrice}` |
  * | `prices`         | prices                     | `{sol, eth, bnb}` USD                                |
- * | `wallet_trade`   | wallet (every chain)       | `{wallet, trade}` or `{wallet, snapshot, trades}`    |
+ * | `wallet_trade`   | wallet (every chain)       | `{wallet, chain, trade}` or `{wallet, chain, snapshot, trades}` |
  * | `wallet_balance` | wallet, balances: true     | `{wallet, kind: holdings, rows, native}`, then `{wallet, kind: balance, row}` / `{wallet, kind: native, native}` |
  * | `holders`        | holders                    | `{tokenMint, rows: Holder[]}`, again when the list changed |
  * | `traders`        | traders                    | `{tokenMint, rows: TopTrader[]}`, again when the list changed |
@@ -713,7 +713,7 @@ export class RazeWebSocket {
         };
         if (type === "snapshot") {
           const rows = Array.isArray(f.data) ? f.data : [];
-          this.dispatch("wallet_trade", { type: "wallet_trade", wallet, snapshot: true, trades: rows.map(map) });
+          this.dispatch("wallet_trade", { type: "wallet_trade", wallet, chain, snapshot: true, trades: rows.map(map) });
           return;
         }
         // Balances, as `/holdings` maps them: the first page with the coin,
@@ -727,7 +727,7 @@ export class RazeWebSocket {
           if (f.data) this.dispatch("wallet_balance", { type: "wallet_balance", wallet, chain, kind: type, [type === "balance" ? "row" : "native"]: f.data });
           return;
         }
-        if (f.data) this.dispatch("wallet_trade", { type: "wallet_trade", wallet, trade: map(f.data) });
+        if (f.data) this.dispatch("wallet_trade", { type: "wallet_trade", wallet, chain, trade: map(f.data) });
         return;
       }
     }
@@ -845,6 +845,19 @@ export class RazeWebSocket {
       if (!onChain(wallet, chain)) continue;
       this.release(sidOf({ channel: "wallet", chain, wallet, balances: true }), true);
     }
+  }
+
+  /** Any wallet's swaps on `chain` (`wallet_trade`, no balances): the
+   *  wallet tracker. A snapshot of its latest trades on every (re)subscribe. */
+  subscribeWalletTrades(wallet: string, chain: string): void {
+    if (!onChain(wallet, chain)) return;
+    this.connect();
+    this.retain({ channel: "wallet", chain, wallet }, false);
+  }
+
+  unsubscribeWalletTrades(wallet: string, chain: string): void {
+    if (!onChain(wallet, chain)) return;
+    this.release(sidOf({ channel: "wallet", chain, wallet }), false);
   }
 
   on(type: WsEventType, handler: WsHandler): () => void {

@@ -1,12 +1,15 @@
 /**
- * The market feed (server/market-feed.mjs). The feed's socket is a fake with the WHATWG
+ * The market feed (server/market-feed.mjs) and tracked wallets
+ * (server/tracked.mjs). The feed's socket is a fake with the WHATWG
  * WebSocket's shape.
  */
 import { describe, test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createMarketFeed, tokenKey } from "../server/market-feed.mjs";
+import { checkTracked } from "../server/tracked.mjs";
 
 const TOKEN = "4XXhTmR83SzyGZ7rN8c34BC7HrPHUc9qh2ErY88VUzwM";
+const CHAINS = ["sol", "eth", "base"];
 
 class FakeSocket {
   static all = [];
@@ -81,5 +84,19 @@ describe("the market feed", () => {
     assert.equal(FakeSocket.all.length, 0);
     assert.equal(feed.state, "down");
     feed.close();
+  });
+});
+
+describe("tracked wallets", () => {
+  test("an address names its family; chains and label are checked", () => {
+    const sol = checkTracked({ address: TOKEN, chains: ["sol"], label: "  whale\u0007 " }, CHAINS);
+    assert.deepEqual(sol, { family: "sol", address: TOKEN, chains: ["sol"], label: "whale" });
+    const evm = checkTracked({ address: "0xABCDEF0000000000000000000000000000000001", chains: ["eth", "base", "eth"] }, CHAINS);
+    assert.deepEqual(evm.chains, ["eth", "base"]);
+    assert.equal(evm.address, "0xabcdef0000000000000000000000000000000001");
+    assert.throws(() => checkTracked({ address: "nope", chains: ["sol"] }, CHAINS), /Not a wallet/);
+    assert.throws(() => checkTracked({ address: TOKEN, chains: [] }, CHAINS), /chains/);
+    assert.throws(() => checkTracked({ address: TOKEN, chains: ["moon"] }, CHAINS), /Unknown chain/);
+    assert.deepEqual(checkTracked({ label: "x" }, CHAINS, { partial: true }), { label: "x" });
   });
 });

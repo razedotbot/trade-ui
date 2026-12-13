@@ -1,14 +1,20 @@
 /**
- * The routes of the orders, and their live stream for the browser.
+ * The routes of the orders and tracked wallets, and one live stream of the
+ * orders for the browser.
  *
  *   GET  /api/orders                 session: the orders and the engine's state
  *   POST /api/orders                 session: place orders (server/orders/model.mjs)
  *   POST /api/orders/:id/cancel      session
  *   POST /api/orders/:id/rearm       session: { confirmUnknown? }
  *   POST /api/orders/:id/delete      session: an order that is over
+ *   GET  /api/tracked                session: the wallets followed (server/tracked.mjs)
+ *   POST /api/tracked                session: { address, chains, label? }
+ *   PATCH /api/tracked/:id           session: { label?, chains? }
+ *   POST /api/tracked/:id/delete     session
  *   GET  /api/automation/events      session: server-sent events — `orders`, `status`
  */
 const ORDER_ROUTE = /^\/api\/orders\/(o_[0-9a-f]{16})\/(cancel|rearm|delete)$/;
+const TRACKED_ROUTE = /^\/api\/tracked\/(t_[0-9a-f]{16})(?:\/(delete))?$/;
 const HEARTBEAT_MS = 25_000;
 
 export class AutomationError extends Error {
@@ -22,6 +28,7 @@ export class AutomationError extends Error {
 /** Whether server/automation.mjs answers `pathname`. */
 export function isAutomationPath(pathname) {
   return pathname === "/api/orders" || pathname.startsWith("/api/orders/")
+    || pathname === "/api/tracked" || pathname.startsWith("/api/tracked/")
     || pathname === "/api/automation/events";
 }
 
@@ -29,10 +36,11 @@ export function isAutomationPath(pathname) {
  * @param {{
  *   vault: import("./vault.mjs").Vault,
  *   orders: ReturnType<typeof import("./orders/engine.mjs").createOrderEngine>,
+ *   tracked: ReturnType<typeof import("./tracked.mjs").createTracked>,
  *   feed: ReturnType<typeof import("./market-feed.mjs").createMarketFeed>,
  * }} deps
  */
-export function createAutomationRoutes({ vault, orders, feed }) {
+export function createAutomationRoutes({ vault, orders, tracked, feed }) {
   const status = () => ({ ...orders.status(), unlocked: vault.unlocked });
 
   /** The live stream: the orders once, then again on each change. */
@@ -85,7 +93,7 @@ export function createAutomationRoutes({ vault, orders, feed }) {
       if (method === "GET") return ok({ orders: orders.list(), status: status() });
       if (method === "POST") return ok({ orders: await orders.create(body) });
     }
-    const m = ORDER_ROUTE.exec(pathname);
+    let m = ORDER_ROUTE.exec(pathname);
     if (m && method === "POST") {
       const [, id, action] = m;
       if (action === "cancel") return ok({ order: await orders.cancel(id) });
@@ -94,6 +102,18 @@ export function createAutomationRoutes({ vault, orders, feed }) {
       return ok({ ok: true });
     }
 
+    if (pathname === "/api/tracked") {
+      if (method === "GET") return ok({ tracked: tracked.list() });
+      if (method === "POST") return ok({ tracked: await tracked.add(body) });
+    }
+    m = TRACKED_ROUTE.exec(pathname);
+    if (m) {
+      if (!m[2] && method === "PATCH") return ok({ tracked: await tracked.update(m[1], body) });
+      if (m[2] === "delete" && method === "POST") {
+        await tracked.remove(m[1]);
+        return ok({ ok: true });
+      }
+    }
     throw new AutomationError("not_found", "Not found", 404);
   };
 }

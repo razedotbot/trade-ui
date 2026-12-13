@@ -1,6 +1,6 @@
 "use client";
 /**
- * The browser's side of the orders that this
+ * The browser's side of the orders and tracked wallets that this
  * Trade UI's server keeps (server/automation.mjs, server/orders/).
  *
  * The orders run on the server, with the vault's keys: the browser only
@@ -79,6 +79,15 @@ export interface EngineStatus {
   unlocked: boolean;
 }
 
+export interface TrackedWallet {
+  id: string;
+  family: "sol" | "evm";
+  address: string;
+  chains: ChainId[];
+  label: string | null;
+  createdAt: number;
+}
+
 export const ORDER_KIND_LABEL: Record<OrderKind, string> = {
   limit_buy: "Limit buy",
   limit_sell: "Limit sell",
@@ -96,6 +105,13 @@ export const ordersApi = {
   cancel: (id: string) => request<{ order: Order }>("POST", `/api/orders/${id}/cancel`),
   rearm: (id: string, confirmUnknown = false) => request<{ order: Order }>("POST", `/api/orders/${id}/rearm`, { confirmUnknown }),
   remove: (id: string) => request<{ ok: true }>("POST", `/api/orders/${id}/delete`),
+};
+
+export const trackedApi = {
+  list: () => request<{ tracked: TrackedWallet[] }>("GET", "/api/tracked"),
+  add: (body: { address: string; chains: ChainId[]; label?: string | null }) => request<{ tracked: TrackedWallet }>("POST", "/api/tracked", body),
+  update: (id: string, body: { label?: string | null; chains?: ChainId[] }) => request<{ tracked: TrackedWallet }>("PATCH", `/api/tracked/${id}`, body),
+  remove: (id: string) => request<{ ok: true }>("POST", `/api/tracked/${id}/delete`),
 };
 
 // ── the live store ──────────────────────────────────────────────────────

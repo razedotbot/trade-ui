@@ -30,6 +30,7 @@ import { createGate } from "./server/gate.mjs";
 import { silenceOkRequestLogs } from "./server/dev-log.mjs";
 import { createMarketFeed } from "./server/market-feed.mjs";
 import { createOrderEngine } from "./server/orders/engine.mjs";
+import { createTracked } from "./server/tracked.mjs";
 import { createAutomationRoutes } from "./server/automation.mjs";
 import { EVM_CHAINS } from "./server/evm.mjs";
 
@@ -68,7 +69,8 @@ const media = createLaunchMedia();
 const chains = ["sol", ...Object.keys(EVM_CHAINS)];
 const feed = createMarketFeed(config);
 const orders = createOrderEngine({ vault, feed, solana, quotes, evm, chains, maxSlippageBps: config.maxSlippageBps });
-const automation = createAutomationRoutes({ vault, orders, feed });
+const tracked = createTracked({ vault, chains });
+const automation = createAutomationRoutes({ vault, orders, tracked, feed });
 const auth = new Auth({
   vault,
   onLock: (reason) => {
