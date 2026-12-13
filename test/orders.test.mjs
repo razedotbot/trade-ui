@@ -30,7 +30,7 @@ beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "trade-ui-orders-"));
 });
 afterEach(async () => {
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 /** What the chains' coins cost in these tests (the feed's wrapped-coin ticks). */
@@ -350,7 +350,8 @@ describe("a locked vault signs nothing", () => {
     const s = await setup({ solana });
     const [o] = await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
-    for (let i = 0; i < 50 && s.engine.list()[0]?.status !== "triggered"; i++) await new Promise((r) => setTimeout(r, 2));
+    // Wait for the run to reach the router's build (it prices the quote first).
+    for (let i = 0; i < 2000 && solana.builds === 0; i++) await new Promise((r) => setTimeout(r, 2));
     // What Auth#lock does: the key goes, then the engine stops.
     s.vault.lock();
     s.engine.lock();
@@ -388,6 +389,7 @@ describe("a locked vault signs nothing", () => {
     await s.vault.unlock(PW);
     await s.engine.resume();
     assert.equal(s.engine.list()[0].status, "active", "it was only triggered: armed again");
+    await idle(s.engine); // the last price fires it again: let that finish before cleanup
   });
 });
 

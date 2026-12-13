@@ -42,7 +42,7 @@ beforeEach(async () => {
   dir = await fsp.mkdtemp(path.join(os.tmpdir(), "trade-ui-review-"));
 });
 afterEach(async () => {
-  await fsp.rm(dir, { recursive: true, force: true });
+  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -435,7 +435,7 @@ describe("F4: lock and unlock while an order builds", () => {
     await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
       legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
     s.feed.tick("sol", TOKEN, 0.4);
-    await sleep(20);
+    await until(() => s.solana.n >= 1, "the router's build");
     s.engine.lock(); s.vault.lock(); // what auth.lock does
     await s.vault.unlock(PW);
     await s.engine.resume();
@@ -458,7 +458,7 @@ describe("F4: lock and unlock while an order builds", () => {
     const swap = s.solana.swap.bind(s.solana);
     s.solana.swap = async (w, q, o) => swap(w, q, { ...o, stillUnlocked: () => true });
     s.feed.tick("sol", TOKEN, 0.4);
-    await sleep(20);
+    await until(() => s.solana.n >= 1, "the router's build");
     s.engine.lock(); s.vault.lock();
     await s.vault.unlock(PW);
     await s.engine.resume();
