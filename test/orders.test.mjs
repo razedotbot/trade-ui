@@ -177,6 +177,10 @@ function fakeEvm({ balance = 1000n } = {}) {
       if (next instanceof Error) throw next;
       return next ?? { status: "confirmed", block: 1 };
     },
+    txStates: [],
+    async txState() { return e.txStates.shift() ?? { state: "pending" }; },
+    mined: 0n,
+    async nonceCount() { return e.mined; },
   };
   return e;
 }
@@ -519,12 +523,15 @@ describe("EVM chains", () => {
     s.feed.tick("base", EVM_TOKEN, 0.02);
     await idle(s.engine);
     // Reverted: armed again, and the last price fires it once more; no
-    // receipt for that one: unknown.
+    // receipt for that one, and the RPC still holds it: unknown.
     assert.equal(evm.sent[0].kept.quote.inAmount, "250");
     assert.equal(evm.sent.length, 2);
     const u = s.engine.list()[0];
     assert.equal(u.status, "unknown");
     assert.equal(u.tx.id, evm.sent[1].hashes[1]);
+    // Its nonce is kept: arming it again replaces it rather than adding one.
+    assert.equal(u.pin.nonce, "1");
+    assert.equal(u.pin.prevHash, evm.sent[1].hashes[1]);
     // Unknown may have landed: armed again only once the user says they checked.
     await assert.rejects(s.engine.rearm(o.id), (e) => e.code === "check_first");
     const re = await s.engine.rearm(o.id, { confirmUnknown: true });

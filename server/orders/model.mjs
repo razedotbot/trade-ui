@@ -35,8 +35,10 @@
  *
  *   - A sent order arms again only on proof it did not land: on Solana a
  *     preflight refusal, a failure on chain or an expired blockhash; on EVM
- *     a known pool rejection or a revert. Anything else is settled on
- *     chain, never re-sent.
+ *     a known pool rejection, a revert, or its nonce taken by another
+ *     transaction. Anything else is settled on chain, never re-sent.
+ *   - An EVM retry after a send that may still be in the pool reuses its
+ *     nonce (`pin`), so at most one of the two can land.
  *   - The router's price must be on the right side of the trigger
  *     (`fillPriceOk`): a stale or outlier tick never trades at market.
  *   - MAX_ATTEMPTS counts tries that signed; a try that signed nothing

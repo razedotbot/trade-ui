@@ -22,7 +22,10 @@
  * After a stop (restart or lock) a triggered order goes back to active
  * (nothing of it was signed); a sending one is looked up on chain by its
  * saved signature or hash and never sent again. A send whose answer does not
- * prove it never left (see `provenNotSent`) is settled on chain too.
+ * prove it never left (see `provenNotSent`) is settled on chain too: it arms
+ * again only once the chain shows it cannot land (Solana: its blockhash
+ * expired; EVM: its nonce taken by another transaction), and an
+ * EVM retry of one that may still be in the pool reuses its nonce.
  *
  * Before signing, the router's quote must trade on the right side of the
  * trigger (model.mjs `fillPriceOk`), priced with the chain's coin from the
@@ -305,6 +308,13 @@ export function createOrderEngine(deps) {
       } catch {
         throw new NotFilled("Its wallet is no longer in the vault", { retry: false });
       }
+      // An EVM retry of a send that may still be in the pool: first what
+      // became of it, then the same nonce.
+      let pinned = null;
+      if (o.chain !== "sol" && o.pin) {
+        pinned = await pinnedRetry(o, wallet.address, runId);
+        if (pinned === "done") return;
+      }
       const { amount, pct } = await amountOf(o, wallet);
       const { kept, quote } = await quoteFor(o, amount);
       await checkFillPrice(o, quote);
@@ -317,6 +327,8 @@ export function createOrderEngine(deps) {
             id: signed.signature ?? signed.hashes[signed.hashes.length - 1],
             approvals: signed.hashes ? signed.hashes.slice(0, -1) : [],
             lastValidBlockHeight: signed.lastValidBlockHeight ?? null,
+            nonce: signed.nonce ?? null,
+            fee: signed.fee ?? null,
             sentAt: now(),
             inAmount: quote.inAmount,
             outAmount: quote.outAmount,
@@ -334,7 +346,7 @@ export function createOrderEngine(deps) {
       if (o.chain === "sol") {
         await solana.swap(wallet, { quote: kept, priorityFeeLamports: o.priorityFeeLamports ?? undefined }, { stillUnlocked, beforeSend });
       } else {
-        await evm.swap(wallet, kept, { stillUnlocked, beforeSend });
+        await evm.swap(wallet, kept, { stillUnlocked, beforeSend, nonce: pinned?.nonce ?? undefined, bumpFrom: pinned?.bumpFrom ?? undefined });
       }
     } catch (e) {
       if (!sent || provenNotSent(o.chain, e)) {
@@ -350,13 +362,47 @@ export function createOrderEngine(deps) {
   }
 
   /**
+   * Before an EVM retry of a send that may still be in the pool (`o.pin`):
+   * landed after all → filled ("done"); still pending → replace it (same
+   * nonce, higher fee); dropped → the same nonce again; its nonce taken by
+   * another transaction or reverted → nothing pinned (null).
+   */
+  async function pinnedRetry(o, address, runId) {
+    const pin = o.pin;
+    let st;
+    let mined;
+    try {
+      st = await evm.txState(o.chain, pin.prevHash);
+      mined = st.state === "gone" ? await evm.nonceCount(o.chain, address, "latest") : null;
+    } catch (e) {
+      throw new NotFilled(`Could not look up the previous send: ${textOf(e)}`);
+    }
+    if (st.state === "confirmed") {
+      const ok = await move(o.id, (x) => x.status === "triggered" && x.run === runId, (x) => {
+        x.status = "filled";
+        x.fill = { ...pin.prevTx, block: st.block ?? null, at: now() };
+        x.pin = null;
+        x.error = null;
+      });
+      if (ok) await afterFill(o.id);
+      return "done";
+    }
+    if (st.state === "reverted" || (st.state === "gone" && mined > BigInt(pin.prevNonce))) {
+      await move(o.id, (x) => x.run === runId, (x) => { x.pin = null; });
+      return null;
+    }
+    if (st.state === "pending") return { nonce: pin.nonce, bumpFrom: pin.fee ?? null };
+    return { nonce: (mined > BigInt(pin.nonce) ? mined : BigInt(pin.nonce)).toString(), bumpFrom: null };
+  }
+
+  /**
    * A try that did not fill: armed again or failed. Tries that signed count
    * against MAX_ATTEMPTS (counted when signed); one that signed nothing (the
    * router or the RPC down, a price out of bounds) arms again after a
    * growing pause, for as long as the trigger holds.
-   * `opts.ep`: the run's epoch.
+   * `opts.ep`: the run's epoch; `opts.pin`: undefined keeps the order's pin.
    */
-  async function notFilled(id, pred, e, { ep = epoch, signed = true } = {}) {
+  async function notFilled(id, pred, e, { ep = epoch, signed = true, pin } = {}) {
     if (ep !== epoch) {
       // A lock came in between. Locked still: resume() arms it again.
       // Unlocked again already (resume() left it to this run): arm it now.
@@ -379,6 +425,7 @@ export function createOrderEngine(deps) {
       const ok = await move(id, pred, (x) => {
         x.error = textOf(e);
         x.tx = null;
+        if (pin !== undefined) x.pin = pin;
         if (!signed) x.failures = (x.failures ?? 0) + 1;
         if (retry && (x.attempts ?? 0) < MAX_ATTEMPTS) {
           x.status = "active";
@@ -404,6 +451,7 @@ export function createOrderEngine(deps) {
     const ok = await move(id, (x) => x.status === "sending" && x.tx?.id === txId, (x) => {
       x.status = "filled";
       x.fill = { ...x.tx, ...extra, at: now() };
+      x.pin = null;
       x.error = null;
     });
     if (ok) await afterFill(id);
@@ -478,17 +526,44 @@ export function createOrderEngine(deps) {
       }
       return;
     }
+    let late = null;
     try {
       const r = await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
       if (alive()) await filled(id, txId, { block: r.block ?? null });
+      return;
     } catch (e) {
       if (!alive() || e?.code === "gone") return;
-      if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"));
-      await move(id, isSending, (x) => {
-        x.status = "unknown";
-        x.error = `Sent, but no receipt yet (${textOf(e)}): check the explorer before placing it again`;
-      });
+      if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
+      late = e;
     }
+    // No receipt in time: what the chain knows of it, and of its nonce.
+    const swapNonce = o.tx.nonce == null ? null : BigInt(o.tx.nonce) + BigInt(o.tx.approvals?.length ?? 0);
+    let st = null;
+    let mined = null;
+    try {
+      st = await evm.txState(o.chain, txId);
+      const w = vault.list().find((x) => x.id === o.walletId);
+      if (st.state === "gone" && w) mined = await evm.nonceCount(o.chain, w.address, "latest");
+    } catch (e) {
+      log(`${id}: could not look the send up: ${textOf(e)}`);
+    }
+    if (!alive()) return;
+    if (st?.state === "confirmed") return filled(id, txId, { block: st.block ?? null });
+    if (st?.state === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
+    const pinFrom = (nonce) => ({ nonce: nonce.toString(), prevHash: txId, prevNonce: swapNonce.toString(), fee: o.tx.fee ?? null, prevTx: o.tx });
+    if (st?.state === "gone" && swapNonce != null && mined != null) {
+      // Its nonce went to another transaction: this one can never land.
+      if (mined > swapNonce) return notFilled(id, isSending, new NotFilled("Dropped: its nonce was used by another transaction"), { pin: null });
+      // Dropped from the pool: try again, on the same nonce.
+      return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"), { pin: pinFrom(mined) });
+    }
+    // Still in the pool (or the RPC cannot tell): it may land. Arming it
+    // again (asked of the user) replaces it, same nonce, higher fee.
+    await move(id, isSending, (x) => {
+      x.status = "unknown";
+      if (swapNonce != null) x.pin = pinFrom(BigInt(o.tx.nonce));
+      x.error = `Sent, but no receipt yet (${textOf(late)}): check the explorer before placing it again`;
+    });
   }
 
   // ── lock and unlock ───────────────────────────────────────────────────
@@ -573,6 +648,7 @@ export function createOrderEngine(deps) {
           failures: 0,
           retryAfter: 0,
           run: null,
+          pin: null,
           hit: null,
           tx: null,
           fill: null,

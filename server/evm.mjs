@@ -302,6 +302,8 @@ export function createEvm(config, deps = {}) {
   const book = deps.book ?? new QuoteBook();
   /** The next nonce each address is due, past what the RPC may not see yet. */
   const nextNonce = new Map();
+  /** The last hash each address sent (to tell a dropped one from a slow RPC). */
+  const lastHash = new Map();
   /** One send at a time per address: the nonces stay in order. */
   const queues = new Map();
 
@@ -394,23 +396,62 @@ export function createEvm(config, deps = {}) {
    *
    * @returns {Promise<string[]>} the hashes, in order
    */
-  function signAndSend(chain, wallet, txs, fee, { stillUnlocked = () => true, beforeSend, what = (i, n) => (i < n - 1 ? "the approval" : "the swap") } = {}) {
+  function signAndSend(chain, wallet, txs, fee, {
+    stillUnlocked = () => true, beforeSend, nonce: pinned = null, bumpFrom = null,
+    what = (i, n) => (i < n - 1 ? "the approval" : "the swap"),
+  } = {}) {
     const chainId = EVM_CHAINS[chain].chainId;
     return serial(wallet.address, async () => {
       const pending = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "pending"]));
       const key = `${chain}:${lower(wallet.address)}`;
       const known = nextNonce.get(key) ?? 0n;
-      const start = pending > known ? pending : known;
+      let start;
+      if (pinned != null) {
+        // The order engine retrying a send that may still be in the pool: the
+        // same nonce, so at most one of the two can land.
+        start = BigInt(pinned);
+      } else {
+        start = pending > known ? pending : known;
+        if (known > pending) {
+          // The RPC counts fewer than this process sent: a lagging node, or a
+          // transaction dropped from the pool, which would leave a gap that
+          // stalls every later one. Dropped (unknown to the RPC): start again
+          // from the pending count.
+          const h = lastHash.get(key);
+          const seen = h ? await rpc(chain, "eth_getTransactionByHash", [h]).catch(() => undefined) : undefined;
+          if (seen === null) start = pending;
+        }
+      }
+      // A replacement must pay more than the transaction it replaces.
+      let paid = fee;
+      if (bumpFrom) {
+        const up = (v) => (BigInt(v) * 125n) / 100n + 1n;
+        const max = (a, b) => (a > b ? a : b);
+        paid = {
+          maxFeePerGas: max(fee.maxFeePerGas, up(bumpFrom.maxFeePerGas)),
+          maxPriorityFeePerGas: max(fee.maxPriorityFeePerGas, up(bumpFrom.maxPriorityFeePerGas)),
+        };
+      }
       let nonce = start;
       if (!stillUnlocked()) throw new EvmError("locked", "Locked: enter your password", 401);
       const signed = txs.map((tx) => {
-        const s = signEip1559({ chainId: BigInt(chainId), nonce, ...fee, ...tx }, wallet.secret);
+        const s = signEip1559({ chainId: BigInt(chainId), nonce, ...paid, ...tx }, wallet.secret);
         nonce += 1n;
         return s;
       });
       // The order engine records the hashes first: if that fails, nothing goes.
-      if (beforeSend) await beforeSend({ hashes: signed.map((s) => s.hash), nonce: start.toString() });
+      if (beforeSend) {
+        await beforeSend({
+          hashes: signed.map((s) => s.hash),
+          nonce: start.toString(),
+          fee: { maxFeePerGas: paid.maxFeePerGas.toString(), maxPriorityFeePerGas: paid.maxPriorityFeePerGas.toString() },
+        });
+      }
       const sent = [];
+      const keep = (n) => {
+        if (n > (nextNonce.get(key) ?? 0n)) nextNonce.set(key, n);
+        if (sent.length) lastHash.set(key, sent[sent.length - 1]);
+      };
       for (const s of signed) {
         try {
           await rpc(chain, "eth_sendRawTransaction", [s.raw]);
@@ -422,7 +463,7 @@ export function createEvm(config, deps = {}) {
             sent.push(s.hash);
             continue;
           }
-          if (sent.length) nextNonce.set(key, start + BigInt(sent.length));
+          if (sent.length) keep(start + BigInt(sent.length));
           const err = new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
           // Proof it did not go: only the pool's own refusals of this
           // transaction. A timeout, an "internal error" from a gateway that
@@ -433,7 +474,7 @@ export function createEvm(config, deps = {}) {
         }
         sent.push(s.hash);
       }
-      nextNonce.set(key, nonce);
+      keep(nonce);
       return sent;
     });
   }
@@ -471,7 +512,7 @@ export function createEvm(config, deps = {}) {
      * `beforeSend` (the order engine's) is awaited with the signed hashes: if
      * it throws, nothing is sent.
      */
-    async swap(wallet, kept, { stillUnlocked = () => true, beforeSend } = {}) {
+    async swap(wallet, kept, { stillUnlocked = () => true, beforeSend, nonce, bumpFrom } = {}) {
       if (!kept?.evm) throw new EvmError("quote_expired", "That quote expired: get a new one", 409);
       const { chain, quote } = kept;
       const chainId = EVM_CHAINS[chain].chainId;
@@ -489,7 +530,7 @@ export function createEvm(config, deps = {}) {
       if (status !== 200) throw new EvmError("router", describeRouterError(status, j), status === 409 ? 409 : 502);
       const txs = checkedTransactions(j, { quote, owner: wallet.address, chainId });
       const fee = await fees(chain, j);
-      const sent = await signAndSend(chain, wallet, txs, fee, { stillUnlocked, beforeSend });
+      const sent = await signAndSend(chain, wallet, txs, fee, { stillUnlocked, beforeSend, nonce, bumpFrom });
       return {
         signature: sent[sent.length - 1],
         hash: sent[sent.length - 1],
@@ -580,6 +621,28 @@ export function createEvm(config, deps = {}) {
         ws.onerror = () => fallback();
         ws.onclose = () => fallback();
       });
+    },
+
+    /**
+     * Where a sent transaction stands: `confirmed` or `reverted` (a receipt),
+     * `pending` (the RPC knows it, no receipt yet) or `gone` (unknown to the
+     * RPC: dropped, or never received).
+     */
+    async txState(chain, hash) {
+      if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
+      const rc = await rpc(chain, "eth_getTransactionReceipt", [hash]);
+      if (rc) {
+        const block = rc.blockNumber ? Number(BigInt(rc.blockNumber)) : null;
+        return { state: rc.status === "0x1" ? "confirmed" : "reverted", block };
+      }
+      const tx = await rpc(chain, "eth_getTransactionByHash", [hash]);
+      return { state: tx ? "pending" : "gone" };
+    },
+
+    /** How many transactions of `address` the chain has mined (`latest`) or holds (`pending`). */
+    async nonceCount(chain, address, tag = "latest") {
+      if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
+      return BigInt(await rpc(chain, "eth_getTransactionCount", [address, tag]));
     },
 
     /**

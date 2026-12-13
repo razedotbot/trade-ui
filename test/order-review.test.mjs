@@ -539,3 +539,55 @@ describe("F8: a write survives a power loss", () => {
   });
 });
 
+// ── F9 ───────────────────────────────────────────────────────────────────
+
+describe("F9: EVM nonces", () => {
+  test("a transaction dropped from the pool leaves no gap: the next swap takes its nonce", async () => {
+    const b = evmBench({ mine: false });
+    const s = await setup({ evm: b.evm });
+    b.walletAddr = s.ev.address;
+    const wallet = s.vault.get(s.ev.id);
+    const quote = async () => {
+      const r = await b.evm.quote(new URLSearchParams({ chain: "base", inputMint: b.QUOTE.inputMint, outputMint: b.QUOTE.outputMint, amount: b.QUOTE.inAmount, slippageBps: "500" }));
+      return b.evm.book.get(r.body.quoteToken);
+    };
+    await b.evm.swap(wallet, await quote());
+    assert.equal(b.sends[0].nonce, 0n);
+    b.pool.clear(); // a fee spike: the pool drops it
+    await b.evm.swap(wallet, await quote());
+    assert.equal(b.sends[1].nonce, 0n, "nonce 0 again, not 1 (which would wait on a gap forever)");
+  });
+
+  test("EVM: the gateway errs and the pool never got it: the retry reuses the nonce, so only one can land (held on 0.4.0 too, where a send error was taken as not sent)", async () => {
+    const b = evmBench({ answer: (t, n) => (n === 1 ? "drop" : "ok") });
+    const s = await setup({ evm: b.evm, evmConfirmTimeoutMs: 40 });
+    const USDC = await evmLimitBuy(s, b);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(b.sends.length, 2);
+    assert.equal(b.sends[0].nonce, b.sends[1].nonce, "the retry signs the same nonce");
+    assert.equal(b.mined.size, 1, "one swap mined");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("arming again an order whose swap is stuck in the pool replaces it: same nonce, higher fee", async () => {
+    // Blocks are full until the replacement is sent.
+    const b = evmBench({ mine: false, answer: (t, n) => { if (n === 2) b.mine = true; return "ok"; } });
+    const s = await setup({ evm: b.evm, evmConfirmTimeoutMs: 40 });
+    const USDC = await evmLimitBuy(s, b);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "unknown", "no receipt, still in the pool");
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    assert.equal(b.sends.length, 2);
+    assert.equal(b.sends[1].nonce, b.sends[0].nonce, "the same nonce");
+    assert.ok(b.sends[1].maxFee > b.sends[0].maxFee && b.sends[1].tip > b.sends[0].tip, "a higher fee");
+    assert.equal(b.mined.size, 1, "only one of them is mined");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+});
+
