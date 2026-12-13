@@ -363,6 +363,33 @@ describe("F5: no order judged on a price from before the socket dropped", () => 
     release();
     feed.close();
   });
+  test("the control: once the socket is back, a fresh snapshot at 0.85 sells", async () => {
+    const sockets = [];
+    class FakeWS {
+      constructor() { this.readyState = 0; this.sent = []; sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 1); }
+      send(m) { this.sent.push(JSON.parse(m)); }
+      close() { this.readyState = 3; }
+    }
+    const feed = createMarketFeed({ apiBase: "http://api.test", apiKey: "k" }, { WebSocket: FakeWS, log: () => {} });
+    const s = await setup({ feed });
+    const release = feed.retain("sol", TOKEN);
+    await sleep(10);
+    const snapshot = (ws, token, priceUsd, time = Date.now()) => ws.onmessage({ data: JSON.stringify({ channel: "token", type: "snapshot", id: tokenKey("sol", token), data: { priceUsd, time } }) });
+    snapshot(sockets[0], TOKEN, 0.85, Date.now() - 600_000);
+    sockets[0].onclose();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.9, share: 100 }] });
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 0, "nothing on the old price");
+    await until(() => sockets.length >= 2 && sockets[1].readyState === 1, "the reconnect");
+    await sleep(20);
+    snapshot(sockets[1], WSOL, SOL_USD);
+    snapshot(sockets[1], TOKEN, 0.85);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "sold on the fresh price");
+    release();
+    feed.close();
+  });
 });
 
 // ── F6 ───────────────────────────────────────────────────────────────────
@@ -735,7 +762,7 @@ describe("N1: EVM 'nonce too low' is no proof the swap never went", () => {
     assert.equal(s.engine.list()[0].status, "filled");
   });
 
-  test("another transaction took the nonce: its hash is unknown, so the chain decides, and the order buys once on the next nonce", async () => {
+  test("another transaction took the nonce: its hash is unknown, so the chain decides, and the order buys once on the next nonce (the other side; held on 0.4.1 too)", async () => {
     const n = evmNode({ answer: (t, i) => (i === 1 ? "foreign:nonce too low" : "ok") });
     const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 40 });
     const USDC = await evmLimitBuyOn(s, n);
