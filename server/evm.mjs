@@ -395,7 +395,8 @@ export function createEvm(config, deps = {}) {
     return serial(wallet.address, async () => {
       const pending = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "pending"]));
       const key = `${chain}:${lower(wallet.address)}`;
-      const start = pending > (nextNonce.get(key) ?? 0n) ? pending : nextNonce.get(key);
+      const known = nextNonce.get(key) ?? 0n;
+      const start = pending > known ? pending : known;
       let nonce = start;
       if (!stillUnlocked()) throw new EvmError("locked", "Locked: enter your password", 401);
       const signed = txs.map((tx) => {

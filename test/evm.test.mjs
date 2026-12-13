@@ -283,6 +283,14 @@ describe("a swap: build, check, sign, send", () => {
     assert.deepEqual(out.approvals, [expect[0].hash]);
   });
 
+  test("a wallet's first transaction ever: nonce 0", async () => {
+    const { evm, wallet, sent } = setup({ pendingNonce: 0 });
+    await evm.swap(wallet, kept(QUOTE_BUY));
+    assert.equal(sent.length, 1);
+    // chain id 8453 (0x822105), then the nonce 0 as the empty string (0x80).
+    assert.ok(sent[0].slice(0, 20).includes("82210580"), sent[0].slice(0, 20));
+  });
+
   test("two trades of one wallet: the second follows the first's nonces even if the RPC lags", async () => {
     const { evm, wallet, sent } = setup({ pendingNonce: 9 });
     await Promise.all([evm.swap(wallet, kept(QUOTE_BUY)), evm.swap(wallet, kept(QUOTE_BUY))]);
