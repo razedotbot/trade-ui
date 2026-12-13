@@ -188,12 +188,12 @@ export function TradesTable({
                   <span className={styles.thLabel}>
                     <span
                       className={`${styles.thSwitch} ${timeMode === "age" ? styles.thSwitchActive : ""}`}
-                      onClick={(e) => { e.stopPropagation(); setTimeMode("age"); }}
+                      onClick={(e) => { e.stopPropagation(); setTimeMode(timeMode === "age" ? "time" : "age"); }}
                     >Age</span>
                     <span className={styles.thSlash}>/</span>
                     <span
                       className={`${styles.thSwitch} ${timeMode === "time" ? styles.thSwitchActive : ""}`}
-                      onClick={(e) => { e.stopPropagation(); setTimeMode("time"); }}
+                      onClick={(e) => { e.stopPropagation(); setTimeMode(timeMode === "time" ? "age" : "time"); }}
                     >Time</span>
                     {sortAsc ? Icon.arrowUp(10) : Icon.arrowDown(10)}
                     {onTimestampRangeChange && (

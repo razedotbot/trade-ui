@@ -45,7 +45,6 @@ const QUICK_BUY_SCOPE = "discover";
 /** Above these shares a holding is a risk, and shows red. */
 const RISK = { top10: 30, dev: 10, snipers: 10, insiders: 10, bundlers: 10 };
 
-const COLS = "minmax(250px, 2.4fr) minmax(96px, 1fr) minmax(84px, 0.8fr) minmax(84px, 0.8fr) minmax(104px, 0.9fr) minmax(210px, 1.6fr) 84px";
 
 const micro: React.CSSProperties = {
   fontSize: 11,
@@ -143,12 +142,14 @@ export default function DiscoverPage() {
           </div>
         </div>
 
-        <div style={{ border: "1px solid var(--line-soft)", borderRadius: 10, background: "var(--ink-0)", overflowX: "auto" }}>
-          <div style={{ minWidth: 1040 }}>
+        {/* The columns give way to the width (globals.css, .d-grid): token
+            info first, then liquidity and volume, then trades. */}
+        <div className="d-table" style={{ border: "1px solid var(--line-soft)", borderRadius: 10, background: "var(--ink-0)", overflow: "hidden" }}>
+          <div>
             <div
               role="row"
+              className="d-grid"
               style={{
-                display: "grid", gridTemplateColumns: COLS, gap: 12, alignItems: "center",
                 padding: "12px 16px", borderBottom: "1px solid var(--line-soft)",
                 position: "sticky", top: 0, background: "var(--ink-0)", zIndex: 1,
               }}
@@ -187,7 +188,7 @@ function SkeletonRows() {
   return (
     <div aria-busy="true" aria-label="Loading the ranking">
       {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, alignItems: "center", padding: "12px 16px", borderBottom: "1px solid var(--line-soft)" }}>
+        <div key={i} className="d-grid" style={{ padding: "12px 16px", borderBottom: "1px solid var(--line-soft)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <div style={{ ...bar(55, 55), borderRadius: 12 }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
@@ -223,9 +224,8 @@ const Row = React.memo(function Row({ t, interval }: { t: TokenEvent; interval: 
       tabIndex={0}
       onClick={() => navigate(tokenHref(t.mint_address, t.chain))}
       onKeyDown={(e) => { if (e.key === "Enter") navigate(tokenHref(t.mint_address, t.chain)); }}
-      className="discover-row"
+      className="discover-row d-grid"
       style={{
-        display: "grid", gridTemplateColumns: COLS, gap: 12, alignItems: "center",
         padding: "12px 16px", borderBottom: "1px solid var(--line-soft)", cursor: "pointer",
       }}
     >
@@ -256,8 +256,8 @@ const Row = React.memo(function Row({ t, interval }: { t: TokenEvent; interval: 
         </Tooltip>
         <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 6, minWidth: 0 }}>
-            <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--paper)", whiteSpace: "nowrap" }}>{t.symbol || "—"}</span>
-            <span style={{ fontSize: 13, color: "var(--paper-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
+            <span style={{ fontSize: 14.5, fontWeight: 700, color: "var(--paper)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0, flexShrink: 1 }}>{t.symbol || "—"}</span>
+            <span style={{ fontSize: 13, color: "var(--paper-3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0, flexShrink: 100 }}>{t.name}</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--paper-3)" }}>
             <span className="mono" style={{ fontSize: 12, color: "var(--buy)" }}>{Number.isFinite(born) ? formatAge(born) : "—"}</span>

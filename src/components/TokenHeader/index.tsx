@@ -12,7 +12,6 @@ import { fmtMcap, fmtNum, fmtPrice, fmtSol, tokenVolumeUsd } from "../../lib/for
 import { computeTokenMetrics } from "../../lib/tokenMetrics";
 import { formatAge } from "../../lib/ageRegistry";
 import { useIsMobile } from "../../hooks/useMediaQuery";
-import { ScrollHint, useScrollHints } from "../atoms/ScrollHint";
 import { dexscreenerSlug, getActiveChain } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
 
@@ -285,6 +284,8 @@ function StatsStrip({
   return <StatsCarousel items={items} />;
 }
 
+const STATS_ROW_H = 36;
+
 type StatItem = {
   label: string;
   val: React.ReactNode;
@@ -292,42 +293,24 @@ type StatItem = {
   accent?: string;
 };
 
+/** The stats in one row of whole figures: the ones that do not fit wrap onto
+ *  a second row that is never shown (their figures are in the trading
+ *  panel), so none is ever cut in half or scrolled away. */
 function StatsCarousel({ items }: { items: StatItem[] }) {
-  const { ref: scrollerRef, canScrollLeft, canScrollRight, scrollBy } = useScrollHints([items]);
-
   return (
     <div style={{
-      position: "relative",
       display: "flex",
+      flexWrap: "wrap",
+      justifyContent: "flex-end",
       alignItems: "stretch",
+      alignSelf: "center",
+      height: STATS_ROW_H,
+      overflow: "hidden",
       minWidth: 0,
-      // Size to content and hug the right edge (next to the PRICE/MCAP block),
-      // shrinking + scrolling internally when the row is too narrow to fit.
       flex: "0 1 auto",
       maxWidth: "100%",
-      alignSelf: "stretch",
       borderLeft: "1px solid var(--line-soft)",
     }}>
-      <style>{`.token-stats-scroll::-webkit-scrollbar{display:none}`}</style>
-      {canScrollLeft && (
-        <ScrollHint side="left" what="stats" onClick={() => scrollBy(-120)} />
-      )}
-      <div
-        ref={scrollerRef}
-        className="token-stats-scroll"
-        style={{
-          display: "flex",
-          alignItems: "stretch",
-          overflowX: "auto",
-          overflowY: "hidden",
-          minWidth: 0,
-          flex: "0 1 auto",
-          scrollSnapType: "x proximity",
-          scrollbarWidth: "none",
-          msOverflowStyle: "none",
-          WebkitOverflowScrolling: "touch",
-        }}
-      >
         {items.map((s, i) => (
           <div
             key={s.label}
@@ -335,7 +318,7 @@ function StatsCarousel({ items }: { items: StatItem[] }) {
               display: "flex",
               alignItems: "stretch",
               flexShrink: 0,
-              scrollSnapAlign: "start",
+              height: STATS_ROW_H,
             }}
           >
             {i > 0 && (
@@ -373,10 +356,6 @@ function StatsCarousel({ items }: { items: StatItem[] }) {
             </div>
           </div>
         ))}
-      </div>
-      {canScrollRight && (
-        <ScrollHint side="right" what="stats" onClick={() => scrollBy(120)} />
-      )}
     </div>
   );
 }

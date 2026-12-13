@@ -9,6 +9,7 @@
   background: var(--ink-1);
   overflow: hidden;
   position: relative;
+  container-type: inline-size;
 }
 
 .tableWrap {
@@ -45,12 +46,44 @@
 }
 
 /* ── Column widths (percent-based, flex with table) ─────────── */
-.cTime   { width: 11%; }
-.cSide   { width: 7%;  }
+.cTime   { width: 14%; }
+.cSide   { width: 6%;  }
 .cPrice  { width: 14%; }
 .cTokens { width: 13%; }
 .cTotal  { width: 17%; }
-.cTrader { width: 38%; }
+.cTrader { width: 36%; }
+
+/* The table fits its panel instead of scrolling sideways: from 600px the
+   columns share the width (the trader cell needs ~210px of its 38%), and
+   below that the token amount column steps aside. Phones flip the table into
+   cards (globals.css, .table-cards). */
+@container (max-width: 760px) {
+  .table { min-width: 0; }
+}
+/* Up to 900px the header gets tight: only the active Age / Time label shows
+   (clicking it switches), cells pad less, and the widths follow the content. */
+@container (max-width: 900px) {
+  .container .table thead th { padding-left: 8px; padding-right: 8px; }
+  .thSwitch:not(.thSwitchActive), .thSlash { display: none; }
+  .cTime   { width: 14%; }
+  .cSide   { width: 8%;  }
+  .cPrice  { width: 13%; }
+  .cTokens { width: 11%; }
+  .cTotal  { width: 19%; }
+  .cTrader { width: 35%; }
+}
+@container (max-width: 600px) {
+  .table col:nth-child(4),
+  .table th:nth-child(4),
+  .table td:nth-child(4) { display: none; }
+  .cTime   { width: 14%; }
+  .cSide   { width: 8%;  }
+  .cPrice  { width: 14%; }
+  .cTotal  { width: 22%; }
+  .cTrader { width: 42%; }
+  /* Never let the trader's chips spill over the amounts. */
+  .traderCell .walletRow { overflow: hidden; }
+}
 
 /* ── Header ──────────────────────────────────────────────────── */
 .table thead th {
@@ -288,6 +321,18 @@
 .solCellBuy  { --bar-color: color-mix(in oklch, var(--buy)  18%, transparent); }
 .solCellSell { --bar-color: color-mix(in oklch, var(--sell) 18%, transparent); }
 
+/* Phone cards (≤480px): the cell's ::before is its label there, not the
+   volume bar. */
+@media (max-width: 480px) {
+  .table .solCell::before {
+    position: static;
+    inset: auto;
+    width: auto;
+    max-width: none;
+    border-radius: 0;
+    background: none;
+  }
+}
 .solLabel {
   position: relative; z-index: 1;
   display: inline-flex; align-items: center; gap: 6px;
@@ -336,8 +381,7 @@
 .walletFlags {
   display: inline-flex; align-items: center; justify-content: flex-start; gap: 4px;
   flex-shrink: 0;
-  width: 64px;
-  overflow: hidden;
+  min-width: 64px;
 }
 .rowActions {
   display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px;

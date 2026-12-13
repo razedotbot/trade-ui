@@ -19,7 +19,7 @@ import { TradeCategoryFilter } from "../TradeCategoryFilter";
 import { TokenTradesSidebar } from "../TokenTradesSidebar";
 import { Modal, Btn, ModalHeader, ModalFooter } from "../atoms";
 import { viewportMaxWidth } from "../../lib/popover";
-import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
+import { useIsPhone, useTokenPageTabbed } from "../../hooks/useMediaQuery";
 import { getActiveChain, nativeSymbol, swapsOn } from "../../lib/chains";
 
 // TVChart is imported eagerly so the candles read and the chart start with
@@ -45,7 +45,7 @@ interface TokenLayoutProps {
 }
 
 export function TokenLayout({ mint }: TokenLayoutProps) {
-  const isMobile = useIsMobile();
+  const tabbed = useTokenPageTabbed();
   const isPhone = useIsPhone();
   const { record } = useLastSeen();
   useEffect(() => { record(mint); }, [mint, record]);
@@ -536,10 +536,11 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
     </form>
   );
 
+  // Phones get the short names, so the tabs and the trade filters fit one row.
   const tabs: Array<{ id: Tab; label: string }> = [
-    { id: "trades", label: "Transactions" },
-    { id: "holders", label: "Top Holders" },
-    { id: "traders", label: "Top Traders" },
+    { id: "trades", label: isPhone ? "Trades" : "Transactions" },
+    { id: "holders", label: isPhone ? "Holders" : "Top Holders" },
+    { id: "traders", label: isPhone ? "Traders" : "Top Traders" },
   ];
 
   // ── Shared sub-panel: transaction tabs + content ─────────────────────────
@@ -574,7 +575,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
               style={{
                 position: "relative",
                 display: "inline-flex", alignItems: "center", gap: 6,
-                padding: "0 14px",
+                padding: isPhone ? "0 10px" : "0 14px",
                 background: "transparent",
                 border: "none",
                 flexShrink: 0,
@@ -603,7 +604,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
             </button>
           );
         })}
-        {!isMobile && swapsOn() && (
+        {!tabbed && swapsOn() && (
         <button
           type="button"
           onClick={() => setInstantTradeOpen(!instantTradeOpen)}
@@ -707,10 +708,11 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
                   type="button"
                   onClick={(e) => { e.stopPropagation(); setAmountFilterOpen((v) => !v); }}
                   title={amountFilterActive ? "Edit amount filter" : "Filter trades by amount"}
+                  aria-label={amountFilterActive ? "Edit amount filter" : "Filter trades by amount"}
                   style={{
                     display: "inline-flex", alignItems: "center", gap: 4,
                     height: 22,
-                    padding: "0 8px",
+                    padding: "0 6px",
                     background: amountFilterActive
                       ? "color-mix(in oklch, var(--accent) 14%, transparent)"
                       : "var(--ink-0)",
@@ -727,7 +729,6 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
                   }}
                 >
                   <FilterAmountIcon size={10} />
-                  <span>Amount</span>
                   {amountFilterActive && (
                     <span style={{
                       marginLeft: 1,
@@ -906,8 +907,8 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
     />
   );
 
-  // ── Mobile layout: three-tab bottom nav ───────────────────────────────────
-  if (isMobile) {
+  // ── Tabbed layout (phones and narrow windows): three-tab bottom nav ──────
+  if (tabbed) {
     const MOBILE_TABS: Array<{ id: MobileSection; label: string; icon: React.ReactNode }> = [
       {
         id: "chart",

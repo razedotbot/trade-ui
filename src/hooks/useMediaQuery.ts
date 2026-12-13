@@ -70,3 +70,9 @@ export function useIsPhone(): boolean {
 export function useRailIsDrawer(): boolean {
   return useMediaQuery(`(max-width: ${RAIL_DOCK_MIN - 1}px)`);
 }
+
+/** Below 1000px the token page's chart, trades and trading panel do not fit
+ *  side by side: it shows them as tabs, as on phones. */
+export function useTokenPageTabbed(): boolean {
+  return useMediaQuery("(max-width: 999px)");
+}

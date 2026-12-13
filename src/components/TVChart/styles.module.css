@@ -10,3 +10,32 @@
   width: 100%;
   height: 100%;
 }
+
+/* The chart's toolbar (intervals, ranges, our display buttons) is wider than
+   the chart on most screens: it wraps onto a second row instead of hiding
+   its end behind a scroll. The chart below takes the height that is left. */
+.chart :global(.raze-chart-toolbar) {
+  height: auto !important;
+  flex-shrink: 0 !important;
+  overflow: visible !important;
+}
+.chart :global(.raze-chart-toolbar-rail) {
+  flex-wrap: wrap;
+  height: auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  row-gap: 2px;
+}
+.chart :global(.raze-chart-toolbar-rail) > div {
+  flex: 1 1 auto !important;
+  flex-wrap: wrap;
+  min-width: 0;
+  white-space: normal !important;
+  row-gap: 2px;
+}
+.chart :global(.raze-chart-toolbar-rail) > div > div {
+  flex: 0 1 auto !important;
+  flex-wrap: wrap;
+  min-width: 0;
+}
