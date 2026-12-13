@@ -34,6 +34,7 @@ import { createAlerts } from "./server/alerts.mjs";
 import { createTracked } from "./server/tracked.mjs";
 import { createAutomationRoutes } from "./server/automation.mjs";
 import { EVM_CHAINS } from "./server/evm.mjs";
+import { lockDataDir } from "./server/datadir-lock.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 let config;
@@ -57,6 +58,14 @@ const gateSecret = crypto.randomBytes(32).toString("hex");
 globalThis[Symbol.for("trade-ui.gate")] = gateSecret;
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version || "0.0.0";
+
+// One server per data folder: two would each run the same orders.
+try {
+  lockDataDir(config.dataDir);
+} catch (e) {
+  console.error(`[trade-ui] ${e instanceof Error ? e.message : e}`);
+  process.exit(1);
+}
 
 let gate;
 const vault = new Vault({ dir: config.dataDir });

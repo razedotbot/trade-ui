@@ -298,13 +298,27 @@ function validateFile(f) {
   return f;
 }
 
-/** Write `text` to `file` so a crash leaves either the old or the new file. */
+/** Which file is on disk now: changes with every write (a rename is a new file). */
+const stampOf = (st) => `${st.ino}:${st.size}:${st.mtimeNs}`;
+
+async function stampOfFile(file) {
+  try {
+    return stampOf(await fs.stat(file, { bigint: true }));
+  } catch (e) {
+    if (e && e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** Write `text` to `file` so a crash leaves either the old or the new file. → its stamp. */
 async function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   const fh = await fs.open(tmp, fsc.O_CREAT | fsc.O_EXCL | fsc.O_WRONLY, 0o600);
+  let stamp;
   try {
     await fh.writeFile(text);
     await fh.sync();
+    stamp = stampOf(await fh.stat({ bigint: true }));
   } finally {
     await fh.close();
   }
@@ -313,6 +327,41 @@ async function writeAtomic(file, text) {
   } catch (e) {
     await fs.rm(tmp, { force: true });
     throw e;
+  }
+  return stamp;
+}
+
+const WRITE_LOCK_STALE_MS = 10_000;
+const WRITE_LOCK_WAIT_MS = 5_000;
+
+/**
+ * Run `fn` holding `${file}.lock`, created exclusively: two processes (or two
+ * Vault objects) on one folder cannot interleave their check and write. A
+ * lock left by a process that died mid-write is taken over after 10 s.
+ */
+async function withWriteLock(file, fn) {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + WRITE_LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const fh = await fs.open(lock, fsc.O_CREAT | fsc.O_EXCL | fsc.O_WRONLY, 0o600);
+      await fh.close();
+      break;
+    } catch (e) {
+      if (!e || e.code !== "EEXIST") throw e;
+      const st = await fs.stat(lock).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > WRITE_LOCK_STALE_MS) {
+        await fs.rm(lock, { force: true });
+        continue;
+      }
+      if (Date.now() > deadline) throw new VaultError("vault_busy", "The vault file is busy: try again", 503);
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await fs.rm(lock, { force: true });
   }
 }
 
@@ -330,6 +379,10 @@ export class Vault {
   /** @type {{ wallets: any[], settings: any } | null} */
   #data = null;
   #queue = Promise.resolve();
+  /** The file this object last read or wrote (stampOf): a write checks it is still there. */
+  #stamp = null;
+  /** The stamp of the file #readFile just read. */
+  #readStamp = null;
 
   /** @param {{ dir: string, kdf?: { N: number, r: number, p: number } }} opts */
   constructor({ dir, kdf = DEFAULT_KDF }) {
@@ -358,7 +411,13 @@ export class Vault {
   async #readFile() {
     let text;
     try {
-      text = await fs.readFile(this.#file, "utf8");
+      const fh = await fs.open(this.#file, "r");
+      try {
+        text = await fh.readFile("utf8");
+        this.#readStamp = stampOf(await fh.stat({ bigint: true }));
+      } finally {
+        await fh.close();
+      }
     } catch (e) {
       if (e && e.code === "ENOENT") throw new VaultError("no_vault", "No vault yet: set a password first", 409);
       throw e;
@@ -386,7 +445,24 @@ export class Vault {
   /** Encrypt the current state under the current key and write it. */
   async #write() {
     if (!this.#dek || !this.#data) throw new VaultError("locked", "Locked", 401);
-    await writeAtomic(this.#file, serialize(sealFile(this.#dek, this.#header, this.#data)));
+    await this.#writeText(serialize(sealFile(this.#dek, this.#header, this.#data)));
+  }
+
+  /** Write `text` as the vault file, if the file is still the one this object knows. */
+  async #writeText(text) {
+    await withWriteLock(this.#file, async () => {
+      // Another process (or Vault object) on this folder wrote since this one
+      // read: its state in memory is old, and writing it would undo the
+      // other's changes (an order it claimed, claimed again here). Refuse.
+      if (this.#stamp !== null && (await stampOfFile(this.#file)) !== this.#stamp) {
+        throw new VaultError(
+          "vault_changed",
+          "Another Trade UI is using this data folder and changed the vault: stop it, then lock and unlock this one",
+          409,
+        );
+      }
+      this.#stamp = await writeAtomic(this.#file, text);
+    });
   }
 
   /** Changes to the file run one at a time. */
@@ -443,13 +519,16 @@ export class Vault {
         if (e && e.code === "EEXIST") throw new VaultError("vault_exists", "A vault already exists", 409);
         throw e;
       });
+      let stamp;
       try {
         await fh.writeFile(serialize(sealFile(dek, header, data)));
         await fh.sync();
+        stamp = stampOf(await fh.stat({ bigint: true }));
       } finally {
         await fh.close();
       }
       this.#set(dek, header, data);
+      this.#stamp = stamp;
       return { recoveryKey: formatRecoveryKey(recovery) };
     } catch (e) {
       dek.fill(0);
@@ -464,6 +543,7 @@ export class Vault {
     const p = normalizePassword(password);
     if (p === null) return false;
     const file = await this.#readFile();
+    const stamp = this.#readStamp;
     const kek = await derive(p, Buffer.from(file.kdf.salt, "base64"), file.kdf);
     if (file.version === 1) {
       const plain = openV1(kek, file);
@@ -478,6 +558,7 @@ export class Vault {
       const header = { format: FORMAT, version: VERSION, kdf: file.kdf, keys: { password: wrapKey(kek, aadPassword(file.kdf), dek) } };
       kek.fill(0);
       this.#set(dek, header, data);
+      this.#stamp = stamp;
       await this.#queued(() => this.#write()).catch((e) => {
         console.warn(`[trade-ui] the vault opened but could not be rewritten in the new format: ${e.message}`);
       });
@@ -494,6 +575,7 @@ export class Vault {
       throw e;
     }
     this.#set(dek, { format: file.format, version: file.version, kdf: file.kdf, keys: file.keys }, data);
+    this.#stamp = stamp;
     return true;
   }
 
@@ -517,6 +599,7 @@ export class Vault {
     this.#dek = null;
     this.#data = null;
     this.#header = null;
+    this.#stamp = null;
   }
 
   #need() {
@@ -585,8 +668,9 @@ export class Vault {
           const kek = await derive(p, Buffer.from(kdf.salt, "base64"), kdf);
           const header = { format: FORMAT, version: VERSION, kdf, keys: { password: wrapKey(kek, aadPassword(kdf), dek), recovery: r } };
           kek.fill(0);
-          await writeAtomic(this.#file, serialize(sealFile(dek, header, data)));
+          const stamp = await withWriteLock(this.#file, () => writeAtomic(this.#file, serialize(sealFile(dek, header, data))));
           this.#set(dek, header, data);
+          this.#stamp = stamp;
           return true;
         } catch (e) {
           if (this.#dek !== dek) dek.fill(0);
@@ -624,7 +708,7 @@ export class Vault {
         ...this.#header,
         keys: { password: wrapKey(kek, aadPassword(kdf), dek), recovery: recoveryWrap(recovery, dek) },
       };
-      await writeAtomic(this.#file, serialize(sealFile(dek, header, this.#data)));
+      await this.#writeText(serialize(sealFile(dek, header, this.#data)));
       this.#set(dek, header, this.#data);
       return formatRecoveryKey(recovery);
     }).catch((e) => {

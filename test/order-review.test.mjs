@@ -473,3 +473,41 @@ describe("F4: lock and unlock while an order builds", () => {
   });
 });
 
+// ── F7 ───────────────────────────────────────────────────────────────────
+
+describe("F7: two servers on one data folder", () => {
+  test("the compare-and-set holds on the file: one order, one sell", async () => {
+    const s = await setup();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
+    // A second Trade UI (another PORT, the same TRADE_UI_DATA_DIR), unlocked too.
+    const v2 = new Vault({ dir, kdf: KDF });
+    await v2.unlock(PW);
+    const sol2 = fakeSolana();
+    const feed2 = fakeFeed();
+    const e2 = createOrderEngine({ vault: v2, feed: feed2, solana: sol2, quotes: fakeQuotes(() => 0.4), evm: {}, chains: CHAINS,
+      maxSlippageBps: 5000, confirmPollMs: 1, rearmDelayMs: 0, log: () => {} });
+    await e2.resume();
+    s.feed.tick("sol", TOKEN, 0.4);
+    feed2.tick("sol", TOKEN, 0.4);
+    await idle(s.engine);
+    await idle(e2);
+    assert.equal(s.solana.sent.length + sol2.sent.length, 1, "one order, one sell");
+    e2.lock();
+  });
+
+  test("a second server on the folder refuses to start; it can once the first is gone", async () => {
+    const { lockDataDir } = await import("../server/datadir-lock.mjs");
+    const holder = spawn(process.execPath, ["-e", `
+      import(${JSON.stringify(new URL("../server/datadir-lock.mjs", import.meta.url).href)})
+        .then((m) => { m.lockDataDir(${JSON.stringify(dir)}); console.log("held"); setInterval(() => {}, 1000); });
+    `], { stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((r) => holder.stdout.once("data", r));
+    assert.throws(() => lockDataDir(dir), /Another Trade UI/);
+    holder.kill("SIGKILL");
+    await new Promise((r) => holder.once("exit", r));
+    const release = lockDataDir(dir);
+    release();
+  });
+});
+
