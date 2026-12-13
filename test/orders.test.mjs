@@ -421,15 +421,14 @@ describe("sends that do not fill", () => {
     await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
     await idle(s.engine);
-    let o = s.engine.list()[0];
-    assert.equal(o.status, "active");
-    assert.equal(o.attempts, 1);
-    assert.match(o.error, /blockhash expired/);
-    s.feed.tick("sol", TOKEN, 0.5);
-    await idle(s.engine);
-    o = s.engine.list()[0];
+    // Expired: armed again, and the last price (still past the limit) fires
+    // it once more after the pause; the second send comes only after the
+    // first one's expiry was read.
+    const o = s.engine.list()[0];
     assert.equal(o.status, "filled");
+    assert.equal(o.attempts, 2);
     assert.equal(solana.sends, 2);
+    assert.equal(solana.states.length, 0, "pending, then expired, before the second send");
   });
 
   test("failed on chain (slippage): armed again", async () => {
@@ -439,11 +438,10 @@ describe("sends that do not fill", () => {
     await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
     await idle(s.engine);
-    assert.equal(s.engine.list()[0].status, "active");
-    s.feed.tick("sol", TOKEN, 0.5);
-    await idle(s.engine);
+    // Armed again; the last price still holds after the pause: the second try fills.
     assert.equal(s.engine.list()[0].status, "filled");
     assert.equal(s.engine.list()[0].attempts, 2);
+    assert.equal(solana.sends, 2);
   });
 
   test("a removed wallet, or nothing to sell: failed at once, no retry", async () => {
@@ -520,10 +518,10 @@ describe("EVM chains", () => {
     assert.equal(o.token, EVM_TOKEN);
     s.feed.tick("base", EVM_TOKEN, 0.02);
     await idle(s.engine);
-    assert.equal(s.engine.list()[0].status, "active");
+    // Reverted: armed again, and the last price fires it once more; no
+    // receipt for that one: unknown.
     assert.equal(evm.sent[0].kept.quote.inAmount, "250");
-    s.feed.tick("base", EVM_TOKEN, 0.02);
-    await idle(s.engine);
+    assert.equal(evm.sent.length, 2);
     const u = s.engine.list()[0];
     assert.equal(u.status, "unknown");
     assert.equal(u.tx.id, evm.sent[1].hashes[1]);

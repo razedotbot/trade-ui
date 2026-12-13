@@ -405,3 +405,23 @@ describe("F6: the router's price must be on the right side of the trigger", () =
   });
 });
 
+// ── F3 ───────────────────────────────────────────────────────────────────
+
+describe("F3: a router outage does not kill a stop-loss", () => {
+  test("three ticks during a 503: still armed; the router back, it sells", async () => {
+    const s = await setup();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
+    s.quotes.status = 503;
+    for (let i = 0; i < 3; i++) { s.feed.tick("sol", TOKEN, 0.4); await idle(s.engine); }
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "active");
+    assert.equal(o.attempts, 0, "nothing signed: no attempt used");
+    s.quotes.status = 200;
+    s.feed.tick("sol", TOKEN, 0.4);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1);
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+});
+

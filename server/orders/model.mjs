@@ -39,6 +39,9 @@
  *     chain, never re-sent.
  *   - The router's price must be on the right side of the trigger
  *     (`fillPriceOk`): a stale or outlier tick never trades at market.
+ *   - MAX_ATTEMPTS counts tries that signed; a try that signed nothing
+ *     (router or RPC down) arms again with a growing pause, for as long as
+ *     the trigger holds.
  *   - A level of a group never fires while another of its levels is
  *     triggered or sending; a group closes when its wallet holds none.
  */
@@ -46,8 +49,10 @@
 export const KINDS = Object.freeze(["limit_buy", "limit_sell", "take_profit", "stop_loss"]);
 export const METRICS = Object.freeze(["price", "mcap"]);
 export const FINAL = Object.freeze(["filled", "failed", "cancelled", "unknown"]);
-/** Tries per arming before an order gives up (a quote, build or send that did not fill). */
+/** Signed tries per arming before an order gives up (a send refused, failed or expired). */
 export const MAX_ATTEMPTS = 3;
+/** Longest pause between tries that signed nothing (router or RPC down). */
+export const MAX_BACKOFF_MS = 30_000;
 /**
  * The chains' coins, as the API prices them (its wrapped token) and as the
  * routers count them (`decimals`). From GET /chains, 2026-12-13.
@@ -120,6 +125,11 @@ export function groupSold(orders, order) {
     if (o.id !== order.id && o.groupId === order.groupId && o.status === "filled" && !isBuy(o.kind)) sold += o.share ?? 0;
   }
   return Math.min(100, sold);
+}
+
+/** The pause before the next try after `failures` tries that signed nothing. */
+export function backoffMs(baseMs, failures) {
+  return Math.min(MAX_BACKOFF_MS, baseMs * 2 ** Math.max(0, Math.min(failures - 1, 10)));
 }
 
 /** Another level of `order`'s group is being sent (or about to be). */

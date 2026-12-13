@@ -37,8 +37,8 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
 import {
-  FINAL, MAX_ATTEMPTS, NATIVE_COINS, OrderError, checkOrderRequest, fillPriceOk, groupSold, isBuy,
-  metricOf, publicOrder, sellAmount, siblingInFlight, swapSides, triggers,
+  FINAL, MAX_ATTEMPTS, NATIVE_COINS, OrderError, backoffMs, checkOrderRequest, fillPriceOk, groupSold,
+  isBuy, metricOf, publicOrder, sellAmount, siblingInFlight, swapSides, triggers,
 } from "./model.mjs";
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
@@ -197,6 +197,12 @@ export function createOrderEngine(deps) {
     if (t) onTick(t);
   }
 
+  /** Judge again once an order's pause is over (a quiet token may not tick). */
+  function judgeAfter(o, ms) {
+    const t = setTimeout(() => judgeLast(o.chain, o.token), Math.max(0, ms) + 5);
+    t.unref?.();
+  }
+
   // ── what a quote costs, in USD ─────────────────────────────────────────
 
   const decimalsKept = new Map();
@@ -277,12 +283,12 @@ export function createOrderEngine(deps) {
     const claimedNow = await move(id, (o) => o.status === "active" && epoch === ep, (o) => {
       o.status = "triggered";
       o.run = runId;
-      o.attempts = (o.attempts ?? 0) + 1;
       o.hit = { value: metricOf(o.trigger, tick), priceUsd: tick.priceUsd, marketCapUsd: tick.marketCapUsd, at: now() };
       o.error = null;
     });
     if (!claimedNow) return;
     const o = mirror.get(id);
+    const ofRun = (x) => x.run === runId && (x.status === "triggered" || x.status === "sending");
     let sent = false;
     let wallet = null;
     try {
@@ -298,6 +304,7 @@ export function createOrderEngine(deps) {
       const beforeSend = async (signed) => {
         const ok = await move(id, (x) => x.status === "triggered" && x.run === runId && epoch === ep, (x) => {
           x.status = "sending";
+          x.attempts = (x.attempts ?? 0) + 1;
           x.tx = {
             id: signed.signature ?? signed.hashes[signed.hashes.length - 1],
             approvals: signed.hashes ? signed.hashes.slice(0, -1) : [],
@@ -319,7 +326,7 @@ export function createOrderEngine(deps) {
       }
     } catch (e) {
       if (!sent || provenNotSent(o.chain, e)) {
-        await notFilled(id, (x) => x.run === runId && (x.status === "triggered" || x.status === "sending"), e);
+        await notFilled(id, ofRun, e, { signed: sent });
         return;
       }
       // Signed and maybe sent: only the chain can tell. Settled below.
@@ -330,21 +337,34 @@ export function createOrderEngine(deps) {
     await settle(id, ep);
   }
 
-  /** A try that did not fill: armed again (after a pause) or failed. */
-  async function notFilled(id, pred, e) {
+  /**
+   * A try that did not fill: armed again or failed. Tries that signed count
+   * against MAX_ATTEMPTS (counted when signed); one that signed nothing (the
+   * router or the RPC down, a price out of bounds) arms again after a
+   * growing pause, for as long as the trigger holds.
+   */
+  async function notFilled(id, pred, e, { signed = true } = {}) {
     if (isLocked(e) || !vault.unlocked) return; // stays triggered: armed again at unlock
     const retry = !(e instanceof NotFilled) || e.retry;
+    let pause = 0;
     try {
-      await move(id, pred, (x) => {
+      const ok = await move(id, pred, (x) => {
         x.error = textOf(e);
         x.tx = null;
+        if (!signed) x.failures = (x.failures ?? 0) + 1;
         if (retry && (x.attempts ?? 0) < MAX_ATTEMPTS) {
           x.status = "active";
-          x.retryAfter = now() + rearmDelayMs;
+          x.run = null;
+          pause = signed ? rearmDelayMs : backoffMs(rearmDelayMs, x.failures);
+          x.retryAfter = now() + pause;
         } else {
           x.status = "failed";
         }
       });
+      const o = mirror.get(id);
+      // Signed tries are capped; unsigned ones are not, so they wait for a
+      // pause (or the next tick) rather than loop on a price that holds.
+      if (ok && o?.status === "active" && (signed || pause > 0)) judgeAfter(o, pause);
     } catch (err) {
       log(`${id}: could not save "${textOf(e)}": ${textOf(err)}`);
     }
@@ -522,6 +542,7 @@ export function createOrderEngine(deps) {
           priorityFeeLamports: req.priorityFeeLamports,
           status: "active",
           attempts: 0,
+          failures: 0,
           retryAfter: 0,
           run: null,
           hit: null,
@@ -568,6 +589,7 @@ export function createOrderEngine(deps) {
     const ok = await move(id, (x) => ["failed", "cancelled", "unknown"].includes(x.status), (x) => {
       x.status = "active";
       x.attempts = 0;
+      x.failures = 0;
       x.retryAfter = 0;
       x.run = null;
       x.hit = null;
