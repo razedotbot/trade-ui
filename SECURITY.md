@@ -152,11 +152,14 @@ closing the tab does not stop them.
   or above its minimum, or fails and spends only the fee. Proof that a
   signed transaction was *not* sent is narrow: a Solana preflight refusal
   (the RPC's simulation failed it, code -32002 with its error), or an EVM
-  node rejecting it before its pool took it (nonce too low, fee too low,
-  not enough funds). Any other answer after a signed transaction left (a
+  node rejecting it before its pool took it (fee too low, not enough funds,
+  intrinsic gas). Any other answer after a signed transaction left (a
   timeout, an HTTP error, an "Internal error" body, "already known") may
   hide a send that went out, so it is settled on chain like a send that
-  answered. Failures before anything is signed (a quote, a build, the router
+  answered. Two answers mean the same bytes may have landed already (a
+  gateway that sent them again): Solana's "AlreadyProcessed" counts as sent,
+  and EVM's "nonce too low" counts as sent when the transaction's own hash
+  is on chain, and is otherwise left to the chain too. Failures before anything is signed (a quote, a build, the router
   down) do not count against the order: it stays armed and tries again on
   later prices, after a pause that grows to 30 seconds. Signed tries proven
   unfilled (refused, failed on chain, expired) count: after three the order

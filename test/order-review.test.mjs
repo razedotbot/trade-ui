@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { Vault } from "../server/vault.mjs";
 import { QuoteBook } from "../server/quotes.mjs";
 import { createMarketFeed, tokenKey } from "../server/market-feed.mjs";
-import { createOrderEngine } from "../server/orders/engine.mjs";
+import { createOrderEngine, provenNotSent } from "../server/orders/engine.mjs";
 import { createEvm } from "../server/evm.mjs";
 import { createSolana, SolanaError } from "../server/solana.mjs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
@@ -745,6 +745,35 @@ describe("N1: EVM 'nonce too low' is no proof the swap never went", () => {
     await idle(s.engine);
     assert.equal(ourSwaps(n).length, 1);
     assert.equal(ourSwaps(n)[0].nonce, 1n);
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+});
+
+describe("N2: Solana 'AlreadyProcessed' is no proof the swap never went", () => {
+  test("the preflight found the landed bytes: not a refusal; settled by the saved signature, bought once", async () => {
+    const answer = { jsonrpc: "2.0", id: 1, error: { code: -32002, message: "Transaction simulation failed: This transaction has already been processed", data: { err: "AlreadyProcessed", logs: [] } } };
+    const sol = createSolana({ rpcUrl: "http://sol.rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: async () => new Response(JSON.stringify(answer)) });
+    let e = null;
+    try { await sol.signatureState("1".repeat(64), null); } catch (x) { e = x; }
+    assert.ok(e, "rpc() threw");
+    assert.notEqual(e.preflightRefused, true, "not a refusal");
+    assert.equal(provenNotSent("sol", e), false, "no proof it never left");
+    // A real refusal still is one.
+    const refused = { jsonrpc: "2.0", id: 1, error: { code: -32002, message: "Transaction simulation failed: Error processing Instruction 2: custom program error: 0x1771", data: { err: { InstructionError: [2, { Custom: 6001 }] } } } };
+    const sol2 = createSolana({ rpcUrl: "http://sol.rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: async () => new Response(JSON.stringify(refused)) });
+    let r = null;
+    try { await sol2.signatureState("1".repeat(64), null); } catch (x) { r = x; }
+    assert.equal(provenNotSent("sol", r), true);
+
+    const s = await setup();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: "100000000" }] });
+    s.solana.sendError = e; // the swap landed; the retried send got AlreadyProcessed
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "one buy for one order");
     assert.equal(s.engine.list()[0].status, "filled");
   });
 });

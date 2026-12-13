@@ -228,7 +228,12 @@ export function createSolana(config, deps = {}) {
       // other error body (a gateway's timeout, "internal error") says
       // nothing about whether the transaction was forwarded.
       e.rpcCode = Number.isInteger(j.error.code) ? j.error.code : null;
-      e.preflightRefused = e.rpcCode === PREFLIGHT_FAILURE && err != null;
+      // Except "AlreadyProcessed": the preflight found these very bytes on
+      // chain already (a gateway that retried the send after the first copy
+      // landed). That one went: the saved signature settles it.
+      const already = err === "AlreadyProcessed" || /already been processed/i.test(String(j.error.message ?? ""));
+      e.alreadyProcessed = e.rpcCode === PREFLIGHT_FAILURE && already;
+      e.preflightRefused = e.rpcCode === PREFLIGHT_FAILURE && err != null && !already;
       throw e;
     }
     return j?.result;
