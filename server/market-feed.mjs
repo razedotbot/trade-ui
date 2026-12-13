@@ -7,7 +7,9 @@
  *
  * Push only: nothing here polls. A dropped socket reconnects (1 s doubling to
  * 30 s) and subscribes again, and each subscription answers with a fresh
- * snapshot, which fills the gap.
+ * snapshot, which fills the gap. While the socket is down the feed knows no
+ * price at all: `last` is forgotten when it drops, so nothing is judged on a
+ * price from before (the snapshot of the next connection fills it again).
  */
 import { EventEmitter } from "node:events";
 
@@ -105,6 +107,7 @@ export function createMarketFeed(config, deps = {}) {
     const gone = () => {
       if (ws !== socket) return;
       ws = null;
+      last.clear();
       clearInterval(pingTimer);
       pingTimer = null;
       if (held.size === 0) {
@@ -139,6 +142,7 @@ export function createMarketFeed(config, deps = {}) {
     pingTimer = null;
     const s = ws;
     ws = null;
+    last.clear();
     try { s?.close(); } catch { /* ignore */ }
     setState("idle");
   }
@@ -197,7 +201,7 @@ export function createMarketFeed(config, deps = {}) {
       };
     },
 
-    /** The latest tick of a held token, or null. */
+    /** The latest tick of a held token on the current connection, or null. */
     last(chain, token) {
       return last.get(tokenKey(chain, token)) ?? null;
     },

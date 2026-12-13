@@ -334,3 +334,33 @@ describe("F2: take-profit levels and the balance in between", () => {
   });
 });
 
+// ── F5 ───────────────────────────────────────────────────────────────────
+
+describe("F5: no order judged on a price from before the socket dropped", () => {
+  test("socket down, last price 0.85 (old): a stop-loss at 0.9 placed now does not sell", async () => {
+    const sockets = [];
+    class FakeWS {
+      constructor() { this.readyState = 0; this.sent = []; sockets.push(this); setTimeout(() => { this.readyState = 1; this.onopen?.(); }, 1); }
+      send(m) { this.sent.push(JSON.parse(m)); }
+      close() { this.readyState = 3; }
+    }
+    const feed = createMarketFeed({ apiBase: "http://api.test", apiKey: "k" }, { WebSocket: FakeWS, log: () => {} });
+    const s = await setup({ feed });
+    const release = feed.retain("sol", TOKEN); // an alert on this token, say
+    await sleep(10);
+    const ws = sockets[0];
+    const frame = (token, priceUsd) => ws.onmessage({ data: JSON.stringify({ channel: "token", type: "snapshot", id: tokenKey("sol", token), data: { priceUsd, time: Date.now() - 600_000 } }) });
+    frame(TOKEN, 0.85);
+    ws.onclose(); // the socket drops; the feed reconnects later
+    assert.equal(feed.state, "down");
+    assert.equal(feed.last("sol", TOKEN), null, "no price while down");
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.9, share: 100 }] });
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 0, "nothing sold on an old price");
+    assert.equal(s.engine.list()[0].status, "active");
+    release();
+    feed.close();
+  });
+});
+

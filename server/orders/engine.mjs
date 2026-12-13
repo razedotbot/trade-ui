@@ -24,6 +24,9 @@
  * saved signature or hash and never sent again. A send whose answer does not
  * prove it never left (see `provenNotSent`) is settled on chain too.
  *
+ * Ticks are only judged while the feed is live: it forgets its prices
+ * when the socket drops.
+ *
  * Locked: the vault's key is gone, so nothing can sign, and the orders
  * themselves are encrypted in the vault: the engine stops watching and
  * starts again at the next unlock, from the saved statuses.
@@ -181,9 +184,9 @@ export function createOrderEngine(deps) {
   }
   feed.on("tick", onTick);
 
-  /** Judge the feed's last price of a token. */
+  /** Judge the feed's last price of a token: only a live feed has one worth judging. */
   function judgeLast(chain, token) {
-    if (!running) return;
+    if (!running || feed.state !== "live") return;
     const t = feed.last(chain, token);
     if (t) onTick(t);
   }
@@ -428,11 +431,10 @@ export function createOrderEngine(deps) {
     if (epoch !== ep) return;
     refresh();
     for (const o of mirror.values()) if (o.status === "sending") void settle(o.id, ep);
-    // Quiet tokens: judge the last price the feed already has.
+    // Quiet tokens: judge the last price the feed already has (live only).
     for (const k of watching.keys()) {
       const [chain, token] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
-      const t = feed.last(chain, token);
-      if (t) onTick(t);
+      judgeLast(chain, token);
     }
   }
 
@@ -495,8 +497,7 @@ export function createOrderEngine(deps) {
     await update((list) => {
       list.push(...made);
     });
-    const t = feed.last(req.chain, req.token);
-    if (t) onTick(t);
+    judgeLast(req.chain, req.token);
     return made.map((o) => publicOrder(mirror.get(o.id) ?? o));
   }
 
@@ -536,8 +537,7 @@ export function createOrderEngine(deps) {
       x.error = null;
     });
     if (!ok) throw new OrderError("not_final", "Only a failed, cancelled or unknown order can be armed again", 409);
-    const t = feed.last(o.chain, o.token);
-    if (t) onTick(t);
+    judgeLast(o.chain, o.token);
     return publicOrder(mirror.get(id));
   }
 
