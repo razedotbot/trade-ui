@@ -351,7 +351,7 @@ export function TradingPanel({ mint }: Props) {
       </div>
 
       {/* ── 2) Market + wallet pill ─────────────────────────────────── */}
-      <div style={{
+      <div data-tab-row style={{
         display: "flex", alignItems: "center", justifyContent: "space-between",
         padding: "0 12px",
         gap: 8,
@@ -786,13 +786,19 @@ function ClockIcon(size = 10) {
   );
 }
 
+const tabRowOf = (el: HTMLElement) => el.closest("[data-tab-row]");
+
 function UnderlineTab({
   label, active, disabled, title, onClick,
 }: {
   label: string; active?: boolean; disabled?: boolean; title?: string; onClick?: () => void;
 }) {
   return (
-    <Tooltip content={title ?? null}>
+    // Left of the whole tab row, over the trades column: above sits the
+    // Buy/Sell toggle, beside it the other tabs and the wallet chip, below the
+    // form. Where the panel has no room on its left (phones, a full-width
+    // panel), no tooltip: each mode explains itself.
+    <Tooltip content={title ?? null} placement="left" strict anchorTo={tabRowOf}>
       <button
         type="button"
         disabled={disabled}

@@ -16,9 +16,15 @@ type Props = {
   /** When true, the tooltip becomes hoverable — user can move cursor into the
    *  tooltip without it closing, and buttons inside become clickable. */
   interactive?: boolean;
+  /** Only ever at `placement`: where it does not fit, no tooltip at all
+   *  (instead of moving over what sits on the other sides). */
+  strict?: boolean;
+  /** Place it against this element instead of the child (for example the
+   *  whole row the child sits in). */
+  anchorTo?: (child: HTMLElement) => Element | null;
 };
 
-type Pos = { top: number; left: number; placement: TooltipPlacement; arrowOffset: number };
+type Pos = { top: number; left: number; placement: TooltipPlacement; arrowOffset: number; hidden?: boolean };
 
 const GAP = 8;
 const VIEWPORT_PAD = 6;
@@ -27,6 +33,7 @@ function computePosition(
   anchor: DOMRect,
   tip: { width: number; height: number },
   desired: TooltipPlacement,
+  strict = false,
 ): Pos {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
   const vh = typeof window !== "undefined" ? window.innerHeight : 768;
@@ -38,6 +45,7 @@ function computePosition(
     return anchor.right + tip.width + GAP <= vw - VIEWPORT_PAD;
   };
 
+  if (strict && !fits(desired)) return { top: 0, left: 0, placement: desired, arrowOffset: 0, hidden: true };
   const order: TooltipPlacement[] = [desired, "top", "bottom", "right", "left"];
   const placement = order.find(fits) ?? desired;
 
@@ -84,6 +92,8 @@ export function Tooltip({
   disabled,
   mono,
   interactive,
+  strict,
+  anchorTo,
 }: Props) {
   const isMobile = useIsMobile();
   // On phones/tablets keep tooltips narrow so they never demand more horizontal
@@ -145,9 +155,9 @@ export function Tooltip({
     if (!open || !anchorRef.current || !tipRef.current) return;
     const update = () => {
       if (!anchorRef.current || !tipRef.current) return;
-      const a = anchorRef.current.getBoundingClientRect();
+      const a = (anchorTo?.(anchorRef.current) ?? anchorRef.current).getBoundingClientRect();
       const t = tipRef.current.getBoundingClientRect();
-      setPos(computePosition(a, { width: t.width, height: t.height }, effectivePlacement));
+      setPos(computePosition(a, { width: t.width, height: t.height }, effectivePlacement, strict));
     };
     update();
     window.addEventListener("scroll", update, true);
@@ -156,7 +166,7 @@ export function Tooltip({
       window.removeEventListener("scroll", update, true);
       window.removeEventListener("resize", update);
     };
-  }, [open, effectivePlacement, content]);
+  }, [open, effectivePlacement, content, strict, anchorTo]);
 
   const child = children as React.ReactElement<Record<string, unknown>>;
   const childProps = child.props as Record<string, unknown>;
@@ -252,6 +262,8 @@ export function Tooltip({
                 position: "fixed",
                 top: pos.top,
                 left: pos.left,
+                // strict and no room at its side: measured, never shown
+                ...(pos.hidden ? { visibility: "hidden" as const, pointerEvents: "none" as const } : null),
                 // On mobile keep the tooltip portal strictly below modals/sheets
                 // so it never covers an open sheet; desktop keeps the high overlay.
                 zIndex: isMobile ? "calc(var(--z-modal) - 1)" : 9999,
