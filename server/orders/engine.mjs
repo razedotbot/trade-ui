@@ -24,8 +24,10 @@
  * saved signature or hash and never sent again. A send whose answer does not
  * prove it never left (see `provenNotSent`) is settled on chain too.
  *
- * Ticks are only judged while the feed is live: it forgets its prices
- * when the socket drops.
+ * Before signing, the router's quote must trade on the right side of the
+ * trigger (model.mjs `fillPriceOk`), priced with the chain's coin from the
+ * same feed. Ticks are only judged while the feed is live: it forgets its
+ * prices when the socket drops.
  *
  * Locked: the vault's key is gone, so nothing can sign, and the orders
  * themselves are encrypted in the vault: the engine stops watching and
@@ -35,8 +37,8 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
 import {
-  FINAL, MAX_ATTEMPTS, OrderError, checkOrderRequest, groupSold, isBuy, metricOf, publicOrder,
-  sellAmount, siblingInFlight, swapSides, triggers,
+  FINAL, MAX_ATTEMPTS, NATIVE_COINS, OrderError, checkOrderRequest, fillPriceOk, groupSold, isBuy,
+  metricOf, publicOrder, sellAmount, siblingInFlight, swapSides, triggers,
 } from "./model.mjs";
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
@@ -144,7 +146,11 @@ export function createOrderEngine(deps) {
     const want = new Map();
     if (running) {
       for (const o of mirror.values()) {
-        if (o.status === "active" || o.status === "triggered") want.set(tokenKey(o.chain, o.token), o);
+        if (o.status !== "active" && o.status !== "triggered") continue;
+        want.set(tokenKey(o.chain, o.token), o);
+        // The chain's coin, to price the router's quotes (fillPriceOk).
+        const coin = NATIVE_COINS[o.chain];
+        if (coin) want.set(tokenKey(o.chain, coin.wrapped), { chain: o.chain, token: coin.wrapped });
       }
     }
     for (const [k, release] of watching) {
@@ -189,6 +195,38 @@ export function createOrderEngine(deps) {
     if (!running || feed.state !== "live") return;
     const t = feed.last(chain, token);
     if (t) onTick(t);
+  }
+
+  // ── what a quote costs, in USD ─────────────────────────────────────────
+
+  const decimalsKept = new Map();
+  async function tokenDecimals(o) {
+    const k = tokenKey(o.chain, o.token);
+    if (decimalsKept.has(k)) return decimalsKept.get(k);
+    const d = o.chain === "sol"
+      ? await solana.mintDecimals(o.token)
+      : (await evm.balance(o.chain, null, o.token)).decimals;
+    decimalsKept.set(k, d);
+    return d;
+  }
+
+  /** Refuse to sign a quote on the wrong side of the trigger (an outlier tick). */
+  async function checkFillPrice(o, quote) {
+    const coin = NATIVE_COINS[o.chain];
+    if (!coin) throw new NotFilled("No coin price for this chain", { retry: false });
+    const coinUsd = feed.last(o.chain, coin.wrapped)?.priceUsd ?? null;
+    if (coinUsd == null) throw new NotFilled(`Waiting for the price of the chain's coin`);
+    let td;
+    try {
+      td = await tokenDecimals(o);
+    } catch (e) {
+      throw new NotFilled(`Could not read the token's decimals: ${textOf(e)}`);
+    }
+    const r = fillPriceOk(o, quote, { coinUsd, coinDecimals: coin.decimals, tokenDecimals: td, hit: o.hit });
+    if (!r.ok) {
+      const p = (v) => (v == null ? "?" : `$${Number(v.toPrecision(5))}`);
+      throw new NotFilled(`The router's price ${p(r.priceUsd)} is past the order's ${p(r.limitUsd)}: waiting`);
+    }
   }
 
   // ── one run: claim, quote, build, sign, send ──────────────────────────
@@ -255,6 +293,7 @@ export function createOrderEngine(deps) {
       }
       const { amount, pct } = await amountOf(o, wallet);
       const { kept, quote } = await quoteFor(o, amount);
+      await checkFillPrice(o, quote);
       const stillUnlocked = () => running && epoch === ep && vault.unlocked;
       const beforeSend = async (signed) => {
         const ok = await move(id, (x) => x.status === "triggered" && x.run === runId && epoch === ep, (x) => {

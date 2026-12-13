@@ -364,3 +364,44 @@ describe("F5: no order judged on a price from before the socket dropped", () => 
   });
 });
 
+// ── F6 ───────────────────────────────────────────────────────────────────
+
+describe("F6: the router's price must be on the right side of the trigger", () => {
+  test("a limit buy at $1 fires on a $0.99 tick, the route costs $10: nothing signed; a fair route fills", async () => {
+    const s = await setup();
+    s.quotes.worse = 10;
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: "100000000" }] });
+    s.feed.tick("sol", TOKEN, 0.99);
+    await idle(s.engine);
+    assert.equal(s.solana.n, 0, "not built, not signed");
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "active");
+    assert.match(o.error, /router's price .* past the order's/);
+    s.quotes.worse = 1;
+    s.feed.tick("sol", TOKEN, 0.99);
+    await idle(s.engine);
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("a stop-loss fired by an outlier print sells nothing while the router's price is above the stop", async () => {
+    const s = await setup();
+    let fair = 1.0;
+    s.quotes.quote = ((orig) => async (sp) => {
+      // The pool the router trades on is still at $1, whatever the tick said.
+      const tickPrice = s.feed.last("sol", TOKEN).priceUsd;
+      s.quotes.worse = tickPrice / fair;
+      return orig(sp);
+    })(s.quotes.quote.bind(s.quotes));
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
+    s.feed.tick("sol", TOKEN, 0.2); // one print on a thin pool
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 0);
+    fair = 0.2;
+    s.feed.tick("sol", TOKEN, 0.2);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "sold once the route is there too");
+  });
+});
+

@@ -37,6 +37,8 @@
  *     preflight refusal, a failure on chain or an expired blockhash; on EVM
  *     a known pool rejection or a revert. Anything else is settled on
  *     chain, never re-sent.
+ *   - The router's price must be on the right side of the trigger
+ *     (`fillPriceOk`): a stale or outlier tick never trades at market.
  *   - A level of a group never fires while another of its levels is
  *     triggered or sending; a group closes when its wallet holds none.
  */
@@ -46,6 +48,21 @@ export const METRICS = Object.freeze(["price", "mcap"]);
 export const FINAL = Object.freeze(["filled", "failed", "cancelled", "unknown"]);
 /** Tries per arming before an order gives up (a quote, build or send that did not fill). */
 export const MAX_ATTEMPTS = 3;
+/**
+ * The chains' coins, as the API prices them (its wrapped token) and as the
+ * routers count them (`decimals`). From GET /chains, 2026-12-13.
+ */
+export const NATIVE_COINS = Object.freeze({
+  sol: { wrapped: "So11111111111111111111111111111111111111112", decimals: 9 },
+  eth: { wrapped: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", decimals: 18 },
+  bsc: { wrapped: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", decimals: 18 },
+  base: { wrapped: "0x4200000000000000000000000000000000000006", decimals: 18 },
+  robinhood: { wrapped: "0x0bd7d308f8e1639fab988df18a8011f41eacad73", decimals: 18 },
+  arc: { wrapped: "0x3600000000000000000000000000000000000000", decimals: 18 },
+  xlayer: { wrapped: "0xe538905cf8410324e03a5a23c1c177a474d59b2b", decimals: 18 },
+  monad: { wrapped: "0x3bd359c1119da7da1d913d1c4d2b7c461115433a", decimals: 18 },
+  elysium: { wrapped: "0xba876237b0f021a6c6d852d6c26e107997cc5e81", decimals: 18 },
+});
 export const MAX_LEGS = 10;
 export const MAX_ORDER_WALLETS = 25;
 /** A priority fee set by hand, at most (lamports; as on the manual swap). */
@@ -109,6 +126,38 @@ export function groupSold(orders, order) {
 export function siblingInFlight(orders, order) {
   if (!order.groupId) return false;
   return orders.some((o) => o.id !== order.id && o.groupId === order.groupId && (o.status === "triggered" || o.status === "sending"));
+}
+
+/**
+ * Whether the router's quote trades on the right side of the order's
+ * trigger. The quote's price per token, in USD:
+ *
+ *   (coin amount / 10^coinDecimals) × coinUsd / (token amount / 10^tokenDecimals)
+ *
+ * against the trigger in price (a market-cap trigger turned into a price by
+ * the firing tick's own ratio). Buys and stop-losses must trade at or below
+ * the trigger, sells and take-profits at or above, each with the order's
+ * slippage as slack. → `{ ok, priceUsd, limitUsd }`; ok is false when
+ * something is missing (no price, no decimals): then nothing trades.
+ */
+export function fillPriceOk(order, quote, { coinUsd, coinDecimals, tokenDecimals, hit }) {
+  const n = (v) => (typeof v === "string" && /^[0-9]{1,40}$/.test(v) ? Number(v) : NaN);
+  const buy = isBuy(order.kind);
+  const coinRaw = n(buy ? quote.inAmount : quote.outAmount);
+  const tokenRaw = n(buy ? quote.outAmount : quote.inAmount);
+  const good = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  if (!good(coinRaw) || !good(tokenRaw) || !good(coinUsd) || !Number.isInteger(coinDecimals) || !Number.isInteger(tokenDecimals)) {
+    return { ok: false, priceUsd: null, limitUsd: null };
+  }
+  const priceUsd = ((coinRaw / 10 ** coinDecimals) * coinUsd) / (tokenRaw / 10 ** tokenDecimals);
+  let limitUsd = order.trigger.value;
+  if (order.trigger.metric === "mcap") {
+    if (!good(hit?.priceUsd) || !good(hit?.marketCapUsd)) return { ok: false, priceUsd, limitUsd: null };
+    limitUsd = order.trigger.value * (hit.priceUsd / hit.marketCapUsd);
+  }
+  const slip = order.slippageBps / 10_000;
+  const ok = direction(order.kind) === "lte" ? priceUsd <= limitUsd * (1 + slip) : priceUsd >= limitUsd * (1 - slip);
+  return { ok, priceUsd, limitUsd };
 }
 
 /** The swap of an order: what it pays with and what it receives. */

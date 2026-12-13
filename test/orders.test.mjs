@@ -17,7 +17,7 @@ import { Vault, VAULT_FILE } from "../server/vault.mjs";
 import { QuoteBook } from "../server/quotes.mjs";
 import { tokenKey } from "../server/market-feed.mjs";
 import { createOrderEngine, provenNotSent } from "../server/orders/engine.mjs";
-import { MAX_ATTEMPTS, checkOrderRequest, sellAmount, triggers } from "../server/orders/model.mjs";
+import { MAX_ATTEMPTS, NATIVE_COINS, checkOrderRequest, sellAmount, triggers } from "../server/orders/model.mjs";
 
 const KDF = { N: 1 << 10, r: 8, p: 1 };
 const PW = "correct horse battery";
@@ -33,10 +33,19 @@ afterEach(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+/** What the chains' coins cost in these tests (the feed's wrapped-coin ticks). */
+const COIN_USD = { sol: 200, eth: 2000, bsc: 600, base: 2000 };
+/** Token decimals in these tests: 6 on Solana, 18 on EVM. */
+const DECIMALS = { sol: 6, evm: 18 };
+
 function fakeFeed() {
   const ev = new EventEmitter();
   const held = new Map();
   const last = new Map();
+  for (const [chain, usd] of Object.entries(COIN_USD)) {
+    const k = tokenKey(chain, NATIVE_COINS[chain].wrapped);
+    last.set(k, { chain, token: NATIVE_COINS[chain].wrapped, key: k, priceUsd: usd, marketCapUsd: null, time: Date.now(), kind: "snapshot" });
+  }
   return {
     held,
     state: "live",
@@ -55,9 +64,11 @@ function fakeFeed() {
     },
     last: (chain, token) => last.get(tokenKey(chain, token)) ?? null,
     on(e, fn) { ev.on(e, fn); return () => ev.off(e, fn); },
+    ticks: [],
     tick(chain, token, priceUsd, marketCapUsd = null) {
       const t = { chain, token, key: tokenKey(chain, token), priceUsd, marketCapUsd, time: Date.now(), kind: "tick" };
       last.set(t.key, t);
+      this.ticks.push(t);
       ev.emit("tick", t);
     },
   };
@@ -79,6 +90,7 @@ function fakeSolana({ balance = 1000n } = {}) {
     hangAfterSave: false,
     states: [],
     async tokenBalance() { return s.balance; },
+    async mintDecimals() { return DECIMALS.sol; },
     async swap(wallet, { quote }, { stillUnlocked, beforeSend }) {
       s.builds += 1;
       const n = s.builds;
@@ -103,19 +115,40 @@ function fakeSolana({ balance = 1000n } = {}) {
   return s;
 }
 
-function fakeQuotes() {
+/**
+ * What a router would quote for `amount` at the token's last price on the
+ * feed (`priceOf`): coin and token converted at COIN_USD, `factor` times
+ * worse for the order (a bad route) when set.
+ */
+function priceQuote(chain, { inputIsCoin, amount, priceUsd, factor = 1 }) {
+  const coinDec = NATIVE_COINS[chain].decimals;
+  const tokDec = chain === "sol" ? DECIMALS.sol : DECIMALS.evm;
+  const coinUsd = COIN_USD[chain];
+  const a = Number(amount);
+  const out = inputIsCoin
+    ? ((a / 10 ** coinDec) * coinUsd) / priceUsd / factor * 10 ** tokDec
+    : ((a / 10 ** tokDec) * priceUsd) / coinUsd / factor * 10 ** coinDec;
+  const raw = BigInt(Math.max(1, Math.floor(out))).toString();
+  return { outAmount: raw, otherAmountThreshold: ((BigInt(raw) * 95n) / 100n).toString() };
+}
+
+function fakeQuotes(priceOf = () => 1) {
   const book = new QuoteBook();
   const asked = [];
-  return {
+  const q = {
     book,
     asked,
+    factor: 1,
     async quote(sp) {
-      const q = Object.fromEntries(sp);
-      asked.push(q);
-      const quote = { inputMint: q.inputMint, outputMint: q.outputMint, inAmount: q.amount, outAmount: "50", otherAmountThreshold: "45", routePlan: [{}] };
+      const p = Object.fromEntries(sp);
+      asked.push(p);
+      const inputIsCoin = p.inputMint === NATIVE_COINS.sol.wrapped;
+      const quote = { inputMint: p.inputMint, outputMint: p.outputMint, inAmount: p.amount, routePlan: [{}],
+        ...priceQuote("sol", { inputIsCoin, amount: p.amount, priceUsd: priceOf("sol"), factor: q.factor }) };
       return { status: 200, body: { ...quote, quoteToken: book.put(quote) } };
     },
   };
+  return q;
 }
 
 function fakeEvm({ balance = 1000n } = {}) {
@@ -125,10 +158,11 @@ function fakeEvm({ balance = 1000n } = {}) {
     balanceRaw: balance,
     sent: [],
     confirms: [],
-    async balance() { return { raw: e.balanceRaw.toString(), decimals: 18 }; },
+    async balance() { return { raw: e.balanceRaw.toString(), decimals: DECIMALS.evm }; },
     async quote(sp) {
       const q = Object.fromEntries(sp);
-      const quote = { inAmount: q.amount, outAmount: "7", otherAmountThreshold: "6" };
+      const inputIsCoin = q.inputMint === "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+      const quote = { inAmount: q.amount, ...priceQuote(q.chain, { inputIsCoin, amount: q.amount, priceUsd: e.priceOf(q.chain) }) };
       return { status: 200, body: { ...quote, quoteToken: book.put({ evm: true, chain: q.chain, quote }) } };
     },
     async swap(wallet, kept, { stillUnlocked, beforeSend }) {
@@ -161,7 +195,13 @@ async function setup({ solana = fakeSolana(), evm = fakeEvm(), rearmDelayMs = 0,
     [ev] = v.list().filter((w) => w.family === "evm");
   }
   const feed = fakeFeed();
-  const quotes = fakeQuotes();
+  // The router quotes at the token's last price on the feed.
+  const priceOf = (chain) => {
+    const t = [...feed.ticks].reverse().find((x) => x.chain === chain && x.key !== tokenKey(chain, NATIVE_COINS[chain].wrapped));
+    return t?.priceUsd ?? 1;
+  };
+  const quotes = fakeQuotes(priceOf);
+  if (evm && !evm.priceOf) evm.priceOf = priceOf;
   const engine = createOrderEngine({
     vault: v, feed, solana, quotes, evm, chains: CHAINS, maxSlippageBps: 5000,
     confirmPollMs: 1, rearmDelayMs, log: () => {},
@@ -199,7 +239,8 @@ describe("orders fire once", () => {
   test("a burst of ticks fires an order exactly once", async () => {
     const s = await setup();
     const [o] = await s.engine.create(limitBuy(s.sol.id, 1));
-    assert.deepEqual([...s.feed.held.keys()], [`sol:${TOKEN}`]);
+    // The token, and the chain's coin that prices the router's quotes.
+    assert.deepEqual([...s.feed.held.keys()].sort(), [`sol:${TOKEN}`, `sol:${NATIVE_COINS.sol.wrapped}`].sort());
     s.feed.tick("sol", TOKEN, 1.5);
     assert.equal(s.solana.builds, 0, "above the limit: no buy");
     for (let i = 0; i < 50; i++) s.feed.tick("sol", TOKEN, 0.9);

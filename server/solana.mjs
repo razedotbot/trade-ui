@@ -193,6 +193,7 @@ function signedLegacy(message, secret) {
  */
 export function createSolana(config, deps = {}) {
   const doFetch = deps.fetch ?? fetch;
+  const mintDecimalsKept = new Map();
 
   async function rpc(method, params, timeout = 20_000) {
     let r;
@@ -340,6 +341,17 @@ export function createSolana(config, deps = {}) {
       // Past its last valid height and still unknown: it can never land. A
       // last look first, as the status may have arrived meanwhile.
       return (await look()) ?? { state: "expired" };
+    },
+
+    /** A mint's decimals, from the chain (kept: they never change). */
+    async mintDecimals(mint) {
+      if (!MINT_RE.test(mint)) throw new SolanaError("bad_request", "Bad mint", 400);
+      if (mintDecimalsKept.has(mint)) return mintDecimalsKept.get(mint);
+      const r = await rpc("getTokenSupply", [mint, { commitment: "confirmed" }]);
+      const d = r?.value?.decimals;
+      if (!Number.isInteger(d) || d < 0 || d > 30) throw new SolanaError("rpc", "The RPC answered odd decimals");
+      mintDecimalsKept.set(mint, d);
+      return d;
     },
 
     async balance(address) {
