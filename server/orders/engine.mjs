@@ -54,6 +54,14 @@ export class NotFilled extends Error {
 const textOf = (e) => (e instanceof Error ? e.message : String(e));
 const isLocked = (e) => e && typeof e === "object" && e.code === "locked";
 
+/** A run that a lock overtook: it neither signs nor writes. */
+class StaleRun extends Error {
+  constructor() {
+    super("Locked: enter your password");
+    this.code = "locked";
+  }
+}
+
 /**
  * A send error that proves the transaction did not go out. Anything else
  * (a gateway's error body, a timeout, no answer) may have been forwarded:
@@ -316,7 +324,11 @@ export function createOrderEngine(deps) {
             pct,
           };
         });
-        if (!ok) throw new NotFilled("Cancelled before it was sent", { retry: false });
+        if (!ok) {
+          // A lock overtook this run: nothing is sent, and it is armed again.
+          if (epoch !== ep) throw new StaleRun();
+          throw new NotFilled("Cancelled before it was sent", { retry: false });
+        }
         sent = true;
       };
       if (o.chain === "sol") {
@@ -326,7 +338,7 @@ export function createOrderEngine(deps) {
       }
     } catch (e) {
       if (!sent || provenNotSent(o.chain, e)) {
-        await notFilled(id, ofRun, e, { signed: sent });
+        await notFilled(id, ofRun, e, { ep, signed: sent });
         return;
       }
       // Signed and maybe sent: only the chain can tell. Settled below.
@@ -342,8 +354,24 @@ export function createOrderEngine(deps) {
    * against MAX_ATTEMPTS (counted when signed); one that signed nothing (the
    * router or the RPC down, a price out of bounds) arms again after a
    * growing pause, for as long as the trigger holds.
+   * `opts.ep`: the run's epoch.
    */
-  async function notFilled(id, pred, e, { signed = true } = {}) {
+  async function notFilled(id, pred, e, { ep = epoch, signed = true } = {}) {
+    if (ep !== epoch) {
+      // A lock came in between. Locked still: resume() arms it again.
+      // Unlocked again already (resume() left it to this run): arm it now.
+      if (!vault.unlocked || !running) return;
+      try {
+        const ok = await move(id, (x) => pred(x) && x.status === "triggered", (x) => {
+          x.status = "active";
+          x.run = null;
+        });
+        if (ok) judgeLast(mirror.get(id).chain, mirror.get(id).token);
+      } catch (err) {
+        log(`${id}: could not arm again: ${textOf(err)}`);
+      }
+      return;
+    }
     if (isLocked(e) || !vault.unlocked) return; // stays triggered: armed again at unlock
     const retry = !(e instanceof NotFilled) || e.retry;
     let pause = 0;

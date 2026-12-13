@@ -425,3 +425,51 @@ describe("F3: a router outage does not kill a stop-loss", () => {
   });
 });
 
+// ── F4 ───────────────────────────────────────────────────────────────────
+
+describe("F4: lock and unlock while an order builds", () => {
+  test("the order is armed again, and sells on the next price", async () => {
+    const s = await setup();
+    let release;
+    s.solana.gate = new Promise((r) => { release = r; });
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
+    s.feed.tick("sol", TOKEN, 0.4);
+    await sleep(20);
+    s.engine.lock(); s.vault.lock(); // what auth.lock does
+    await s.vault.unlock(PW);
+    await s.engine.resume();
+    s.solana.gate = null;
+    release();
+    await idle(s.engine);
+    s.feed.tick("sol", TOKEN, 0.3);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "the stop-loss sells");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("a lock after the unlock check: the save refuses, and the order is armed again, not failed", async () => {
+    const s = await setup();
+    let release;
+    s.solana.gate = new Promise((r) => { release = r; });
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 0.5, share: 100 }] });
+    // The run passes the unlock check, then a lock and unlock come before its save.
+    const swap = s.solana.swap.bind(s.solana);
+    s.solana.swap = async (w, q, o) => swap(w, q, { ...o, stillUnlocked: () => true });
+    s.feed.tick("sol", TOKEN, 0.4);
+    await sleep(20);
+    s.engine.lock(); s.vault.lock();
+    await s.vault.unlock(PW);
+    await s.engine.resume();
+    s.solana.gate = null;
+    s.solana.swap = swap;
+    release();
+    await idle(s.engine);
+    assert.notEqual(s.engine.list()[0].status, "failed");
+    s.feed.tick("sol", TOKEN, 0.3);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1);
+  });
+});
+
