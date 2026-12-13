@@ -180,7 +180,8 @@ function decodeTx(raw) {
   const b = Buffer.from(raw.slice(2), "hex");
   assert.equal(b[0], 2, "an EIP-1559 transaction");
   const [f] = rlpItem(b, 1);
-  return { nonce: big(f[1]), tip: big(f[2]), maxFee: big(f[3]), hash: `0x${Buffer.from(keccak_256(b)).toString("hex")}` };
+  const hex = (bytes) => `0x${Buffer.from(bytes).toString("hex")}`;
+  return { nonce: big(f[1]), tip: big(f[2]), maxFee: big(f[3]), to: hex(f[5]), data: hex(f[7]), hash: `0x${Buffer.from(keccak_256(b)).toString("hex")}` };
 }
 
 /**
@@ -623,3 +624,128 @@ describe("F10: Solana expiry on a load-balanced RPC", () => {
     assert.equal((await sol.signatureState("s", 1000)).state, "expired");
   });
 });
+
+// ── v0.4.1 re-check: N1, N2, N3, P ─────────────────────────────────────────
+
+/**
+ * The real EVM signer against a fake Base node that enforces nonces: "nonce
+ * too low" under the mined count, "replacement transaction underpriced" for
+ * a same-nonce transaction without a 10 % higher tip. `answer(t, n)`: "ok",
+ * an error message (the pool took it, the RPC still answered an error),
+ * "mine:<message>" (mined at once, then the error: a gateway that retried
+ * the POST), "foreign:<message>" (another transaction of the wallet took the
+ * nonce first) or "drop" (the RPC errs and the pool never got it).
+ * `mineIf(t)` decides what is mined when receipts are read.
+ */
+function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}) {
+  const QUOTE = fixture(sell ? "evm-quote-sell.json" : "evm-quote-buy.json");
+  const BUILD = fixture(sell ? "evm-swap-sell.json" : "evm-swap-buy.json");
+  const n = { QUOTE, pool: new Map(), mined: new Map(), sends: [], answers: [], minedCount: 0n, allowance: false, walletAddr: null, tokenBalance: 5000000n, mineIf };
+  const pendingCount = () => {
+    let c = n.minedCount;
+    for (const x of [...n.pool.values()].map((t) => t.nonce).sort((a, b) => (a < b ? -1 : 1))) if (x === c) c += 1n;
+    return c;
+  };
+  const mineOne = (h, t) => { n.pool.delete(h); n.mined.set(h, t); n.minedCount += 1n; if (t.data.startsWith("0x095ea7b3")) n.allowance = true; };
+  const mine = () => {
+    for (;;) {
+      const e = [...n.pool].find(([, t]) => t.nonce === n.minedCount);
+      if (!e || !n.mineIf(e[1])) return;
+      mineOne(e[0], e[1]);
+    }
+  };
+  const fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : null;
+    const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    const err = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message } }));
+    if (url.startsWith("http://rpc/")) {
+      const [p0] = body.params ?? [];
+      switch (body.method) {
+        case "eth_getTransactionCount": return ok(`0x${(body.params[1] === "pending" ? pendingCount() : n.minedCount).toString(16)}`);
+        case "eth_sendRawTransaction": {
+          const t = decodeTx(p0);
+          n.sends.push(t);
+          if (t.nonce < n.minedCount) { n.answers.push("nonce too low"); return err("nonce too low"); }
+          const a = answer(t, n.sends.length);
+          if (a === "drop") { n.answers.push(a); return err("request timed out"); }
+          if (a.startsWith("foreign:")) {
+            n.mined.set(`0xforeign${n.mined.size}`, { nonce: t.nonce, data: "0x" });
+            n.minedCount += 1n;
+            n.answers.push(a);
+            return err(a.slice(8));
+          }
+          const same = [...n.pool].find(([, x]) => x.nonce === t.nonce);
+          if (same && t.tip * 10n < same[1].tip * 11n) { n.answers.push("underpriced"); return err("replacement transaction underpriced"); }
+          if (same) n.pool.delete(same[0]);
+          n.pool.set(t.hash, t);
+          n.answers.push(a);
+          if (a === "ok") return ok(t.hash);
+          if (a.startsWith("mine:")) { mineOne(t.hash, t); return err(a.slice(5)); }
+          return err(a);
+        }
+        case "eth_getTransactionReceipt": mine(); return ok(n.mined.has(p0) ? { status: "0x1", blockNumber: "0x10" } : null);
+        case "eth_getTransactionByHash": return ok(n.pool.has(p0) || n.mined.has(p0) ? { hash: p0 } : null);
+        case "eth_call": {
+          const d = body.params[0].data;
+          if (d === "0x313ce567") return ok(`0x${(6).toString(16).padStart(64, "0")}`);
+          if (d.startsWith("0x70a08231")) return ok(`0x${n.tokenBalance.toString(16).padStart(64, "0")}`);
+          return ok(`0x${"0".repeat(64)}`);
+        }
+        case "eth_getBlockByNumber": return ok({ baseFeePerGas: "0x3b9aca00" });
+        case "eth_maxPriorityFeePerGas": return ok("0x3b9aca00");
+        default: return ok("0x0");
+      }
+    }
+    const p = url.replace("http://router/evm", "").split("?")[0];
+    if (p === "/quote") return new Response(JSON.stringify(QUOTE));
+    if (p === "/swap") {
+      const x = structuredClone(BUILD);
+      // A real router leaves the approval out once the allowance is there.
+      if (sell && n.allowance) { x.setupTransactions = []; x.simulation.gasUsed = x.simulation.gasUsed.slice(-1); }
+      for (const tx of [...x.setupTransactions, x.swapTransaction]) tx.from = n.walletAddr;
+      delete x.costs;
+      return new Response(JSON.stringify(x));
+    }
+    return new Response("{}", { status: 404 });
+  };
+  n.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
+    evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
+  return n;
+}
+const ourSwaps = (n) => [...n.mined.values()].filter((t) => t.to && !t.data.startsWith("0x095ea7b3"));
+
+async function evmLimitBuyOn(s, n) {
+  n.walletAddr = s.ev.address;
+  const USDC = n.QUOTE.outputMint.toLowerCase();
+  await s.engine.create({ chain: "base", token: USDC, walletIds: [s.ev.id], slippageBps: 500,
+    legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: n.QUOTE.inAmount }] });
+  return USDC;
+}
+
+describe("N1: EVM 'nonce too low' is no proof the swap never went", () => {
+  test("a gateway retried the POST after the swap was mined: its own hash is found, sent once, filled", async () => {
+    const n = evmNode({ answer: (t, i) => (i === 1 ? "mine:nonce too low" : "ok") });
+    const s = await setup({ evm: n.evm });
+    const USDC = await evmLimitBuyOn(s, n);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(ourSwaps(n).length, 1, "one swap mined for one order");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("another transaction took the nonce: its hash is unknown, so the chain decides, and the order buys once on the next nonce", async () => {
+    const n = evmNode({ answer: (t, i) => (i === 1 ? "foreign:nonce too low" : "ok") });
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 40 });
+    const USDC = await evmLimitBuyOn(s, n);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(ourSwaps(n).length, 1);
+    assert.equal(ourSwaps(n)[0].nonce, 1n);
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+});
+

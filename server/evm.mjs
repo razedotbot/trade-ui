@@ -39,7 +39,13 @@ export const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 /** Permit2's approve(address token, address spender, uint160 amount, uint48 expiration). */
 const PERMIT2_APPROVE = "0x87517c45";
 /** The pool refused the transaction itself: it is not in it. */
-const POOL_REJECTED = /nonce too low|insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid sender/i;
+const POOL_REJECTED = /insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid sender/i;
+/**
+ * The nonce is used already: by another transaction, or by these very bytes
+ * (a gateway that retried the POST after the first copy was mined). Not a
+ * proof either way until the transaction's own hash is looked up.
+ */
+const NONCE_TOO_LOW = /nonce too low/i;
 /** The pool has these bytes already: they went. */
 const ALREADY_KNOWN = /already known|known transaction|already imported/i;
 
@@ -481,6 +487,15 @@ export function createEvm(config, deps = {}) {
           if (answered && ALREADY_KNOWN.test(msg)) {
             sent.push(s.hash);
             continue;
+          }
+          // Its nonce is taken: by these bytes (they went), or by another
+          // transaction. Look the hash up; unknown, the chain decides later.
+          if (answered && NONCE_TOO_LOW.test(msg)) {
+            const seen = await rpc(chain, "eth_getTransactionByHash", [s.hash]).catch(() => undefined);
+            if (seen) {
+              sent.push(s.hash);
+              continue;
+            }
           }
           if (sent.length) keep(start + BigInt(sent.length));
           const err = new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
