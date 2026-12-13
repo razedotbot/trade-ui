@@ -118,34 +118,70 @@ closing the tab does not stop them.
 - **What fires them.** The Raze API's live `token` channel, pushed after each
   trade (one WebSocket from the server, the API key in a header); nothing is
   polled. A limit buy fires at or below its price or market cap, a limit sell
-  and a take-profit at or above, a stop-loss at or below. The fill is not the
-  trigger: when one fires, the router is asked for a quote at that moment and
-  the swap is built, checked and signed exactly like a manual one (above),
-  with the order's own slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`) as the
-  minimum the program or contract enforces.
+  and a take-profit at or above, a stop-loss at or below. Only a live price
+  counts: when the socket drops, the server forgets every last price, and an
+  order placed, armed again or resumed meanwhile waits for the next pushed
+  one.
+- **The fill must match the trigger.** When an order fires, the router is
+  asked for a quote at that moment, and the quote is priced in USD before
+  anything is built (the chain's coin priced by the same feed, the token's
+  decimals read from the chain). A buy or a stop-loss is signed only at or
+  below its trigger plus the order's slippage, a sell or a take-profit only
+  at or above its trigger minus it; a market-cap trigger is turned into a
+  price with the tick that fired it. Otherwise nothing is signed and the
+  order stays armed for the next price. The swap is then built, checked and
+  signed exactly like a manual one (above), with the order's own slippage
+  (capped by `SWAP_MAX_SLIPPAGE_BPS`) as the minimum the program or contract
+  enforces.
 - **Never twice.** An order fires only by moving from *armed* to *firing* in
   a vault write that checks it is still armed; it is signed only by moving
   from *firing* to *sending* in another such write, which saves the
-  transaction's signature (or hashes) before anything is sent. A cancel, a
-  second trigger, a second process run or a lock in between makes that write
-  fail, and then nothing is sent. After a restart or a lock, a *firing* order
-  is armed again (nothing of it was signed) and a *sending* one is looked up
-  on chain by its saved signature, never sent again.
+  transaction's signature (or hash and nonce) before anything is sent. A
+  cancel, a second trigger or a lock in between makes that write fail, and
+  then nothing is sent. After a restart or a lock, a *firing* order is armed
+  again (nothing of it was signed) and a *sending* one is looked up on chain
+  by its saved signature, never sent again.
+- **One server per data folder.** A second Trade UI started on the same
+  `TRADE_UI_DATA_DIR` refuses to start (`trade-ui.pid` in the folder, kept
+  fresh while the server runs). Each vault write also holds a lock file and
+  goes through only if the file is still the one this server last read or
+  wrote; a vault changed by anything else is refused (`vault_changed`), never
+  overwritten. Each write is flushed to disk, the file and then its folder,
+  before it counts.
 - **Sends that do not fill.** A swap is all or nothing: on chain it fills at
-  or above its minimum, or fails and spends only the fee. A quote, build or
-  send that is refused, a swap that fails on chain (slippage) and a Solana
-  transaction whose blockhash expired unseen are all proven unfilled: the
-  order arms again and tries on the next trigger, up to three times, then it
-  is marked failed. A send the RPC did not answer is looked up on chain
-  first. An EVM transaction with no receipt after two minutes, or a Solana
+  or above its minimum, or fails and spends only the fee. Proof that a
+  signed transaction was *not* sent is narrow: a Solana preflight refusal
+  (the RPC's simulation failed it, code -32002 with its error), or an EVM
+  node rejecting it before its pool took it (nonce too low, fee too low,
+  not enough funds). Any other answer after a signed transaction left (a
+  timeout, an HTTP error, an "Internal error" body, "already known") may
+  hide a send that went out, so it is settled on chain like a send that
+  answered. Failures before anything is signed (a quote, a build, the router
+  down) do not count against the order: it stays armed and tries again on
+  later prices, after a pause that grows to 30 seconds. Signed tries proven
+  unfilled (refused, failed on chain, expired) count: after three the order
+  is marked failed. A Solana transaction counts as expired only 150 blocks
+  past its last valid block height, as seen by a node that has reached that
+  height. An EVM transaction with no receipt after two minutes, or a Solana
   one without a known expiry and not seen after three, is marked *check tx*:
   it may still land, so it is never retried by itself; arming it again asks
   you to check the explorer first.
+- **EVM nonces.** A retry after a send that may still be in the pool reuses
+  that send's nonce, so at most one of the two can be mined, and raises the
+  fee by a quarter when the first is still pending, so it replaces it. A
+  transaction the pool dropped frees its nonce for the next swap, and one
+  mined late fills the order instead of a new send.
 - **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell
   sells a share of the position, read from the chain when it fires: the
   levels placed together for a wallet share one position, so 50% then 50%
-  sells half, then the rest, and once it is all sold the other levels are
-  cancelled. A wallet that holds nothing fails the order without retrying.
+  sells half, then the rest. A level does not fire while another level of
+  its group is being sent; after each fill the wallet's balance is read, the
+  other levels are cancelled when nothing is left, and the last price is
+  judged again (a level the price ran through meanwhile fires then). A
+  wallet that holds nothing fails the order without retrying.
+- **The states**: *armed*, *firing* (claimed, nothing signed yet), *sending*
+  (signed, its signature saved), *filled*, *failed*, *cancelled*, and
+  *check tx* (sent, outcome not known).
 - **Alerts** (price or market cap, above or below) fire on the same feed, once,
   and are kept in the vault too: they need it unlocked as well. The browser
   shows them as a notification with a sound when it is open.

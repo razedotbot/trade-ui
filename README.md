@@ -352,16 +352,20 @@ They run on the Trade UI server (`server/orders/`), not in the browser:
 
 - **Trigger** — the API's live `token` channel, pushed after each trade
   (one WebSocket from the server, `server/market-feed.mjs`); nothing polls.
+  Only live prices count: while the socket is down no order fires.
 - **Execution** — the same quote → build → check → sign → send as a manual
   swap ([Swaps](#swaps)), on Solana and every EVM chain, with the order's
-  slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`).
+  slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`). The quote's price must be on
+  the order's side of the trigger (within the slippage), or nothing is signed.
 - **Never twice** — two compare-and-set writes in the vault: armed → firing,
-  then firing → sending, which saves the signature or hashes before anything
+  then firing → sending, which saves the signature or hash before anything
   is sent. After a restart, a sending order is looked up on chain, never
-  resent.
-- **Failures** — a send proven not to fill (refused, failed on chain,
-  expired) arms the order again, up to three tries; one that may still land
-  is marked *check tx* and waits for you.
+  resent. One server per data folder: a second one refuses to start.
+- **Failures** — a send proven not to fill (refused before the pool took it,
+  failed on chain, expired) arms the order again, up to three signed tries;
+  a quote or build that fails costs no try. Any other send error is settled
+  on chain; one that may still land is marked *check tx* and waits for you.
+  On EVM a retry reuses the nonce, so only one can be mined.
 - **The lock** — orders are kept encrypted in the vault and sign with its
   keys, so they run only while it is unlocked and the server runs. To leave
   them running, set auto-lock to *Never* on a server you trust.
