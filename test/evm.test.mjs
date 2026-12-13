@@ -16,6 +16,7 @@ import {
   describeRouterError,
   evmAddressOfKey,
   NATIVE,
+  PERMIT2,
   quoteQuery,
   rlp,
   signEip1559,
@@ -152,6 +153,35 @@ describe("what gets signed", () => {
     refused(QUOTE_SELL, edit(BUILD_SELL, (b) => { b.setupTransactions[0].data = `0xa9059cbb${b.setupTransactions[0].data.slice(10)}`; }), /not an approve call/);
     refused(QUOTE_SELL, edit(BUILD_SELL, (b) => { b.setupTransactions[0].to = SWAP_ROUTER; }), /another token/);
     refused(QUOTE_SELL, edit(BUILD_SELL, (b) => { b.setupTransactions[0].value = "1"; }), /approval with value/);
+  });
+
+  test("a sell through Permit2: the token approved to Permit2, Permit2 approving the router, each for at most the amount", () => {
+    const pad = (h) => h.replace(/^0x/, "").padStart(64, "0");
+    const amount = BigInt(QUOTE_SELL.inAmount);
+    const via = (edit = {}) => {
+      const b = structuredClone(BUILD_SELL);
+      const [approve] = b.setupTransactions;
+      b.spender = PERMIT2;
+      const token = edit.token ?? USDC;
+      b.setupTransactions = [
+        { ...approve, data: `0x095ea7b3${pad(edit.firstSpender ?? PERMIT2)}${pad((edit.first ?? amount).toString(16))}` },
+        { ...approve, to: edit.permit2 ?? PERMIT2,
+          data: `0x87517c45${pad(token)}${pad(edit.spender ?? SWAP_ROUTER)}${pad((edit.second ?? amount).toString(16))}${pad("6b1f1823")}` },
+      ];
+      if (edit.only) b.setupTransactions = b.setupTransactions.slice(0, 1);
+      return b;
+    };
+    assert.deepEqual(at(QUOTE_SELL, via()).map((t) => t.to), [USDC, PERMIT2, SWAP_ROUTER]);
+    const refused = (b, re) => assert.throws(() => at(QUOTE_SELL, b), re);
+    refused(via({ second: amount + 1n }), /above the amount/);
+    refused(via({ first: amount + 1n }), /above the amount/);
+    refused(via({ spender: V2_ROUTER }), /Permit2 approval to another spender/);
+    refused(via({ token: V2_ROUTER }), /Permit2 approval of another token/);
+    refused(via({ firstSpender: SWAP_ROUTER }), /approval to another spender/);
+    refused(via({ permit2: V2_ROUTER }), /another token/);
+    refused(via({ only: true }), /without its approval/);
+    // Permit2 as spender only when the build says so.
+    refused({ ...structuredClone(via()), spender: SWAP_ROUTER }, /approval to another spender|another token/);
   });
 
   test("a simulation that did not pass says why and signs nothing", () => {

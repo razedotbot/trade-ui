@@ -34,6 +34,10 @@ export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 /** A gas limit no swap of the router comes near; above it, refuse. */
 const GAS_CEILING = 5_000_000n;
 const APPROVE = "0x095ea7b3";
+/** Uniswap's Permit2, at the same address on every EVM chain. */
+export const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
+/** Permit2's approve(address token, address spender, uint160 amount, uint48 expiration). */
+const PERMIT2_APPROVE = "0x87517c45";
 /** The pool refused the transaction itself: it is not in it. */
 const POOL_REJECTED = /nonce too low|insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid sender/i;
 /** The pool has these bytes already: they went. */
@@ -231,7 +235,9 @@ function describeSimulation(sim) {
 /**
  * The build's transactions, checked before anything is signed: this wallet
  * and chain, the quote's amount and floor, approvals of the quote's input
- * token to the venue's router for at most the amount, the swap to that
+ * token to the venue's router for at most the amount (or, for a router that
+ * takes tokens through Permit2, the token approved to Permit2 and Permit2
+ * approving the router, each for at most the amount), the swap to that
  * router (or the wrapped-native contract) with the quote's value, a gas
  * limit, a simulation that passed.
  *
@@ -253,7 +259,8 @@ export function checkedTransactions(build, { quote, owner, chainId }) {
   const target = lower(quote.router);
   if (!isEvmAddress(target)) throw refuse("no router in the quote");
   // `spender` is null when nothing needs approving (a native input, a wrap or an unwrap).
-  if (build.spender != null && lower(build.spender) !== target) throw refuse("another spender");
+  const viaPermit2 = build.spender != null && lower(build.spender) === PERMIT2;
+  if (build.spender != null && lower(build.spender) !== target && !viaPermit2) throw refuse("another spender");
   const nativeIn = lower(quote.inputMint) === NATIVE;
   const approvals = Array.isArray(build.setupTransactions) ? build.setupTransactions : [];
   if (nativeIn && approvals.length) throw refuse("an approval for a native input");
@@ -269,17 +276,29 @@ export function checkedTransactions(build, { quote, owner, chainId }) {
     return { to: lower(tx.to), data: lower(tx.data), value: BigInt(tx.value), gas: BigInt(tx.gas) };
   };
 
+  const word = (data, i) => data.slice(10 + 64 * i, 10 + 64 * (i + 1));
+  const addressWord = (w) => (w.slice(0, 24) === "0".repeat(24) ? `0x${w.slice(24)}` : null);
   const out = approvals.map((a, i) => {
     const tx = one(a, `approval ${i + 1}`);
-    if (tx.to !== lower(quote.inputMint)) throw refuse("an approval of another token");
     if (tx.value !== 0n) throw refuse("an approval with value");
+    if (viaPermit2 && tx.to === PERMIT2) {
+      // Permit2 lets the router pull at most the amount of the input token.
+      if (tx.data.length !== 2 + 8 + 256 || !tx.data.startsWith(PERMIT2_APPROVE)) throw refuse("not a Permit2 approve call");
+      if (addressWord(word(tx.data, 0)) !== lower(quote.inputMint)) throw refuse("a Permit2 approval of another token");
+      if (addressWord(word(tx.data, 1)) !== target) throw refuse("a Permit2 approval to another spender");
+      if (BigInt(`0x${word(tx.data, 2)}`) > amountIn) throw refuse("an approval above the amount");
+      return tx;
+    }
+    if (tx.to !== lower(quote.inputMint)) throw refuse("an approval of another token");
     // approve(address spender, uint256 amount): selector + two words.
     if (tx.data.length !== 2 + 8 + 128 || !tx.data.startsWith(APPROVE)) throw refuse("not an approve call");
-    const spender = `0x${tx.data.slice(10 + 24, 10 + 64)}`;
-    if (tx.data.slice(10, 10 + 24) !== "0".repeat(24) || spender !== target) throw refuse("an approval to another spender");
-    if (BigInt(`0x${tx.data.slice(74)}`) > amountIn) throw refuse("an approval above the amount");
+    const spender = addressWord(word(tx.data, 0));
+    if (spender !== (viaPermit2 ? PERMIT2 : target)) throw refuse("an approval to another spender");
+    if (BigInt(`0x${word(tx.data, 1)}`) > amountIn) throw refuse("an approval above the amount");
     return tx;
   });
+  // Through Permit2, the router can pull nothing unless Permit2 says so.
+  if (viaPermit2 && approvals.length && !out.some((tx) => tx.to === PERMIT2)) throw refuse("a Permit2 route without its approval");
   const swap = one(build.swapTransaction, "swap");
   if (swap.to !== target) throw refuse("a swap to another contract");
   if (swap.value !== (nativeIn ? amountIn : 0n)) throw refuse("a swap with another value");
