@@ -21,7 +21,7 @@ import { Vault } from "../server/vault.mjs";
 import { QuoteBook } from "../server/quotes.mjs";
 import { createMarketFeed, tokenKey } from "../server/market-feed.mjs";
 import { createOrderEngine, provenNotSent } from "../server/orders/engine.mjs";
-import { createEvm } from "../server/evm.mjs";
+import { createEvm, checkedTransactions, PERMIT2 } from "../server/evm.mjs";
 import { createSolana, SolanaError } from "../server/solana.mjs";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 
@@ -829,3 +829,27 @@ describe("N3: a pinned retry of an EVM sell uses the swap's own nonce", () => {
   });
 });
 
+describe("P: Permit2 allowances are short-lived", () => {
+  test("an expiration past 30 minutes (here: never) is refused; the router's own (a minute) passes", () => {
+    const QUOTE_SELL = fixture("evm-quote-sell.json");
+    const owner = `0x${"11".repeat(20)}`;
+    const pad = (h) => h.replace(/^0x/, "").padStart(64, "0");
+    const amount = BigInt(QUOTE_SELL.inAmount);
+    const build = (expiration) => {
+      const b = structuredClone(fixture("evm-swap-sell.json"));
+      const [approve] = b.setupTransactions;
+      b.spender = PERMIT2;
+      b.setupTransactions = [
+        { ...approve, data: `0x095ea7b3${pad(PERMIT2)}${pad(amount.toString(16))}` },
+        { ...approve, to: PERMIT2, data: `0x87517c45${pad(QUOTE_SELL.inputMint)}${pad(QUOTE_SELL.router)}${pad(amount.toString(16))}${pad(expiration.toString(16))}` },
+      ];
+      for (const tx of [...b.setupTransactions, b.swapTransaction]) tx.from = owner;
+      return b;
+    };
+    const now = Date.now();
+    const at = (exp) => checkedTransactions(build(exp), { quote: QUOTE_SELL, owner, chainId: 8453, now });
+    assert.throws(() => at(2n ** 48n - 1n), /lasts too long/);
+    assert.throws(() => at(BigInt(Math.floor(now / 1000) + 31 * 60)), /lasts too long/);
+    assert.equal(at(BigInt(Math.floor(now / 1000) + 60)).length, 3);
+  });
+});

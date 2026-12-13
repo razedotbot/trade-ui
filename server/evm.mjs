@@ -38,6 +38,8 @@ const APPROVE = "0x095ea7b3";
 export const PERMIT2 = "0x000000000022d473030f116ddee9f6b43ac78ba3";
 /** Permit2's approve(address token, address spender, uint160 amount, uint48 expiration). */
 const PERMIT2_APPROVE = "0x87517c45";
+/** The longest Permit2 allowance this Trade UI signs: 30 minutes from now (the router's own last about a minute). */
+export const PERMIT2_MAX_EXPIRY_S = 30 * 60;
 /** The pool refused the transaction itself: it is not in it. */
 const POOL_REJECTED = /insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid sender/i;
 /**
@@ -243,13 +245,14 @@ function describeSimulation(sim) {
  * and chain, the quote's amount and floor, approvals of the quote's input
  * token to the venue's router for at most the amount (or, for a router that
  * takes tokens through Permit2, the token approved to Permit2 and Permit2
- * approving the router, each for at most the amount), the swap to that
+ * approving the router, each for at most the amount, the latter expiring
+ * within PERMIT2_MAX_EXPIRY_S), the swap to that
  * router (or the wrapped-native contract) with the quote's value, a gas
  * limit, a simulation that passed.
  *
  * @returns {Array<{ to: string, data: string, value: bigint, gas: bigint }>}
  */
-export function checkedTransactions(build, { quote, owner, chainId }) {
+export function checkedTransactions(build, { quote, owner, chainId, now = Date.now() }) {
   const refuse = (why) => new EvmError("bad_build", `The EVM router built something this Trade UI does not sign (${why})`);
   if (!build || typeof build !== "object") throw refuse("no body");
   if (build.chainId !== chainId || build.quoteId !== quote.quoteId) throw refuse("another quote or chain");
@@ -293,6 +296,10 @@ export function checkedTransactions(build, { quote, owner, chainId }) {
       if (addressWord(word(tx.data, 0)) !== lower(quote.inputMint)) throw refuse("a Permit2 approval of another token");
       if (addressWord(word(tx.data, 1)) !== target) throw refuse("a Permit2 approval to another spender");
       if (BigInt(`0x${word(tx.data, 2)}`) > amountIn) throw refuse("an approval above the amount");
+      // A short-lived allowance only: one the swap uses at once, not a pull
+      // right the router keeps if the swap never happens.
+      const expiration = BigInt(`0x${word(tx.data, 3)}`);
+      if (expiration > BigInt(Math.floor(now / 1000) + PERMIT2_MAX_EXPIRY_S)) throw refuse("a Permit2 approval that lasts too long");
       return tx;
     }
     if (tx.to !== lower(quote.inputMint)) throw refuse("an approval of another token");

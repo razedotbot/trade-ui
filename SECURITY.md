@@ -59,7 +59,15 @@ same browser…) and what they get.
   one: this wallet and chain, the quote's amount and minimum, approvals only
   of the input token, only to the venue's router named in the quote and for
   at most the amount, the swap to that router with the quote's value, and a
-  bounded gas limit; (3) a SOL
+  bounded gas limit. A router that takes tokens through Uniswap's Permit2
+  (the same contract on every chain) gets two approvals instead: the input
+  token approved to Permit2 for at most the amount, then Permit2 allowing
+  only the quote's router to move at most the amount of that token, expiring
+  within 30 minutes (the router asks for about a minute). Approving the
+  token to Permit2 replaces any allowance another app had given Permit2 for
+  that token in this wallet (often unlimited), so that app may ask for its
+  approval again. The server never signs Permit2 messages (EIP-712 permits);
+  (3) a SOL
   transfer it builds itself; and (4) a launch the router's launch routes
   (`RAZE_ROUTER_BASE/launch`) have just built for the wallets the password
   confirmed: on Solana only the empty signature slots, each of which must be
