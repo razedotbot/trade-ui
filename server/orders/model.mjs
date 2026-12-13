@@ -38,9 +38,10 @@
  *     EXPIRY_MARGIN_BLOCKS (solana.mjs) on an RPC that has seen it; on EVM a
  *     known pool rejection, a revert, or its nonce taken by another
  *     transaction. Anything else is settled on chain, never re-sent.
- *   - An EVM retry after a swap that may still be in the pool signs the new
- *     swap on that swap's own nonce (`pin`), so at most one can land; each
- *     swap pinned to it stays in view, and whichever lands fills the order.
+ *   - EVM: every swap of an order is pinned to one nonce (`pin`) from the
+ *     moment it is saved, and a retry signs on that nonce or not at all, so
+ *     at most one can land. Whether one landed, or the nonce went to
+ *     another transaction, is decided by one rule, `nonceVerdict` below.
  *   - The router's price must be on the right side of the trigger
  *     (`fillPriceOk`): a stale or outlier tick never trades at market.
  *   - MAX_ATTEMPTS counts tries that signed; a try that signed nothing
@@ -172,6 +173,84 @@ export function fillPriceOk(order, quote, { coinUsd, coinDecimals, tokenDecimals
   const slip = order.slippageBps / 10_000;
   const ok = direction(order.kind) === "lte" ? priceUsd <= limitUsd * (1 + slip) : priceUsd >= limitUsd * (1 - slip);
   return { ok, priceUsd, limitUsd };
+}
+
+/**
+ * EVM: blocks a nonce must have been seen used, with none of the order's
+ * swaps on chain, before it counts as taken by another transaction.
+ */
+export const NONCE_CONFIRM_BLOCKS = 5;
+
+/**
+ * An order's EVM pin, `{ nonce, sends: [{ hash, tx }], fee, usedAt }`: the
+ * swap's own nonce and every swap the order ever signed on it (older pins,
+ * from 0.4.1 and 0.4.2, are read into this shape). Null when there is none.
+ */
+export function pinOf(o) {
+  const p = o?.pin;
+  if (p && Array.isArray(p.sends)) return p;
+  if (p && p.prevHash) {
+    return {
+      nonce: String(p.prevNonce ?? p.nonce),
+      sends: [{ hash: p.prevHash, tx: p.prevTx ?? null }, ...(p.earlier ?? [])],
+      fee: p.fee ?? null,
+      usedAt: p.usedAt ?? null,
+    };
+  }
+  // A send saved before pins were kept: its swap's nonce, if it is known.
+  if (o?.chain !== "sol" && o?.tx?.id && o.tx.nonce != null) {
+    const nonce = (BigInt(o.tx.nonce) + BigInt(o.tx.approvals?.length ?? 0)).toString();
+    return { nonce, sends: [{ hash: o.tx.id, tx: o.tx }], fee: o.tx.fee ?? null, usedAt: null };
+  }
+  return null;
+}
+
+/**
+ * THE rule for an EVM order's nonce: has one of its swaps landed, can one
+ * still land, or did another transaction take the nonce. Every place that
+ * decides it (a send error, settling a send, a retry, an order armed again
+ * by hand, a restart) reads the chain with evm.nonceSnapshot and asks this.
+ *
+ * `snap`: one batch from one node, read in this order: its block number,
+ * the wallet's mined nonce count, then the receipt and pool state of every
+ * swap in the pin (`{ batch, block, mined, sends: [{ hash, state, block }] }`,
+ * state confirmed | reverted | pending | gone). Reading the count before the
+ * receipts means a swap mined in between shows as mined, never as a used
+ * nonce with no receipt.
+ *
+ * → `{ verdict }`:
+ *   - landed (`send`, `block`): one of its swaps is mined: the order filled.
+ *   - reverted: one of its swaps is mined and reverted: it used the nonce,
+ *     so none can land; proven unfilled.
+ *   - pending / open: the nonce is still free; one of its swaps is in the
+ *     pool (pending) or none is known (open). A retry replaces it on the same
+ *     nonce, with a higher fee.
+ *   - taken: the nonce is used and none of its swaps is on chain, on a read
+ *     NONCE_CONFIRM_BLOCKS after the nonce was first seen used (`usedAt`),
+ *     from a node at that block or later. Only this proves no swap of it can
+ *     land.
+ *   - wait (`usedAt`): anything less certain (the nonce used but not long
+ *     enough ago, a read that was not one batch, a swap not looked up).
+ *     The caller reads again later; if it must stop, the order is `unknown`
+ *     and keeps its pin. Never armed without it.
+ */
+export function nonceVerdict(pin, snap, confirmBlocks = NONCE_CONFIRM_BLOCKS) {
+  const nonce = BigInt(pin.nonce);
+  const states = new Map((snap?.sends ?? []).map((s) => [s.hash, s]));
+  for (const s of pin.sends) {
+    const st = states.get(s.hash);
+    if (st?.state === "confirmed") return { verdict: "landed", send: s, block: st.block ?? null };
+  }
+  for (const s of pin.sends) if (states.get(s.hash)?.state === "reverted") return { verdict: "reverted", send: s };
+  const usedAt = pin.usedAt ?? null;
+  if (pin.sends.some((s) => !states.has(s.hash)) || snap?.mined == null) return { verdict: "wait", usedAt };
+  if (BigInt(snap.mined) <= nonce) {
+    return { verdict: pin.sends.some((s) => states.get(s.hash).state === "pending") ? "pending" : "open" };
+  }
+  if (!snap.batch || !Number.isInteger(snap.block)) return { verdict: "wait", usedAt };
+  const first = usedAt ?? snap.block;
+  if (snap.block >= first + confirmBlocks) return { verdict: "taken" };
+  return { verdict: "wait", usedAt: first };
 }
 
 /** The swap of an order: what it pays with and what it receives. */

@@ -368,6 +368,38 @@ export function createEvm(config, deps = {}) {
     return j?.result;
   }
 
+  /**
+   * Several calls in one JSON-RPC batch: one request, so (behind a load
+   * balancer, as a rule) one node answers them all, in order. → the results.
+   */
+  async function rpcBatch(chain, calls, timeout = 15_000) {
+    let r;
+    try {
+      r = await doFetch(rpcUrls(chain).http, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(calls.map(([method, params], i) => ({ jsonrpc: "2.0", id: i + 1, method, params }))),
+        redirect: "error",
+        signal: AbortSignal.timeout(timeout),
+      });
+    } catch {
+      throw new EvmError("rpc", `The ${chain} RPC is unreachable`);
+    }
+    let j;
+    try {
+      j = await r.json();
+    } catch {
+      throw new EvmError("rpc", `The ${chain} RPC answered ${r.status}`);
+    }
+    if (!Array.isArray(j)) throw new EvmError("rpc", `The ${chain} RPC does not answer batches`);
+    const byId = new Map(j.map((x) => [x?.id, x]));
+    return calls.map((_, i) => {
+      const x = byId.get(i + 1);
+      if (!x || x.error) throw new EvmError("rpc", `${chain} RPC: ${x?.error?.message || "no answer in the batch"}`, 422);
+      return x.result;
+    });
+  }
+
   /** A GET with `query`, or a POST of `body`. */
   async function router(path, { query, body } = {}) {
     const headers = { accept: "application/json" };
@@ -440,12 +472,17 @@ export function createEvm(config, deps = {}) {
       let start;
       if (pinned != null) {
         // The order engine retrying a swap that may still be in the pool: the
-        // new swap (the last transaction) takes the same nonce, so at most one
-        // of the two can land; approvals the new build still needs go right
-        // before it. Never below what the chain has mined.
+        // new swap (the last transaction) takes exactly the pinned nonce, so at
+        // most one of them can land; approvals the new build still needs go
+        // right before it. If that is no longer possible (the chain mined
+        // past it since the engine looked), nothing is signed: the engine
+        // looks again (orders/model.mjs nonceVerdict).
         const mined = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "latest"]));
         const want = BigInt(pinned) - BigInt(txs.length - 1);
-        start = want > mined ? want : mined;
+        if (want < mined) {
+          throw new EvmError("nonce_moved", "The chain moved past its pinned nonce since it was checked: looking again before any send", 409);
+        }
+        start = want;
       } else {
         start = pending > known ? pending : known;
         if (known > pending) {
@@ -669,25 +706,30 @@ export function createEvm(config, deps = {}) {
     },
 
     /**
-     * Where a sent transaction stands: `confirmed` or `reverted` (a receipt),
-     * `pending` (the RPC knows it, no receipt yet) or `gone` (unknown to the
-     * RPC: dropped, or never received).
+     * What the order engine needs to judge a pinned nonce, in one batch read
+     * in this order: the node's block number, `address`'s mined nonce count,
+     * then each hash's receipt and pool entry. → `{ batch: true, block,
+     * mined, sends: [{ hash, state, block }] }`, state confirmed | reverted |
+     * pending (in the pool) | gone (unknown to the node).
      */
-    async txState(chain, hash) {
+    async nonceSnapshot(chain, address, hashes) {
       if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
-      const rc = await rpc(chain, "eth_getTransactionReceipt", [hash]);
-      if (rc) {
-        const block = rc.blockNumber ? Number(BigInt(rc.blockNumber)) : null;
-        return { state: rc.status === "0x1" ? "confirmed" : "reverted", block };
-      }
-      const tx = await rpc(chain, "eth_getTransactionByHash", [hash]);
-      return { state: tx ? "pending" : "gone" };
-    },
-
-    /** How many transactions of `address` the chain has mined (`latest`) or holds (`pending`). */
-    async nonceCount(chain, address, tag = "latest") {
-      if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
-      return BigInt(await rpc(chain, "eth_getTransactionCount", [address, tag]));
+      if (!isEvmAddress(address)) throw bad("Bad address");
+      const calls = [
+        ["eth_blockNumber", []],
+        ["eth_getTransactionCount", [address, "latest"]],
+        ...hashes.map((h) => ["eth_getTransactionReceipt", [h]]),
+        ...hashes.map((h) => ["eth_getTransactionByHash", [h]]),
+      ];
+      const out = await rpcBatch(chain, calls);
+      const sends = hashes.map((hash, i) => {
+        const rc = out[2 + i];
+        if (rc) {
+          return { hash, state: rc.status === "0x1" ? "confirmed" : "reverted", block: rc.blockNumber ? Number(BigInt(rc.blockNumber)) : null };
+        }
+        return { hash, state: out[2 + hashes.length + i] ? "pending" : "gone", block: null };
+      });
+      return { batch: true, block: Number(BigInt(out[0])), mined: BigInt(out[1]).toString(), sends };
     },
 
     /**

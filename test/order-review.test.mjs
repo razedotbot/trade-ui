@@ -132,7 +132,7 @@ function fakeSolana({ balance = 1000n } = {}) {
   return s;
 }
 
-async function setup({ solana = fakeSolana(), evm = null, quotes, feed = fakeFeed(), vault, evmConfirmTimeoutMs = 2000 } = {}) {
+async function setup({ solana = fakeSolana(), evm = null, quotes, feed = fakeFeed(), vault, evmConfirmTimeoutMs = 2000, nonceWaitMs = 2000 } = {}) {
   const v = vault ?? new Vault({ dir, kdf: KDF });
   if (!vault) {
     await v.create(PW);
@@ -145,10 +145,20 @@ async function setup({ solana = fakeSolana(), evm = null, quotes, feed = fakeFee
   const q = quotes ?? fakeQuotes(price);
   const engine = createOrderEngine({
     vault: v, feed, solana, quotes: q, evm: evm ?? {}, chains: CHAINS, maxSlippageBps: 5000,
-    confirmPollMs: 1, rearmDelayMs: 0, log: () => {}, evmConfirmTimeoutMs,
+    confirmPollMs: 1, rearmDelayMs: 0, log: () => {}, evmConfirmTimeoutMs, nonceWaitMs,
   });
   await engine.resume();
-  return { vault: v, feed, quotes: q, solana, engine, sol, ev };
+  /** The server stops and starts again on the same vault. */
+  const restart = async (opts = {}) => {
+    engine.lock();
+    const again = createOrderEngine({
+      vault: v, feed, solana, quotes: q, evm: evm ?? {}, chains: CHAINS, maxSlippageBps: 5000,
+      confirmPollMs: 1, rearmDelayMs: 0, log: () => {}, evmConfirmTimeoutMs, nonceWaitMs, ...opts,
+    });
+    await again.resume();
+    return again;
+  };
+  return { vault: v, feed, quotes: q, solana, engine, sol, ev, restart };
 }
 
 const byKind = (engine) => Object.fromEntries(engine.list().map((o) => [`${o.kind}:${o.share ?? ""}:${o.trigger.value}`, o]));
@@ -190,6 +200,35 @@ function decodeTx(raw) {
  * "drop": the RPC errors and the pool never got it); `mine` mines what is
  * in the pool when receipts are asked for.
  */
+/**
+ * A fake node's batches: one node answers the calls in order, as a real
+ * batch does. eth_blockNumber: each read is a new block (the chain moves on
+ * while the engine looks).
+ */
+function withBatches(single, node) {
+  node.block = node.block ?? 100;
+  const one = async (url, call) => {
+    if (call.method === "eth_blockNumber") {
+      node.block += 1;
+      return { jsonrpc: "2.0", id: call.id, result: `0x${node.block.toString(16)}` };
+    }
+    const r = await single(url, { body: JSON.stringify(call) });
+    return { ...(await r.json()), id: call.id };
+  };
+  return async (url, init) => {
+    if (!url.startsWith("http://rpc/") || !init?.body) return single(url, init);
+    const body = JSON.parse(init.body);
+    if (Array.isArray(body)) {
+      if (node.noBatches) return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batch requests are not supported" } }));
+      const out = [];
+      for (const c of body) out.push(await one(url, c));
+      return new Response(JSON.stringify(out));
+    }
+    if (body.method === "eth_blockNumber") return new Response(JSON.stringify(await one(url, body)));
+    return single(url, init);
+  };
+}
+
 function evmBench({ answer = () => "ok", mine = true } = {}) {
   const QUOTE = fixture("evm-quote-buy.json");
   const BUILD = fixture("evm-swap-buy.json");
@@ -203,7 +242,7 @@ function evmBench({ answer = () => "ok", mine = true } = {}) {
     for (const x of nonces) if (x === n) n += 1n;
     return n;
   };
-  const fetch = async (url, init) => {
+  const fetch = withBatches(async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : null;
     const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
     const err = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message } }));
@@ -247,7 +286,7 @@ function evmBench({ answer = () => "ok", mine = true } = {}) {
       return new Response(JSON.stringify(x));
     }
     return new Response("{}", { status: 404 });
-  };
+  }, b);
   b.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
     evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
   return b;
@@ -667,13 +706,26 @@ describe("F10: Solana expiry on a load-balanced RPC", () => {
 function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}) {
   const QUOTE = fixture(sell ? "evm-quote-sell.json" : "evm-quote-buy.json");
   const BUILD = fixture(sell ? "evm-swap-sell.json" : "evm-swap-buy.json");
-  const n = { QUOTE, pool: new Map(), mined: new Map(), sends: [], answers: [], minedCount: 0n, allowance: false, walletAddr: null, tokenBalance: 5000000n, mineIf };
+  const n = { QUOTE, pool: new Map(), mined: new Map(), sends: [], answers: [], minedCount: 0n, allowance: false, walletAddr: null, tokenBalance: 5000000n, mineIf, lag: 0, onLatest: null };
   const pendingCount = () => {
     let c = n.minedCount;
     for (const x of [...n.pool.values()].map((t) => t.nonce).sort((a, b) => (a < b ? -1 : 1))) if (x === c) c += 1n;
     return c;
   };
-  const mineOne = (h, t) => { n.pool.delete(h); n.mined.set(h, t); n.minedCount += 1n; if (t.data.startsWith("0x095ea7b3")) n.allowance = true; };
+  const mineOne = (h, t) => {
+    n.pool.delete(h);
+    n.mined.set(h, { ...t, minedAt: n.block });
+    n.minedCount += 1n;
+    if (t.data.startsWith("0x095ea7b3")) n.allowance = true;
+  };
+  /** Mine `h` now (any other transaction on its nonce leaves the pool). */
+  n.mineHash = (h) => {
+    const t = n.pool.get(h);
+    for (const [k, x] of n.pool) if (x.nonce === t.nonce) n.pool.delete(k);
+    mineOne(h, t);
+  };
+  /** What a node `lag` blocks behind shows of a mined transaction: nothing yet. */
+  const shown = (h) => n.mined.has(h) && n.block >= n.mined.get(h).minedAt + n.lag;
   const mine = () => {
     for (;;) {
       const e = [...n.pool].find(([, t]) => t.nonce === n.minedCount);
@@ -681,14 +733,16 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
       mineOne(e[0], e[1]);
     }
   };
-  const fetch = async (url, init) => {
+  const fetch = withBatches(async (url, init) => {
     const body = init?.body ? JSON.parse(init.body) : null;
     const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
     const err = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message } }));
     if (url.startsWith("http://rpc/")) {
       const [p0] = body.params ?? [];
       switch (body.method) {
-        case "eth_getTransactionCount": return ok(`0x${(body.params[1] === "pending" ? pendingCount() : n.minedCount).toString(16)}`);
+        case "eth_getTransactionCount":
+          if (body.params[1] !== "pending" && n.onLatest) { const f = n.onLatest; n.onLatest = null; f(); }
+          return ok(`0x${(body.params[1] === "pending" ? pendingCount() : n.minedCount).toString(16)}`);
         case "eth_sendRawTransaction": {
           const t = decodeTx(p0);
           n.sends.push(t);
@@ -708,10 +762,11 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
           n.answers.push(a);
           if (a === "ok") return ok(t.hash);
           if (a.startsWith("mine:")) { mineOne(t.hash, t); return err(a.slice(5)); }
+          if (a === "mined") { mineOne(t.hash, t); return ok(t.hash); }
           return err(a);
         }
-        case "eth_getTransactionReceipt": mine(); return ok(n.mined.has(p0) ? { status: "0x1", blockNumber: "0x10" } : null);
-        case "eth_getTransactionByHash": return ok(n.pool.has(p0) || n.mined.has(p0) ? { hash: p0 } : null);
+        case "eth_getTransactionReceipt": mine(); return ok(shown(p0) ? { status: "0x1", blockNumber: `0x${n.mined.get(p0).minedAt.toString(16)}` } : null);
+        case "eth_getTransactionByHash": return ok(n.pool.has(p0) || shown(p0) ? { hash: p0 } : null);
         case "eth_call": {
           const d = body.params[0].data;
           if (d === "0x313ce567") return ok(`0x${(6).toString(16).padStart(64, "0")}`);
@@ -734,7 +789,7 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
       return new Response(JSON.stringify(x));
     }
     return new Response("{}", { status: 404 });
-  };
+  }, n);
   n.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
     evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
   return n;
@@ -878,5 +933,170 @@ describe("P: Permit2 allowances are short-lived", () => {
     assert.throws(() => at(2n ** 48n - 1n), /lasts too long/);
     assert.throws(() => at(BigInt(Math.floor(now / 1000) + 31 * 60)), /lasts too long/);
     assert.equal(at(BigInt(Math.floor(now / 1000) + 60)).length, 3);
+  });
+});
+
+// ── v0.4.2 re-check: R1, R2, and the nonce rule as one ─────────────────────
+
+/** An EVM limit buy whose first swap the pool takes while the RPC answers a timeout: it ends `unknown`. */
+async function stuckBuy({ answer, ...opts } = {}) {
+  const n = evmNode({ mineIf: () => false, answer: answer ?? ((t, i) => (i === 1 ? "request timed out" : "ok")) });
+  const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 60, ...opts });
+  const USDC = await evmLimitBuyOn(s, n);
+  s.feed.tick("base", USDC, 0.99);
+  await idle(s.engine);
+  const [o] = s.engine.list();
+  assert.equal(o.status, "unknown", "no receipt: unknown");
+  return { n, s, o, USDC, s1: [...n.pool.keys()][0] };
+}
+
+describe("R1: a swap mined while the engine looks is seen as mined, not as a used nonce", () => {
+  test("armed again by hand; S1 is mined right as the nonce count is read: filled by S1, nothing more sent", async () => {
+    const { n, s, o, USDC, s1 } = await stuckBuy();
+    // The block with S1 comes in during the look, right as the mined count is
+    // read; from then on blocks have room for anything sent.
+    n.onLatest = () => { n.mineHash(s1); n.mineIf = () => true; };
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(ourSwaps(n).length, 1, "one buy for one order");
+    assert.equal(n.sends.length, 1, "nothing sent after S1");
+    const done = s.engine.list()[0];
+    assert.equal(done.status, "filled");
+    assert.equal(done.fill.id, s1);
+  });
+});
+
+describe("R2: the order's latest swap is looked up too, and a lagging node is waited for", () => {
+  test("S2 replaces S1 and is mined; the node answering lags 3 blocks: no third swap, filled by S2", async () => {
+    const { n, s, o, USDC } = await stuckBuy({ answer: (t, i) => (i === 1 ? "request timed out" : i === 2 ? "mined" : "ok") });
+    n.lag = 3;
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(n.sends.length, 2, "S1, then S2 on the same nonce: no third");
+    assert.equal(n.sends[1].nonce, 0n);
+    assert.equal(ourSwaps(n).length, 1);
+    const done = s.engine.list()[0];
+    assert.equal(done.status, "filled");
+    assert.equal(done.fill.id, n.sends[1].hash);
+  });
+});
+
+describe("R: restart and re-arm by hand under the same rule", () => {
+  test("restart while sending: S1 was mined, the node lags; the new server finds S1, sends nothing", async () => {
+    const n = evmNode({ mineIf: () => false, answer: (t, i) => (i === 1 ? "request timed out" : "ok") });
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 10_000 });
+    const USDC = await evmLimitBuyOn(s, n);
+    s.feed.tick("base", USDC, 0.99);
+    await until(() => n.sends.length === 1 && s.engine.list()[0].status === "sending", "S1 sent");
+    n.lag = 3;
+    n.mineHash(n.sends[0].hash);
+    const again = await s.restart({ evmConfirmTimeoutMs: 60 });
+    await idle(again);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(again);
+    assert.equal(n.sends.length, 1, "nothing sent again");
+    assert.equal(again.list()[0].status, "filled");
+    assert.equal(again.list()[0].fill.id, n.sends[0].hash);
+  });
+
+  test("restart while sending: another transaction took the nonce; once that holds blocks later, the order buys once on the next nonce (the other side; held on 0.4.2 too)", async () => {
+    const n = evmNode({ mineIf: () => false, answer: (t, i) => (i === 1 ? "foreign:request timed out" : "ok") });
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 10_000 });
+    const USDC = await evmLimitBuyOn(s, n);
+    s.feed.tick("base", USDC, 0.99);
+    await until(() => n.sends.length === 1 && s.engine.list()[0].status === "sending", "S1 sent");
+    n.mineIf = () => true;
+    const again = await s.restart({ evmConfirmTimeoutMs: 60 });
+    await idle(again);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(again);
+    assert.equal(ourSwaps(n).length, 1, "one buy");
+    assert.equal(ourSwaps(n)[0].nonce, 1n);
+    assert.equal(again.list()[0].status, "filled");
+  });
+
+  test("armed again by hand after S1 was mined, the node lags: it waits for the node, finds S1, sends nothing", async () => {
+    const { n, s, o, USDC, s1 } = await stuckBuy();
+    n.lag = 3;
+    n.mineHash(s1);
+    n.mineIf = () => true;
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(n.sends.length, 1);
+    assert.equal(s.engine.list()[0].status, "filled");
+    assert.equal(s.engine.list()[0].fill.id, s1);
+  });
+
+  test("armed again by hand, the nonce is used, and the RPC cannot answer one batch: not sure, so unknown again, nothing sent", async () => {
+    const { n, s, o, USDC, s1 } = await stuckBuy({ nonceWaitMs: 30 });
+    n.lag = 1000; // S1 never shows on this node
+    n.noBatches = true;
+    n.mineHash(s1);
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(n.sends.length, 1, "nothing sent");
+    const u = s.engine.list()[0];
+    assert.equal(u.status, "unknown");
+    assert.deepEqual(u.pin.sends.map((x) => x.hash), [s1], "the pin is kept");
+  });
+
+  test("the pin keeps every swap sent on its nonce: after ten replacements the first one lands, and fills the order", async () => {
+    const { n, s, o, USDC, s1 } = await stuckBuy();
+    const first = n.pool.get(s1);
+    let id = o.id;
+    for (let i = 0; i < 10; i++) {
+      await s.engine.rearm(id, { confirmUnknown: true });
+      await idle(s.engine);
+      assert.equal(s.engine.list()[0].status, "unknown", `replacement ${i + 1} still pending`);
+    }
+    assert.equal(n.sends.length, 11);
+    assert.ok(n.sends.every((x) => x.nonce === 0n), "all on nonce 0");
+    assert.equal(s.engine.list()[0].pin.sends.length, 11);
+    // The very first swap is the one that gets mined (another node's pool kept it).
+    for (const k of [...n.pool.keys()]) n.pool.delete(k);
+    n.pool.set(s1, first);
+    n.mineHash(s1);
+    await s.engine.rearm(id, { confirmUnknown: true });
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(n.sends.length, 11, "nothing more sent");
+    assert.equal(s.engine.list()[0].status, "filled");
+    assert.equal(s.engine.list()[0].fill.id, s1);
+  });
+});
+
+describe("R: the nonce rule, as one table", () => {
+  test("landed, reverted, pending, open, wait and taken, from one node's batch (count first, every swap of the pin)", async () => {
+    const { nonceVerdict, pinOf, NONCE_CONFIRM_BLOCKS: K } = await import("../server/orders/model.mjs");
+    const pin = { nonce: "7", sends: [{ hash: "0xa", tx: { id: "0xa" } }, { hash: "0xb", tx: { id: "0xb" } }], fee: null, usedAt: null };
+    const snap = (mined, a, b, extra = {}) => ({ batch: true, block: 100, mined: String(mined), sends: [{ hash: "0xa", state: a }, { hash: "0xb", state: b }], ...extra });
+    const v = (p, sn) => nonceVerdict(p, sn).verdict;
+    // One of them on chain: that one decides, whatever the count.
+    assert.equal(v(pin, snap(8, "gone", "confirmed")), "landed");
+    assert.equal(nonceVerdict(pin, snap(8, "confirmed", "gone")).send.hash, "0xa", "the oldest counts too");
+    assert.equal(v(pin, snap(8, "reverted", "gone")), "reverted");
+    // The nonce still free: in the pool, or not known.
+    assert.equal(v(pin, snap(7, "gone", "pending")), "pending");
+    assert.equal(v(pin, snap(7, "gone", "gone")), "open");
+    // The nonce used, none of them on chain: only blocks later, on one batch.
+    const w = nonceVerdict(pin, snap(8, "gone", "gone"));
+    assert.deepEqual(w, { verdict: "wait", usedAt: 100 });
+    assert.equal(v({ ...pin, usedAt: 100 }, snap(8, "gone", "gone", { block: 100 + K - 1 })), "wait");
+    assert.equal(v({ ...pin, usedAt: 100 }, snap(8, "gone", "gone", { block: 100 + K })), "taken");
+    assert.equal(v({ ...pin, usedAt: 100 }, snap(8, "gone", "gone", { block: 100 + K, batch: false })), "wait", "not one node: never sure");
+    // A swap of the pin not looked up: never sure either.
+    assert.equal(v({ ...pin, usedAt: 100 }, { batch: true, block: 200, mined: "8", sends: [{ hash: "0xa", state: "gone" }] }), "wait");
+    // Pins of 0.4.1 and 0.4.2 read into the one shape, the swap's own nonce.
+    const old = pinOf({ chain: "base", pin: { nonce: "1", prevHash: "0xb", prevNonce: "2", fee: null, prevTx: { id: "0xb" }, earlier: [{ hash: "0xa", tx: { id: "0xa" } }] } });
+    assert.deepEqual([old.nonce, old.sends.map((x) => x.hash)], ["2", ["0xb", "0xa"]]);
   });
 });

@@ -24,8 +24,11 @@
  * saved signature or hash and never sent again. A send whose answer does not
  * prove it never left (see `provenNotSent`) is settled on chain too: it arms
  * again only once the chain shows it cannot land (Solana: expired past
- * EXPIRY_MARGIN_BLOCKS; EVM: its nonce taken by another transaction), and an
- * EVM retry of one that may still be in the pool reuses its nonce.
+ * EXPIRY_MARGIN_BLOCKS). EVM: every swap of an order joins its pin (one
+ * nonce, every swap signed on it) before it is sent, a retry signs on that
+ * nonce or not at all, and whether a swap landed or the nonce went to
+ * another transaction is decided in one place, `resolveNonce`, by the rule
+ * in model.mjs `nonceVerdict`; in doubt the order is `unknown`, pin kept.
  *
  * Before signing, the router's quote must trade on the right side of the
  * trigger (model.mjs `fillPriceOk`), priced with the chain's coin from the
@@ -41,7 +44,7 @@ import { EventEmitter } from "node:events";
 import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
 import {
   FINAL, MAX_ATTEMPTS, NATIVE_COINS, OrderError, backoffMs, checkOrderRequest, fillPriceOk, groupSold,
-  isBuy, metricOf, publicOrder, sellAmount, siblingInFlight, swapSides, triggers,
+  isBuy, metricOf, nonceVerdict, pinOf, publicOrder, sellAmount, siblingInFlight, swapSides, triggers,
 } from "./model.mjs";
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
@@ -102,6 +105,7 @@ function sleep(ms, signal) {
  *   confirmPollMs?: number,
  *   rearmDelayMs?: number,
  *   evmConfirmTimeoutMs?: number,
+ *   nonceWaitMs?: number,
  *   unknownAfterMs?: number,
  *   log?: (m: string) => void,
  * }} deps
@@ -112,6 +116,8 @@ export function createOrderEngine(deps) {
   const confirmPollMs = deps.confirmPollMs ?? 1500;
   const rearmDelayMs = deps.rearmDelayMs ?? 3000;
   const evmConfirmTimeoutMs = deps.evmConfirmTimeoutMs ?? 120_000;
+  /** EVM: how long to keep reading a used nonce before leaving the order `unknown`. */
+  const nonceWaitMs = deps.nonceWaitMs ?? 120_000;
   /** Solana without a last valid block height: unknown after this long. */
   const unknownAfterMs = deps.unknownAfterMs ?? 180_000;
   const log = deps.log ?? ((m) => console.log(`[trade-ui] orders: ${m}`));
@@ -335,6 +341,15 @@ export function createOrderEngine(deps) {
             minOut: quote.otherAmountThreshold,
             pct,
           };
+          // EVM: the swap joins its order's pin before it is sent. A pin lists
+          // every swap ever signed on its nonce (see nonceVerdict).
+          if (signed.hashes) {
+            const nonce = (BigInt(signed.nonce) + BigInt(signed.hashes.length - 1)).toString();
+            const pin = x.pin ? pinOf(x) : null; // a stored pin only, not one made of the tx just set
+            if (pin && pin.nonce !== nonce) throw new NotFilled("Signed on another nonce than its earlier swaps: not sent");
+            const sends = (pin?.sends ?? []).filter((s) => s.hash !== x.tx.id);
+            x.pin = { nonce, sends: [...sends, { hash: x.tx.id, tx: x.tx }], fee: x.tx.fee, usedAt: pin?.usedAt ?? null };
+          }
         });
         if (!ok) {
           // A lock overtook this run: nothing is sent, and it is armed again.
@@ -362,58 +377,76 @@ export function createOrderEngine(deps) {
   }
 
   /**
-   * Every swap a pin stands for: the last one sent, then the ones it
-   * replaced. All hold the swap's own nonce, so at most one can be mined.
+   * EVM: what became of an order's pinned nonce, by the one rule
+   * (model.mjs nonceVerdict), used wherever it is decided: settling a send
+   * (a send error that proves nothing lands here too), before a retry or an
+   * order armed again by hand, and after a restart. Reads the chain with
+   * evm.nonceSnapshot (count first, then every swap of the pin, the latest
+   * included) and reads again while the verdict is "wait", up to
+   * nonceWaitMs. → the verdict, or `{ verdict: "unsure", why }`: then the
+   * caller leaves the order `unknown`, pin kept.
    */
-  const pinHashes = (pin) => (pin ? [{ hash: pin.prevHash, tx: pin.prevTx }, ...(pin.earlier ?? [])] : []);
-
-  /** A swap of this order's pin that was mined after all: `{ tx, block }`, or null. */
-  async function pinLanded(o, except = null) {
-    for (const c of pinHashes(o.pin)) {
-      if (!c.hash || c.hash === except) continue;
-      const st = await evm.txState(o.chain, c.hash);
-      if (st.state === "confirmed") return { tx: c.tx, block: st.block ?? null };
+  async function resolveNonce(id, address, alive) {
+    const deadline = now() + nonceWaitMs;
+    for (;;) {
+      const pin = pinOf(mirror.get(id));
+      if (!pin) return { verdict: "unsure", why: "its nonce is not known" };
+      let v;
+      try {
+        v = nonceVerdict(pin, await evm.nonceSnapshot(mirror.get(id).chain, address, pin.sends.map((s) => s.hash)));
+      } catch (e) {
+        v = { verdict: "wait", usedAt: pin.usedAt ?? null, why: `the chain could not be read (${textOf(e)})` };
+      }
+      if (v.verdict !== "wait") return v;
+      if (v.usedAt != null && v.usedAt !== pin.usedAt) {
+        // Remember when the nonce was first seen used: the wait counts from there.
+        await move(id, (x) => pinOf(x)?.nonce === pin.nonce, (x) => {
+          x.pin = { ...pinOf(x), usedAt: v.usedAt };
+        }).catch((e) => log(`${id}: could not save the pin: ${textOf(e)}`));
+      }
+      if (!alive() || now() >= deadline) {
+        return { verdict: "unsure", why: v.why ?? "its nonce was used, and none of its swaps shows up yet" };
+      }
+      await sleep(confirmPollMs, stop.signal);
     }
-    return null;
+  }
+
+  /** One of the pin's swaps landed: the order is filled by it. */
+  async function filledByPin(id, pred, landed) {
+    const ok = await move(id, pred, (x) => {
+      x.status = "filled";
+      x.fill = { ...(landed.send.tx ?? { id: landed.send.hash }), block: landed.block, at: now() };
+      x.pin = null;
+      x.error = null;
+    });
+    if (ok) await afterFill(id);
   }
 
   /**
-   * Before an EVM retry of a send that may still be in the pool (`o.pin`):
-   * one of its swaps landed after all → filled ("done"); still pending →
-   * replace it (the swap's own nonce, higher fee); dropped → the same nonce
-   * again; its nonce taken by another transaction or reverted → nothing
-   * pinned (null).
+   * Before an EVM run of an order with a pin (a retry, an order armed again
+   * by hand, one left by a restart): landed → filled ("done"); reverted or
+   * taken → no pin (null), a fresh send; pending or open → the same nonce,
+   * fee raised; unsure → `unknown` ("done"), nothing sent.
    */
   async function pinnedRetry(o, address, runId) {
-    const pin = o.pin;
-    let landed;
-    let states;
-    let mined;
-    try {
-      landed = await pinLanded(o);
-      states = landed ? [] : await Promise.all(pinHashes(pin).map((c) => evm.txState(o.chain, c.hash)));
-      mined = landed ? null : await evm.nonceCount(o.chain, address, "latest");
-    } catch (e) {
-      throw new NotFilled(`Could not look up the previous send: ${textOf(e)}`);
-    }
-    if (landed) {
-      const ok = await move(o.id, (x) => x.status === "triggered" && x.run === runId, (x) => {
-        x.status = "filled";
-        x.fill = { ...landed.tx, block: landed.block, at: now() };
-        x.pin = null;
-        x.error = null;
-      });
-      if (ok) await afterFill(o.id);
+    const ofRun = (x) => x.status === "triggered" && x.run === runId;
+    const v = await resolveNonce(o.id, address, () => running && mirror.get(o.id)?.run === runId);
+    if (v.verdict === "landed") {
+      await filledByPin(o.id, ofRun, v);
       return "done";
     }
-    if (states[0].state === "reverted" || mined > BigInt(pin.prevNonce)) {
-      // Its nonce is used (by a revert of ours, or by another transaction):
-      // none of its swaps can land any more.
-      await move(o.id, (x) => x.run === runId, (x) => { x.pin = null; });
+    if (v.verdict === "reverted" || v.verdict === "taken") {
+      await move(o.id, ofRun, (x) => { x.pin = null; });
       return null;
     }
-    if (states.some((s) => s.state === "pending")) return { nonce: pin.nonce, bumpFrom: pin.fee ?? null };
-    return { nonce: pin.nonce, bumpFrom: null };
+    const pin = pinOf(mirror.get(o.id));
+    if (v.verdict === "pending" || v.verdict === "open") return { nonce: pin.nonce, bumpFrom: pin.fee ?? null };
+    await move(o.id, ofRun, (x) => {
+      x.status = "unknown";
+      x.run = null;
+      x.error = `Not sent again: ${v.why}. Check the explorer, then arm it again`;
+    });
+    return "done";
   }
 
   /**
@@ -557,62 +590,22 @@ export function createOrderEngine(deps) {
       if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
       late = e;
     }
-    // No receipt in time: what the chain knows of it, and of its nonce.
-    const swapNonce = o.tx.nonce == null ? null : BigInt(o.tx.nonce) + BigInt(o.tx.approvals?.length ?? 0);
-    let st = null;
-    let mined = null;
-    try {
-      st = await evm.txState(o.chain, txId);
-      const w = vault.list().find((x) => x.id === o.walletId);
-      if (st.state === "gone" && w) mined = await evm.nonceCount(o.chain, w.address, "latest");
-    } catch (e) {
-      log(`${id}: could not look the send up: ${textOf(e)}`);
-    }
+    // No receipt in time: the rule decides (model.mjs nonceVerdict).
+    const w = vault.list().find((x) => x.id === o.walletId);
+    const v = w ? await resolveNonce(id, w.address, alive) : { verdict: "unsure", why: "its wallet is no longer in the vault" };
     if (!alive()) return;
-    if (st?.state === "confirmed") return filled(id, txId, { block: st.block ?? null });
-    if (st?.state === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
-    // The swap's own nonce (after its approvals), and every swap of this
-    // order already pinned to it: a replacement keeps them all in view.
-    const pinFrom = () => ({
-      nonce: swapNonce.toString(), prevHash: txId, prevNonce: swapNonce.toString(), fee: o.tx.fee ?? null, prevTx: o.tx,
-      earlier: pinHashes(o.pin).filter((c) => c.hash !== txId).slice(0, 8),
-    });
-    if (st?.state === "gone" && swapNonce != null && mined != null) {
-      if (mined > swapNonce) {
-        // Its nonce is used: by a swap of this order it replaced, or by
-        // another transaction, and then this one can never land.
-        let landed = null;
-        try {
-          landed = await pinLanded(o, txId);
-        } catch (e) {
-          log(`${id}: could not look up the earlier sends: ${textOf(e)}`);
-          return move(id, isSending, (x) => {
-            x.status = "unknown";
-            x.error = `Its nonce was used, and the earlier sends could not be looked up (${textOf(e)}): check the explorer before placing it again`;
-          });
-        }
-        if (!alive()) return;
-        if (landed) {
-          const ok = await move(id, isSending, (x) => {
-            x.status = "filled";
-            x.fill = { ...landed.tx, block: landed.block, at: now() };
-            x.pin = null;
-            x.error = null;
-          });
-          if (ok) await afterFill(id);
-          return;
-        }
-        return notFilled(id, isSending, new NotFilled("Dropped: its nonce was used by another transaction"), { pin: null });
-      }
-      // Dropped from the pool: try again, on the same nonce.
-      return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"), { pin: pinFrom() });
-    }
-    // Still in the pool (or the RPC cannot tell): it may land. Arming it
-    // again (asked of the user) replaces it, same nonce, higher fee.
+    if (v.verdict === "landed") return filledByPin(id, isSending, v);
+    if (v.verdict === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
+    if (v.verdict === "taken") return notFilled(id, isSending, new NotFilled("Its nonce went to another transaction: none of its swaps can land"), { pin: null });
+    // Dropped from the pool, nonce still free: try again, on that nonce.
+    if (v.verdict === "open") return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"));
+    // Still in the pool, or not certain: it may land. Arming it again (asked
+    // of the user) replaces it on its nonce, or finds it landed.
     await move(id, isSending, (x) => {
       x.status = "unknown";
-      if (swapNonce != null) x.pin = pinFrom();
-      x.error = `Sent, but no receipt yet (${textOf(late)}): check the explorer before placing it again`;
+      x.error = v.verdict === "pending"
+        ? `Sent, but no receipt yet (${textOf(late)}): check the explorer before placing it again`
+        : `Sent, outcome not certain (${v.why}): check the explorer before placing it again`;
     });
   }
 

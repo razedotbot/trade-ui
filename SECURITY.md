@@ -177,14 +177,21 @@ closing the tab does not stop them.
   one without a known expiry and not seen after three, is marked *check tx*:
   it may still land, so it is never retried by itself; arming it again asks
   you to check the explorer first.
-- **EVM nonces.** A retry after a swap that may still be in the pool signs
-  the new swap on that swap's own nonce (approvals the new build still needs
-  go just before it, never below what the chain has mined), so at most one
-  of them can be mined, and raises the fee by a quarter when the first is
-  still pending, so it replaces it. Every swap an order sent on that nonce
-  stays in view: whichever is mined fills the order, and a new send happens
-  only once none of them can land. A transaction the pool dropped frees its
-  nonce for the next swap.
+- **EVM nonces.** Every swap of an order is pinned to one nonce, the
+  swap's own, before it is sent, and the pin lists every swap ever signed
+  on it. A retry signs the new swap on that nonce (approvals the new build
+  still needs go just before it) or not at all, raising the fee by a quarter
+  so it replaces a swap still in the pool; so at most one of them can be
+  mined. Whether one of them landed, or another transaction took the nonce,
+  is decided by one rule wherever it comes up (a send that answered an
+  error, a swap without a receipt, a retry, an order armed again by hand, a
+  restart): the server reads, in one batch from one node, the block number,
+  the wallet's mined count, then the receipt of every swap in the pin. One
+  of them mined fills the order. The nonce counts as taken by someone else
+  only when it is used and none of them is on chain on a read at least five
+  blocks after the nonce was first seen used. Anything less certain (fewer
+  blocks, an RPC that cannot answer one batch) leaves the order *check tx*
+  with its pin, never armed again without it.
 - **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell
   sells a share of the position, read from the chain when it fires: the
   levels placed together for a wallet share one position, so 50% then 50%

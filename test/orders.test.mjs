@@ -177,10 +177,15 @@ function fakeEvm({ balance = 1000n } = {}) {
       if (next instanceof Error) throw next;
       return next ?? { status: "confirmed", block: 1 };
     },
-    txStates: [],
-    async txState() { return e.txStates.shift() ?? { state: "pending" }; },
-    mined: 0n,
-    async nonceCount() { return e.mined; },
+    // One node's batch: its block, the mined count, each swap's state
+    // (the swaps stay in the pool unless a test says otherwise).
+    block: 100,
+    mined: "0",
+    states: {},
+    async nonceSnapshot(chain, address, hashes) {
+      e.block += 1;
+      return { batch: true, block: e.block, mined: e.mined, sends: hashes.map((hash) => ({ hash, state: e.states[hash] ?? "pending", block: null })) };
+    },
   };
   return e;
 }
@@ -534,7 +539,7 @@ describe("EVM chains", () => {
     // The swap's own nonce is kept (approval on 1, swap on 2): arming it
     // again replaces the swap rather than adding one.
     assert.equal(u.pin.nonce, "2");
-    assert.equal(u.pin.prevHash, evm.sent[1].hashes[1]);
+    assert.deepEqual(u.pin.sends.map((x) => x.hash), [evm.sent[1].hashes[1]], "the reverted swap's pin was closed; this one starts its own");
     // Unknown may have landed: armed again only once the user says they checked.
     await assert.rejects(s.engine.rearm(o.id), (e) => e.code === "check_first");
     const re = await s.engine.rearm(o.id, { confirmUnknown: true });
