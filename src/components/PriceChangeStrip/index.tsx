@@ -16,6 +16,8 @@ const PERIODS: Array<{ key: "5m" | "1h" | "6h" | "24h"; label: string }> = [
 interface Props { mint: string }
 
 function fmtCompactPct(v: number): string {
+  // A change that rounds to zero reads 0.0%, never -0.0%.
+  if (Math.abs(v) < 0.05) return "0.0%";
   const sign = v > 0 ? "+" : "";
   const abs = Math.abs(v);
   if (abs >= 1000) {
@@ -60,7 +62,7 @@ export function PriceChangeStrip({ mint }: Props) {
             : w?.priceChangePercent ?? null;
         const up = pct != null && pct >= 0;
         const color =
-          pct == null ? "var(--paper-4)" : up ? "var(--buy)" : "var(--sell)";
+          pct == null || Math.abs(pct) < 0.05 ? "var(--paper-4)" : up ? "var(--buy)" : "var(--sell)";
         return (
           <Tooltip
             key={key}

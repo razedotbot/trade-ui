@@ -147,3 +147,14 @@
   .feedRow > :nth-child(6) { grid-area: act; }
 }
 .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Tracker: the one-click amounts, folded */
+.oneClick { display: flex; flex-direction: column; gap: 8px; }
+.oneClick > summary {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  cursor: pointer; list-style: none; font-size: 12px;
+}
+.oneClick > summary::-webkit-details-marker { display: none; }
+.oneClick > summary::before { content: "▸"; color: var(--paper-3, #888); font-size: 10px; }
+.oneClick[open] > summary::before { content: "▾"; }
+.oneClick[open] { gap: 8px; }

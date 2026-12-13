@@ -252,7 +252,7 @@ export function OrderPanel({ mint, mode, side, symbol, priceUsd, marketCapUsd }:
       {error ? <div className={s.error} role="alert">{error}</div> : null}
       <button type="button" disabled={busy || !mint}
         className={`${s.btn} ${mode === "limit" && side === "buy" ? s.btnBuy : s.btnSell}`} onClick={place}>
-        {busy ? "Placing…" : mode === "limit"
+        {busy ? "Placing…" : !activeWallets.length ? "Pick wallets in the top bar first" : mode === "limit"
           ? `Place limit ${side} · ${activeWallets.length} wallet${activeWallets.length === 1 ? "" : "s"}`
           : `Place TP/SL · ${activeWallets.length} wallet${activeWallets.length === 1 ? "" : "s"}`}
       </button>

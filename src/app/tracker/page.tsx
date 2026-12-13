@@ -346,8 +346,12 @@ export default function TrackerPage() {
                   </div>
                 </div>
               </div>
+              <details className={s.oneClick}>
+                <summary>
+                  <span className={s.label}>One-click amounts</span>
+                  <span className={s.muted}>Sell {sellPct || 0}% · Buy {(chainsInUse.length ? chainsInUse : [CHAINS[chainId]]).slice(0, 3).map((c) => `${buyAmounts[c.id] ?? DEFAULT_BUY[c.id]} ${c.symbol}`).join(", ")}{chainsInUse.length > 3 ? ", …" : ""}</span>
+                </summary>
               <div className={s.rowWrap}>
-                <span className={s.label}>One click</span>
                 {(chainsInUse.length ? chainsInUse : [CHAINS[chainId]]).map((c) => (
                   <div key={c.id} className={s.field} style={{ padding: "4px 8px", width: 132 }} title={`What Buy spends on ${c.name}`}>
                     <ChainIcon id={c.id} size={11} />
@@ -363,6 +367,7 @@ export default function TrackerPage() {
                 </div>
               </div>
               <span className={s.small}>Buy and Sell trade the row&apos;s token on its chain, with the wallets selected for that chain in the top bar, at your slippage.</span>
+              </details>
             </div>
             {shown.length === 0 ? (
               <div className={s.empty}>{tracked.length ? "No trades match yet: new ones appear here as they land." : "Follow a wallet to see its trades here."}</div>

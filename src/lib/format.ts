@@ -58,6 +58,7 @@ export function fmtPrice(raw?: number | null): string {
 export function fmtPct(raw?: number | null): string {
   const v = asNum(raw);
   if (v == null) return "–";
+  if (Math.abs(v) < 0.05) return "0.0%";
   const s = v > 0 ? "+" : "";
   // A launch measured from its first trade can move by millions of percent:
   // compact like the money columns (+1.7B%, not +1715116846.1%).
