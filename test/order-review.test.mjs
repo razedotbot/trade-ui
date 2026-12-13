@@ -778,3 +778,54 @@ describe("N2: Solana 'AlreadyProcessed' is no proof the swap never went", () => 
   });
 });
 
+describe("N3: a pinned retry of an EVM sell uses the swap's own nonce", () => {
+  async function stuckSell(n) {
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 60 });
+    n.walletAddr = s.ev.address;
+    const USDC = n.QUOTE.inputMint.toLowerCase();
+    await s.engine.create({ chain: "base", token: USDC, walletIds: [s.ev.id], slippageBps: 500,
+      legs: [{ kind: "limit_sell", metric: "price", value: 1, share: 100 }] });
+    s.feed.tick("base", USDC, 1.01);
+    await idle(s.engine);
+    const [o] = s.engine.list();
+    assert.equal(o.status, "unknown", "swap pending, no receipt");
+    assert.equal(n.minedCount, 1n, "the approval is mined");
+    assert.equal(o.pin.nonce, "1", "pinned to the swap's nonce, not the approval's");
+    return { s, o, USDC, oldSwap: [...n.pool.values()][0] };
+  }
+
+  test("approval mined, swap pending: arming it again replaces the swap on nonce 1 with a higher fee, and it fills", async () => {
+    // approve @0 mined; swap @1 taken by the pool, the RPC answers a timeout; blocks stay full for swaps until the replacement.
+    const n = evmNode({ sell: true, mineIf: (t) => t.data.startsWith("0x095ea7b3"), answer: (t, i) => {
+      if (i === 3) n.mineIf = () => true; // the replacement goes in: blocks have room again
+      return i === 2 ? "request timed out" : "ok";
+    } });
+    const { s, o, oldSwap } = await stuckSell(n);
+    assert.equal(oldSwap.nonce, 1n);
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    const retry = n.sends[2];
+    assert.equal(retry.nonce, 1n, "the swap's own nonce");
+    assert.ok(retry.tip > oldSwap.tip && retry.maxFee > oldSwap.maxFee, "a higher fee: it replaces the old one");
+    assert.ok(!n.mined.has(oldSwap.hash) && !n.pool.has(oldSwap.hash), "the old swap is gone");
+    assert.equal(ourSwaps(n).length, 1);
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("the swap it meant to replace lands instead: the order is filled by it, never sold again", async () => {
+    const n = evmNode({ sell: true, answer: (t, i) => (i === 2 ? "request timed out" : i === 3 ? "drop" : "ok"), mineIf: (t) => t.data.startsWith("0x095ea7b3") });
+    const { s, o, oldSwap } = await stuckSell(n);
+    // The replacement is lost on the way; the old swap is mined meanwhile.
+    const realMine = n.mineIf;
+    n.mineIf = (t) => realMine(t) || (n.sends.length >= 3 && t.hash === oldSwap.hash);
+    await s.engine.rearm(o.id, { confirmUnknown: true });
+    await idle(s.engine);
+    for (let i = 0; i < 3; i++) { s.feed.tick("base", n.QUOTE.inputMint.toLowerCase(), 1.01); await idle(s.engine); }
+    assert.equal(ourSwaps(n).length, 1, "one sell");
+    assert.ok(n.mined.has(oldSwap.hash));
+    const done = s.engine.list()[0];
+    assert.equal(done.status, "filled");
+    assert.equal(done.fill.id, oldSwap.hash, "filled by the swap that landed");
+  });
+});
+

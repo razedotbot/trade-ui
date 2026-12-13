@@ -362,37 +362,58 @@ export function createOrderEngine(deps) {
   }
 
   /**
+   * Every swap a pin stands for: the last one sent, then the ones it
+   * replaced. All hold the swap's own nonce, so at most one can be mined.
+   */
+  const pinHashes = (pin) => (pin ? [{ hash: pin.prevHash, tx: pin.prevTx }, ...(pin.earlier ?? [])] : []);
+
+  /** A swap of this order's pin that was mined after all: `{ tx, block }`, or null. */
+  async function pinLanded(o, except = null) {
+    for (const c of pinHashes(o.pin)) {
+      if (!c.hash || c.hash === except) continue;
+      const st = await evm.txState(o.chain, c.hash);
+      if (st.state === "confirmed") return { tx: c.tx, block: st.block ?? null };
+    }
+    return null;
+  }
+
+  /**
    * Before an EVM retry of a send that may still be in the pool (`o.pin`):
-   * landed after all → filled ("done"); still pending → replace it (same
-   * nonce, higher fee); dropped → the same nonce again; its nonce taken by
-   * another transaction or reverted → nothing pinned (null).
+   * one of its swaps landed after all → filled ("done"); still pending →
+   * replace it (the swap's own nonce, higher fee); dropped → the same nonce
+   * again; its nonce taken by another transaction or reverted → nothing
+   * pinned (null).
    */
   async function pinnedRetry(o, address, runId) {
     const pin = o.pin;
-    let st;
+    let landed;
+    let states;
     let mined;
     try {
-      st = await evm.txState(o.chain, pin.prevHash);
-      mined = st.state === "gone" ? await evm.nonceCount(o.chain, address, "latest") : null;
+      landed = await pinLanded(o);
+      states = landed ? [] : await Promise.all(pinHashes(pin).map((c) => evm.txState(o.chain, c.hash)));
+      mined = landed ? null : await evm.nonceCount(o.chain, address, "latest");
     } catch (e) {
       throw new NotFilled(`Could not look up the previous send: ${textOf(e)}`);
     }
-    if (st.state === "confirmed") {
+    if (landed) {
       const ok = await move(o.id, (x) => x.status === "triggered" && x.run === runId, (x) => {
         x.status = "filled";
-        x.fill = { ...pin.prevTx, block: st.block ?? null, at: now() };
+        x.fill = { ...landed.tx, block: landed.block, at: now() };
         x.pin = null;
         x.error = null;
       });
       if (ok) await afterFill(o.id);
       return "done";
     }
-    if (st.state === "reverted" || (st.state === "gone" && mined > BigInt(pin.prevNonce))) {
+    if (states[0].state === "reverted" || mined > BigInt(pin.prevNonce)) {
+      // Its nonce is used (by a revert of ours, or by another transaction):
+      // none of its swaps can land any more.
       await move(o.id, (x) => x.run === runId, (x) => { x.pin = null; });
       return null;
     }
-    if (st.state === "pending") return { nonce: pin.nonce, bumpFrom: pin.fee ?? null };
-    return { nonce: (mined > BigInt(pin.nonce) ? mined : BigInt(pin.nonce)).toString(), bumpFrom: null };
+    if (states.some((s) => s.state === "pending")) return { nonce: pin.nonce, bumpFrom: pin.fee ?? null };
+    return { nonce: pin.nonce, bumpFrom: null };
   }
 
   /**
@@ -550,18 +571,47 @@ export function createOrderEngine(deps) {
     if (!alive()) return;
     if (st?.state === "confirmed") return filled(id, txId, { block: st.block ?? null });
     if (st?.state === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
-    const pinFrom = (nonce) => ({ nonce: nonce.toString(), prevHash: txId, prevNonce: swapNonce.toString(), fee: o.tx.fee ?? null, prevTx: o.tx });
+    // The swap's own nonce (after its approvals), and every swap of this
+    // order already pinned to it: a replacement keeps them all in view.
+    const pinFrom = () => ({
+      nonce: swapNonce.toString(), prevHash: txId, prevNonce: swapNonce.toString(), fee: o.tx.fee ?? null, prevTx: o.tx,
+      earlier: pinHashes(o.pin).filter((c) => c.hash !== txId).slice(0, 8),
+    });
     if (st?.state === "gone" && swapNonce != null && mined != null) {
-      // Its nonce went to another transaction: this one can never land.
-      if (mined > swapNonce) return notFilled(id, isSending, new NotFilled("Dropped: its nonce was used by another transaction"), { pin: null });
+      if (mined > swapNonce) {
+        // Its nonce is used: by a swap of this order it replaced, or by
+        // another transaction, and then this one can never land.
+        let landed = null;
+        try {
+          landed = await pinLanded(o, txId);
+        } catch (e) {
+          log(`${id}: could not look up the earlier sends: ${textOf(e)}`);
+          return move(id, isSending, (x) => {
+            x.status = "unknown";
+            x.error = `Its nonce was used, and the earlier sends could not be looked up (${textOf(e)}): check the explorer before placing it again`;
+          });
+        }
+        if (!alive()) return;
+        if (landed) {
+          const ok = await move(id, isSending, (x) => {
+            x.status = "filled";
+            x.fill = { ...landed.tx, block: landed.block, at: now() };
+            x.pin = null;
+            x.error = null;
+          });
+          if (ok) await afterFill(id);
+          return;
+        }
+        return notFilled(id, isSending, new NotFilled("Dropped: its nonce was used by another transaction"), { pin: null });
+      }
       // Dropped from the pool: try again, on the same nonce.
-      return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"), { pin: pinFrom(mined) });
+      return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"), { pin: pinFrom() });
     }
     // Still in the pool (or the RPC cannot tell): it may land. Arming it
     // again (asked of the user) replaces it, same nonce, higher fee.
     await move(id, isSending, (x) => {
       x.status = "unknown";
-      if (swapNonce != null) x.pin = pinFrom(BigInt(o.tx.nonce));
+      if (swapNonce != null) x.pin = pinFrom();
       x.error = `Sent, but no receipt yet (${textOf(late)}): check the explorer before placing it again`;
     });
   }

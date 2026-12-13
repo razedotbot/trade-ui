@@ -432,9 +432,13 @@ export function createEvm(config, deps = {}) {
       const known = nextNonce.get(key) ?? 0n;
       let start;
       if (pinned != null) {
-        // The order engine retrying a send that may still be in the pool: the
-        // same nonce, so at most one of the two can land.
-        start = BigInt(pinned);
+        // The order engine retrying a swap that may still be in the pool: the
+        // new swap (the last transaction) takes the same nonce, so at most one
+        // of the two can land; approvals the new build still needs go right
+        // before it. Never below what the chain has mined.
+        const mined = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "latest"]));
+        const want = BigInt(pinned) - BigInt(txs.length - 1);
+        start = want > mined ? want : mined;
       } else {
         start = pending > known ? pending : known;
         if (known > pending) {

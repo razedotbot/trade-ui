@@ -531,8 +531,9 @@ describe("EVM chains", () => {
     const u = s.engine.list()[0];
     assert.equal(u.status, "unknown");
     assert.equal(u.tx.id, evm.sent[1].hashes[1]);
-    // Its nonce is kept: arming it again replaces it rather than adding one.
-    assert.equal(u.pin.nonce, "1");
+    // The swap's own nonce is kept (approval on 1, swap on 2): arming it
+    // again replaces the swap rather than adding one.
+    assert.equal(u.pin.nonce, "2");
     assert.equal(u.pin.prevHash, evm.sent[1].hashes[1]);
     // Unknown may have landed: armed again only once the user says they checked.
     await assert.rejects(s.engine.rearm(o.id), (e) => e.code === "check_first");

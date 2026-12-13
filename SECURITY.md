@@ -169,11 +169,14 @@ closing the tab does not stop them.
   one without a known expiry and not seen after three, is marked *check tx*:
   it may still land, so it is never retried by itself; arming it again asks
   you to check the explorer first.
-- **EVM nonces.** A retry after a send that may still be in the pool reuses
-  that send's nonce, so at most one of the two can be mined, and raises the
-  fee by a quarter when the first is still pending, so it replaces it. A
-  transaction the pool dropped frees its nonce for the next swap, and one
-  mined late fills the order instead of a new send.
+- **EVM nonces.** A retry after a swap that may still be in the pool signs
+  the new swap on that swap's own nonce (approvals the new build still needs
+  go just before it, never below what the chain has mined), so at most one
+  of them can be mined, and raises the fee by a quarter when the first is
+  still pending, so it replaces it. Every swap an order sent on that nonce
+  stays in view: whichever is mined fills the order, and a new send happens
+  only once none of them can land. A transaction the pool dropped frees its
+  nonce for the next swap.
 - **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell
   sells a share of the position, read from the chain when it fires: the
   levels placed together for a wallet share one position, so 50% then 50%

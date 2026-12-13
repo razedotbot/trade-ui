@@ -38,8 +38,9 @@
  *     EXPIRY_MARGIN_BLOCKS (solana.mjs) on an RPC that has seen it; on EVM a
  *     known pool rejection, a revert, or its nonce taken by another
  *     transaction. Anything else is settled on chain, never re-sent.
- *   - An EVM retry after a send that may still be in the pool reuses its
- *     nonce (`pin`), so at most one of the two can land.
+ *   - An EVM retry after a swap that may still be in the pool signs the new
+ *     swap on that swap's own nonce (`pin`), so at most one can land; each
+ *     swap pinned to it stays in view, and whichever lands fills the order.
  *   - The router's price must be on the right side of the trigger
  *     (`fillPriceOk`): a stale or outlier tick never trades at market.
  *   - MAX_ATTEMPTS counts tries that signed; a try that signed nothing
