@@ -637,6 +637,8 @@ export function createEvm(config, deps = {}) {
         let ws = null;
         let poll = null;
         let reading = false;
+        /** A block came while a read was in flight: read once more after it. */
+        let again = false;
         let errors = 0;
         const finish = (err, value) => {
           if (done) return;
@@ -654,7 +656,11 @@ export function createEvm(config, deps = {}) {
         // The browser went away or the vault locked: stop watching.
         signal?.addEventListener("abort", () => finish(new EvmError("gone", "No longer waiting", 499)), { once: true });
         const check = () => {
-          if (done || reading) return;
+          if (done) return;
+          if (reading) {
+            again = true;
+            return;
+          }
           reading = true;
           rpc(chain, "eth_getTransactionReceipt", [hash])
             .then((rc) => {
@@ -672,7 +678,13 @@ export function createEvm(config, deps = {}) {
                 finish(new EvmError("rpc", `Sent, but the ${chain} RPC cannot read its receipt (${why}): check the explorer, and set EVM_RPC_URL_${chain.toUpperCase()} to an RPC that can`, 502));
               }
             })
-            .finally(() => { reading = false; });
+            .finally(() => {
+              reading = false;
+              if (again && !done) {
+                again = false;
+                check();
+              }
+            });
         };
         const fallback = () => {
           if (done || poll) return;

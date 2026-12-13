@@ -410,6 +410,25 @@ describe("confirmation and balances", () => {
     assert.equal(reads, 3);
   });
 
+  test("a block that arrives during a receipt read is not missed (a quiet chain may not bring another)", async () => {
+    let mined = false;
+    let reads = 0;
+    const net = fakeNet({ rpc: { eth_getTransactionReceipt: async () => {
+      reads += 1;
+      const now = mined;
+      if (reads === 1) {
+        // A slow first read that misses the swap; its block, the only one,
+        // is announced while the read is still out.
+        mined = true;
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      return now ? { status: "0x1", blockNumber: "0x10", gasUsed: "0x5208" } : null;
+    } } });
+    const evm = createEvm(CONFIG, { fetch: net.fetch, WebSocket: fakeSocket(1) });
+    assert.deepEqual(await evm.confirm("base", HASH, { timeoutMs: 1000 }), { status: "confirmed", block: 16, gasUsed: "21000" });
+    assert.equal(reads, 2);
+  });
+
   test("a reverted swap is an error; without a socket the receipt is read every pollMs", async () => {
     let reads = 0;
     const net = fakeNet({ rpc: { eth_getTransactionReceipt: async () => (++reads < 2 ? null : { status: "0x0", blockNumber: "0x10" }) } });
