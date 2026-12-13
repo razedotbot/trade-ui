@@ -7,6 +7,12 @@ Monad and Elysium) — signed by
 wallets that live encrypted on **your** machine or server, behind a password,
 like a hardware wallet.
 
+[Raze](https://raze.bot) is a developer API for crypto apps: multi-chain market
+data over REST and WebSocket, quotes and unsigned swap transactions on Solana
+and EVM chains, and a token-launch API ([API docs](https://docs.raze.bot)).
+This terminal is an open-source client of it: you can read its code to see how
+the API is used, or fork it for your own product.
+
 Run it in the browser from a server you own (a VPS), or as a desktop app on
 Windows, macOS and Linux. There is no account and no third-party login: one
 Raze API key in the server's configuration, and one password for the vault.
