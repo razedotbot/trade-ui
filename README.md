@@ -1,8 +1,9 @@
 # Raze Trade UI
 
 A self-hosted trading terminal for [Raze](https://raze.bot): live launchpads,
-token pages with charts, trades and holders, a portfolio, and swaps on the
-Raze routers (Solana; Ethereum, BNB Chain, Base, Robinhood, Arc, X Layer,
+token pages with charts, trades and holders, a portfolio, swaps on the Raze
+routers, limit orders, take-profit and stop-loss run by your own server, a
+wallet tracker and price alerts (Solana; Ethereum, BNB Chain, Base, Robinhood, Arc, X Layer,
 Monad and Elysium) — signed by
 wallets that live encrypted on **your** machine or server, behind a password,
 like a hardware wallet.
@@ -30,6 +31,9 @@ Raze API key in the server's configuration, and one password for the vault.
 - [Configuration](#configuration)
 - [The lock and the wallets](#the-lock-and-the-wallets)
 - [Swaps](#swaps)
+- [Orders: limit, take-profit, stop-loss](#orders-limit-take-profit-stop-loss)
+- [Alerts](#alerts)
+- [Wallet tracker](#wallet-tracker)
 - [Bundler](#bundler)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
@@ -294,9 +298,9 @@ Every trade is the same path:
 
 The priority fee is the panel's ⛽ value (total lamports); slippage is the 🔥
 value, up to `SWAP_MAX_SLIPPAGE_BPS` (50 % unless you set it). A sell by % reads the exact token balance: 100% sells every last unit.
-Market orders only: a trade is swapped on the router when you press the button.
-Trade UI has no limit orders, no automations (TP/SL ladders, market making), and
-no wallet or X trackers. It launches tokens on the [Bundler](#bundler) page.
+A market trade is swapped on the router when you press the button; limit
+orders, take-profit and stop-loss are [run by the server](#orders-limit-take-profit-stop-loss).
+Trade UI launches tokens on the [Bundler](#bundler) page.
 
 ### On the EVM chains
 
@@ -326,6 +330,63 @@ spend and sell by an amount or a share of the holding (the panel says so for
 the other denominations). Slippage tops out at 50 %. A token you pay with is
 approved for the exact amount before the swap, in its own transaction; the
 priority fee setting is Solana's (the router suggests EVM fees).
+
+## Orders: limit, take-profit, stop-loss
+
+A token's trading panel has three tabs besides **Market**:
+
+- **Limit** — a limit buy (spend an amount of the chain's coin once the price
+  or the market cap falls to a value) or a limit sell (sell a share of the
+  position once it rises to one).
+- **TP/SL** — take-profit and stop-loss levels on a position you hold, as
+  many as ten, each a share of it, set in % from now. Placed together, the
+  levels of a wallet share one position: 50 % then 50 % sells half, then the
+  rest, and once it is all sold the other levels are cancelled.
+- **Alert** — see [Alerts](#alerts).
+
+One order is placed per active wallet of the chain. The **Orders** page
+(`G O`) lists them live, open and past, on every chain or the open one, with
+their transactions; an order can be cancelled until it is being sent.
+
+They run on the Trade UI server (`server/orders/`), not in the browser:
+
+- **Trigger** — the API's live `token` channel, pushed after each trade
+  (one WebSocket from the server, `server/market-feed.mjs`); nothing polls.
+- **Execution** — the same quote → build → check → sign → send as a manual
+  swap ([Swaps](#swaps)), on Solana and every EVM chain, with the order's
+  slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`).
+- **Never twice** — two compare-and-set writes in the vault: armed → firing,
+  then firing → sending, which saves the signature or hashes before anything
+  is sent. After a restart, a sending order is looked up on chain, never
+  resent.
+- **Failures** — a send proven not to fill (refused, failed on chain,
+  expired) arms the order again, up to three tries; one that may still land
+  is marked *check tx* and waits for you.
+- **The lock** — orders are kept encrypted in the vault and sign with its
+  keys, so they run only while it is unlocked and the server runs. To leave
+  them running, set auto-lock to *Never* on a server you trust.
+
+[SECURITY.md](SECURITY.md#orders-what-runs-while-you-are-away) has the details.
+
+## Alerts
+
+The **Alert** tab of a token's trading panel sets an alert when the price or
+the market cap goes above or below a value. The server watches it on the
+same live channel and fires it once; it is kept in the vault, so it lasts
+across restarts (and, like orders, is watched while the vault is unlocked).
+An open Trade UI shows a fired alert as a browser notification (once you
+allow them), a toast and a chime (*Play a sound when an alert fires* in the
+panel). The Orders page's **Alerts** tab lists them, to arm again or delete.
+
+## Wallet tracker
+
+The **Tracker** page (`G R`) follows any wallet on any chain: paste a Solana
+or EVM address, give it a label, pick its chains. Their trades stream live
+from the API's `wallet` channel into one feed, filtered by side, chain,
+minimum USD and token. **Buy** and **Sell** on a row trade the same token
+with your active wallets of its chain — a set amount of the chain's coin
+(per chain) or a share of the holding — as ordinary manual swaps. The list
+is kept in the vault.
 
 ## Bundler
 
@@ -398,7 +459,7 @@ server reads either.
 npm ci
 cp .env.example .env
 npm run dev               # http://127.0.0.1:3000, hot reload (setup link in the log)
-npm test                  # server: vault, lock, quotes, signing, the gate; browser: trades, key import
+npm test                  # server: vault, lock, quotes, signing, orders, the gate; browser: trades, key import
 npm run typecheck
 npm run electron:dev      # the desktop shell around the dev server
 ```
@@ -409,13 +470,16 @@ directly: the API routes refuse to serve without the lock in front of them.
 | Path | |
 | --- | --- |
 | `server.mjs` | The server: Next.js behind the gate. |
-| `server/` | The lock (`auth.mjs`), the vault (`vault.mjs`, `keys.mjs`), the routes (`api.mjs`), the gate (`gate.mjs`), kept quotes (`quotes.mjs`), swaps and transfers (`solana.mjs`), launches (`launch.mjs`), the WebSocket proxies. |
-| `src/app/` | Pages (`discover`, `trenches`, `token`, `portfolio` with the wallets, `swap`, `bundler`) and the proxy routes under `api/`. |
+| `server/` | The lock (`auth.mjs`), the vault (`vault.mjs`, `keys.mjs`), the routes (`api.mjs`), the gate (`gate.mjs`), kept quotes (`quotes.mjs`), swaps and transfers (`solana.mjs`, `evm.mjs`), launches (`launch.mjs`), the WebSocket proxies. |
+| `server/orders/` | The order engine: pure rules (`model.mjs`) and states and sends (`engine.mjs`). The live feed is `market-feed.mjs`; alerts `alerts.mjs`, tracked wallets `tracked.mjs`, their routes and event stream `automation.mjs`. |
+| `src/app/` | Pages (`discover`, `trenches`, `token`, `portfolio` with the wallets, `swap`, `bundler`, `orders`, `tracker`) and the proxy routes under `api/`. |
+| `src/components/automation/` | The order, TP/SL and alert panels, the Orders page's tables, the alert notifier. |
 | `src/components/shell/LockGate.tsx` | The lock screen and first run. |
 | `src/lib/vault/` | The browser's client for the lock and the wallets. |
 | `electron/` | The desktop shell and its first-run window. |
 | `scripts/bundle-server.mjs` | `dist/server` (self-contained server) and `dist/app` (desktop). |
 | `test/` | Server tests (`node --test`); the browser's tests sit beside their code (`src/lib/**/*.test.ts`). |
+| `test/fork/` | Order execution end to end on local forks, outside `npm test`: `node test/fork/solana.mjs` (a local Solana mainnet fork such as surfpool, `FORK_SOLANA_RPC`, default `127.0.0.1:18899`) and `node test/fork/evm.mjs` (anvil forking Base, `FORK_EVM_RPC`, default `127.0.0.1:18545`); each file's header has the command to start the fork. They refuse any RPC that is not local. |
 
 ## Troubleshooting
 
