@@ -11,6 +11,7 @@ import { fromBase58, generateKey, toBase58 } from "../server/keys.mjs";
 import {
   createSolana,
   describeBuildError,
+  EXPIRY_MARGIN_BLOCKS,
   signFor,
   swapRequestBody,
   transferMessage,
@@ -214,7 +215,9 @@ describe("a SOL transfer", () => {
     let height = 100;
     const fakeFetch = async (_url, init) => {
       const { method } = JSON.parse(init.body);
-      const result = method === "getBlockHeight" ? height : { value: [status] };
+      const result = method === "getEpochInfo"
+        ? { blockHeight: height, absoluteSlot: 5000 + height }
+        : { context: { slot: 5000 + height }, value: [status] };
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
     };
     const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: fakeFetch });
@@ -227,7 +230,10 @@ describe("a SOL transfer", () => {
     status = null;
     assert.equal((await sol.signatureState("s", 150)).state, "pending");
     assert.equal((await sol.signatureState("s", null)).state, "pending");
+    // Past its last valid height, but within the margin: still pending.
     height = 151;
+    assert.equal((await sol.signatureState("s", 150)).state, "pending");
+    height = 150 + EXPIRY_MARGIN_BLOCKS + 1;
     assert.equal((await sol.signatureState("s", 150)).state, "expired");
   });
 });

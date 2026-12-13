@@ -34,8 +34,9 @@
  * Rules the engine keeps (review of 0.4.0):
  *
  *   - A sent order arms again only on proof it did not land: on Solana a
- *     preflight refusal, a failure on chain or an expired blockhash; on EVM
- *     a known pool rejection, a revert, or its nonce taken by another
+ *     preflight refusal, a failure on chain, or a blockhash expired by
+ *     EXPIRY_MARGIN_BLOCKS (solana.mjs) on an RPC that has seen it; on EVM a
+ *     known pool rejection, a revert, or its nonce taken by another
  *     transaction. Anything else is settled on chain, never re-sent.
  *   - An EVM retry after a send that may still be in the pool reuses its
  *     nonce (`pin`), so at most one of the two can land.

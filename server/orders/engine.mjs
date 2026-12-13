@@ -23,8 +23,8 @@
  * (nothing of it was signed); a sending one is looked up on chain by its
  * saved signature or hash and never sent again. A send whose answer does not
  * prove it never left (see `provenNotSent`) is settled on chain too: it arms
- * again only once the chain shows it cannot land (Solana: its blockhash
- * expired; EVM: its nonce taken by another transaction), and an
+ * again only once the chain shows it cannot land (Solana: expired past
+ * EXPIRY_MARGIN_BLOCKS; EVM: its nonce taken by another transaction), and an
  * EVM retry of one that may still be in the pool reuses its nonce.
  *
  * Before signing, the router's quote must trade on the right side of the

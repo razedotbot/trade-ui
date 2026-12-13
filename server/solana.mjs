@@ -18,6 +18,8 @@ import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** JSON-RPC: sendTransaction's preflight simulation failed (nothing forwarded). */
 const PREFLIGHT_FAILURE = -32002;
+/** Blocks past a blockhash's last valid height before a send counts as expired. */
+export const EXPIRY_MARGIN_BLOCKS = 150;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
@@ -325,22 +327,32 @@ export function createSolana(config, deps = {}) {
      * @param {number | null} lastValidBlockHeight
      */
     async signatureState(signature, lastValidBlockHeight) {
+      /** → [the status or null, the slot the answering node had reached]. */
       const look = async () => {
         const r = await rpc("getSignatureStatuses", [[signature], { searchTransactionHistory: true }]);
+        const seen = Number.isInteger(r?.context?.slot) ? r.context.slot : null;
         const s = Array.isArray(r?.value) ? r.value[0] : undefined;
-        if (!s) return null;
+        if (!s) return [null, seen];
         // Only a confirmed status decides: a processed one can still be dropped.
-        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return { state: "pending" };
-        return s.err == null ? { state: "confirmed", slot: s.slot ?? null } : { state: "failed", err: s.err };
+        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return [{ state: "pending" }, seen];
+        return [s.err == null ? { state: "confirmed", slot: s.slot ?? null } : { state: "failed", err: s.err }, seen];
       };
-      const first = await look();
+      const [first] = await look();
       if (first) return first;
       if (lastValidBlockHeight == null) return { state: "pending" };
-      const height = await rpc("getBlockHeight", [{ commitment: "confirmed" }]);
-      if (!Number.isInteger(height) || height <= lastValidBlockHeight) return { state: "pending" };
-      // Past its last valid height and still unknown: it can never land. A
-      // last look first, as the status may have arrived meanwhile.
-      return (await look()) ?? { state: "expired" };
+      // Height and slot from one answer of one node. A load-balanced RPC can
+      // answer the status from a node behind the one that gave the height:
+      // expired only well past the last valid height, and only on a status
+      // read from a node that has reached that slot.
+      const info = await rpc("getEpochInfo", [{ commitment: "confirmed" }]);
+      const height = info?.blockHeight;
+      const slot = info?.absoluteSlot;
+      if (!Number.isInteger(height) || !Number.isInteger(slot)) return { state: "pending" };
+      if (height <= lastValidBlockHeight + EXPIRY_MARGIN_BLOCKS) return { state: "pending" };
+      const [last, seen] = await look();
+      if (last) return last;
+      if (seen == null || seen < slot) return { state: "pending" };
+      return { state: "expired" };
     },
 
     /** A mint's decimals, from the chain (kept: they never change). */

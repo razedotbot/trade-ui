@@ -591,3 +591,35 @@ describe("F9: EVM nonces", () => {
   });
 });
 
+// ── F10 ──────────────────────────────────────────────────────────────────
+
+describe("F10: Solana expiry on a load-balanced RPC", () => {
+  function lbSolana({ height, statusSlot, headSlot }) {
+    const fetch = async (_url, init) => {
+      const { method } = JSON.parse(init.body);
+      let result;
+      if (method === "getBlockHeight") result = height;
+      else if (method === "getEpochInfo") result = { blockHeight: height, absoluteSlot: headSlot };
+      else if (method === "getSlot") result = headSlot;
+      // The node answering statuses has not seen the transaction's slot yet.
+      else result = { context: { slot: statusSlot }, value: [null] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    };
+    return createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch });
+  }
+
+  test("just past the last valid height: not expired yet", async () => {
+    const sol = lbSolana({ height: 1001, statusSlot: 9000, headSlot: 9000 });
+    assert.equal((await sol.signatureState("s", 1000)).state, "pending");
+  });
+
+  test("well past it, but the status comes from a node behind the height's: not expired", async () => {
+    const sol = lbSolana({ height: 1500, statusSlot: 8000, headSlot: 9000 });
+    assert.equal((await sol.signatureState("s", 1000)).state, "pending");
+  });
+
+  test("well past it, on a node that has caught up: expired (the control; held on 0.4.0 too)", async () => {
+    const sol = lbSolana({ height: 1500, statusSlot: 9000, headSlot: 9000 });
+    assert.equal((await sol.signatureState("s", 1000)).state, "expired");
+  });
+});
