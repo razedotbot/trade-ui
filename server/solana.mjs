@@ -16,6 +16,8 @@ import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
 import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+/** JSON-RPC: sendTransaction's preflight simulation failed (nothing forwarded). */
+const PREFLIGHT_FAILURE = -32002;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
@@ -217,7 +219,14 @@ export function createSolana(config, deps = {}) {
       // the browser can say what went wrong.
       const err = j.error.data?.err;
       const detail = err == null ? "" : ` (${typeof err === "string" ? err : JSON.stringify(err)})`;
-      throw new SolanaError("rpc", `${j.error.message || "RPC error"}${detail}`, 422);
+      const e = new SolanaError("rpc", `${j.error.message || "RPC error"}${detail}`, 422);
+      // What the order engine may take as proof a send never left: the
+      // preflight's own refusal (-32002 with the simulation's error). Any
+      // other error body (a gateway's timeout, "internal error") says
+      // nothing about whether the transaction was forwarded.
+      e.rpcCode = Number.isInteger(j.error.code) ? j.error.code : null;
+      e.preflightRefused = e.rpcCode === PREFLIGHT_FAILURE && err != null;
+      throw e;
     }
     return j?.result;
   }

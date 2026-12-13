@@ -1,0 +1,294 @@
+/**
+ * The review of the order engine in 0.4.0 (run #1364): one test per finding,
+ * each failing on 0.4.0 and passing since its fix. Fakes as in
+ * test/orders.test.mjs; the EVM tests sign with the real server/evm.mjs
+ * against a fake RPC. Nothing touches a network.
+ *
+ * This file imports only what 0.4.0 already had, so that on 0.4.0 each test
+ * fails on its own assertion (the data folder lock is imported inside its
+ * test). Two tests, marked, are the other side of a fix and held on 0.4.0.
+ */
+import { describe, test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import fsp from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Vault } from "../server/vault.mjs";
+import { QuoteBook } from "../server/quotes.mjs";
+import { createMarketFeed, tokenKey } from "../server/market-feed.mjs";
+import { createOrderEngine } from "../server/orders/engine.mjs";
+import { createEvm } from "../server/evm.mjs";
+import { createSolana, SolanaError } from "../server/solana.mjs";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const KDF = { N: 1 << 10, r: 8, p: 1 };
+const PW = "correct horse battery";
+const TOKEN = "4XXhTmR83SzyGZ7rN8c34BC7HrPHUc9qh2ErY88VUzwM";
+const CHAINS = ["sol", "eth", "bsc", "base"];
+const WSOL = "So11111111111111111111111111111111111111112";
+const WETH_BASE = "0x4200000000000000000000000000000000000006";
+/** SOL and ETH in USD, as the feed prices them (their wrapped tokens). */
+const SOL_USD = 200;
+const ETH_USD = 2480;
+const fixture = (n) => JSON.parse(fs.readFileSync(path.join(root, "test", "fixtures", n), "utf8"));
+
+let dir;
+beforeEach(async () => {
+  dir = await fsp.mkdtemp(path.join(os.tmpdir(), "trade-ui-review-"));
+});
+afterEach(async () => {
+  await fsp.rm(dir, { recursive: true, force: true });
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function idle(engine) {
+  for (let i = 0; i < 3000; i++) {
+    await sleep(2);
+    if (engine.busy === 0) {
+      await sleep(10);
+      if (engine.busy === 0) return;
+    }
+  }
+  throw new Error("the engine never went idle");
+}
+async function until(cond, what) {
+  for (let i = 0; i < 2000; i++) {
+    if (cond()) return;
+    await sleep(2);
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+function fakeFeed() {
+  const ev = new EventEmitter();
+  const last = new Map();
+  const feed = {
+    state: "live",
+    size: 0,
+    retain() { return () => {}; },
+    last: (chain, token) => last.get(tokenKey(chain, token)) ?? null,
+    on(e, fn) { ev.on(e, fn); return () => ev.off(e, fn); },
+    tick(chain, token, priceUsd, marketCapUsd = null) {
+      const t = { chain, token, key: tokenKey(chain, token), priceUsd, marketCapUsd, time: Date.now(), kind: "tick" };
+      last.set(t.key, t);
+      ev.emit("tick", t);
+    },
+  };
+  // The chains' coins, which price the router's quotes.
+  last.set(tokenKey("sol", WSOL), { chain: "sol", token: WSOL, key: tokenKey("sol", WSOL), priceUsd: SOL_USD, time: Date.now() });
+  last.set(tokenKey("base", WETH_BASE), { chain: "base", token: WETH_BASE, key: tokenKey("base", WETH_BASE), priceUsd: ETH_USD, time: Date.now() });
+  return feed;
+}
+
+/** A Solana router quoting at `price()` USD per token (6 decimals), SOL at SOL_USD. */
+function fakeQuotes(price = () => 1) {
+  const book = new QuoteBook();
+  const q = {
+    book, status: 200, asked: 0, worse: 1,
+    async quote(sp) {
+      q.asked += 1;
+      const p = Object.fromEntries(sp);
+      if (q.status !== 200) return { status: q.status, body: { error: "not_ready", reason: "router restarting" } };
+      const a = Number(p.amount);
+      const out = p.inputMint === WSOL
+        ? (a / 1e9) * SOL_USD / price() / q.worse * 1e6
+        : (a / 1e6) * price() / SOL_USD / q.worse * 1e9;
+      const outAmount = String(Math.max(1, Math.floor(out)));
+      const quote = { inputMint: p.inputMint, outputMint: p.outputMint, inAmount: p.amount, outAmount, otherAmountThreshold: outAmount, routePlan: [{}] };
+      return { status: 200, body: { ...quote, quoteToken: book.put(quote) } };
+    },
+  };
+  return q;
+}
+
+/** A Solana where sends land at once; `confirmed` holds what the chain shows. */
+function fakeSolana({ balance = 1000n } = {}) {
+  const s = {
+    balance, sent: [], n: 0, gate: null, sendError: null,
+    confirmed: new Set(), autoConfirm: true,
+    async tokenBalance() { return s.balance; },
+    async mintDecimals() { return 6; },
+    async swap(wallet, { quote }, { stillUnlocked, beforeSend }) {
+      const n = ++s.n;
+      if (s.gate) await s.gate;
+      if (!stillUnlocked()) throw Object.assign(new Error("Locked"), { code: "locked", status: 401 });
+      const signature = `sig${n}`;
+      await beforeSend({ signature, lastValidBlockHeight: 1000 });
+      // The transaction reaches the leader and lands...
+      s.sent.push({ signature, quote });
+      if (quote.inputMint === TOKEN) s.balance -= BigInt(quote.inAmount);
+      if (s.autoConfirm) s.confirmed.add(signature);
+      // ...whatever the RPC then answers.
+      if (s.sendError) { const e = s.sendError; s.sendError = null; throw e; }
+      return { signature };
+    },
+    async signatureState(sig) { return s.confirmed.has(sig) ? { state: "confirmed" } : { state: "pending" }; },
+  };
+  return s;
+}
+
+async function setup({ solana = fakeSolana(), evm = null, quotes, feed = fakeFeed(), vault, evmConfirmTimeoutMs = 2000 } = {}) {
+  const v = vault ?? new Vault({ dir, kdf: KDF });
+  if (!vault) {
+    await v.create(PW);
+    await v.generate("sol");
+    await v.generate("evm");
+  }
+  const [sol] = v.list().filter((w) => w.family === "sol");
+  const [ev] = v.list().filter((w) => w.family === "evm");
+  const price = () => feed.last("sol", TOKEN)?.priceUsd ?? 1;
+  const q = quotes ?? fakeQuotes(price);
+  const engine = createOrderEngine({
+    vault: v, feed, solana, quotes: q, evm: evm ?? {}, chains: CHAINS, maxSlippageBps: 5000,
+    confirmPollMs: 1, rearmDelayMs: 0, log: () => {}, evmConfirmTimeoutMs,
+  });
+  await engine.resume();
+  return { vault: v, feed, quotes: q, solana, engine, sol, ev };
+}
+
+const byKind = (engine) => Object.fromEntries(engine.list().map((o) => [`${o.kind}:${o.share ?? ""}:${o.trigger.value}`, o]));
+
+// ── a tiny RLP reader: the nonce and fees of a signed EIP-1559 transaction ──
+
+function rlpItem(b, i) {
+  const p = b[i];
+  if (p < 0x80) return [b.subarray(i, i + 1), i + 1];
+  if (p < 0xb8) return [b.subarray(i + 1, i + 1 + p - 0x80), i + 1 + p - 0x80];
+  if (p < 0xc0) {
+    const ll = p - 0xb7;
+    const len = Number(BigInt(`0x${Buffer.from(b.subarray(i + 1, i + 1 + ll)).toString("hex")}`));
+    return [b.subarray(i + 1 + ll, i + 1 + ll + len), i + 1 + ll + len];
+  }
+  let start; let len;
+  if (p < 0xf8) { start = i + 1; len = p - 0xc0; } else {
+    const ll = p - 0xf7;
+    len = Number(BigInt(`0x${Buffer.from(b.subarray(i + 1, i + 1 + ll)).toString("hex")}`));
+    start = i + 1 + ll;
+  }
+  const items = [];
+  let j = start;
+  while (j < start + len) { const [it, n] = rlpItem(b, j); items.push(it); j = n; }
+  return [items, start + len];
+}
+const big = (bytes) => (bytes.length ? BigInt(`0x${Buffer.from(bytes).toString("hex")}`) : 0n);
+function decodeTx(raw) {
+  const b = Buffer.from(raw.slice(2), "hex");
+  assert.equal(b[0], 2, "an EIP-1559 transaction");
+  const [f] = rlpItem(b, 1);
+  return { nonce: big(f[1]), tip: big(f[2]), maxFee: big(f[3]), hash: `0x${Buffer.from(keccak_256(b)).toString("hex")}` };
+}
+
+/**
+ * The real EVM signer against a fake Base RPC with a mempool. `answer(raw)`
+ * decides what eth_sendRawTransaction says ("ok", an error body, or
+ * "drop": the RPC errors and the pool never got it); `mine` mines what is
+ * in the pool when receipts are asked for.
+ */
+function evmBench({ answer = () => "ok", mine = true } = {}) {
+  const QUOTE = fixture("evm-quote-buy.json");
+  const BUILD = fixture("evm-swap-buy.json");
+  const pool = new Map(); // hash → { raw, nonce }
+  const mined = new Map(); // hash → { nonce }
+  const sends = [];
+  const b = { QUOTE, pool, mined, sends, walletAddr: null, mine, minedCount: 0n };
+  const pendingCount = () => {
+    let n = b.minedCount;
+    const nonces = [...pool.values()].map((t) => t.nonce).sort((x, y) => (x < y ? -1 : 1));
+    for (const x of nonces) if (x === n) n += 1n;
+    return n;
+  };
+  const fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : null;
+    const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    const err = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32000, message } }));
+    if (url.startsWith("http://rpc/")) {
+      const [p0] = body.params ?? [];
+      switch (body.method) {
+        case "eth_getTransactionCount":
+          return ok(`0x${(body.params[1] === "pending" ? pendingCount() : b.minedCount).toString(16)}`);
+        case "eth_sendRawTransaction": {
+          const t = decodeTx(p0);
+          sends.push(t);
+          const a = answer(t, sends.length);
+          if (a === "drop") return err("request timed out");
+          // Same nonce, higher fee: a replacement.
+          for (const [h, x] of pool) if (x.nonce === t.nonce) pool.delete(h);
+          pool.set(t.hash, { raw: p0, nonce: t.nonce });
+          if (a === "ok") return ok(t.hash);
+          return err(a);
+        }
+        case "eth_getTransactionReceipt": {
+          if (b.mine) {
+            for (const [h, x] of [...pool].sort((m, n) => (m[1].nonce < n[1].nonce ? -1 : 1))) {
+              if (x.nonce === b.minedCount) { pool.delete(h); mined.set(h, x); b.minedCount += 1n; }
+            }
+          }
+          return ok(mined.has(p0) ? { status: "0x1", blockNumber: "0x10" } : null);
+        }
+        case "eth_getTransactionByHash": return ok(pool.has(p0) || mined.has(p0) ? { hash: p0 } : null);
+        case "eth_call": return ok(body.params[0].data === "0x313ce567" ? `0x${(6).toString(16).padStart(64, "0")}` : `0x${"0".repeat(64)}`);
+        case "eth_getBlockByNumber": return ok({ baseFeePerGas: "0x3b9aca00" });
+        case "eth_maxPriorityFeePerGas": return ok("0x3b9aca00");
+        default: return ok("0x0");
+      }
+    }
+    const p = url.replace("http://router/evm", "").split("?")[0];
+    if (p === "/quote") return new Response(JSON.stringify(QUOTE));
+    if (p === "/swap") {
+      const x = structuredClone(BUILD);
+      for (const tx of [...x.setupTransactions, x.swapTransaction]) tx.from = b.walletAddr;
+      delete x.costs;
+      return new Response(JSON.stringify(x));
+    }
+    return new Response("{}", { status: 404 });
+  };
+  b.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
+    evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
+  return b;
+}
+
+async function evmLimitBuy(s, b) {
+  b.walletAddr = s.ev.address;
+  const USDC = b.QUOTE.outputMint.toLowerCase();
+  // 0.001 ETH → 2.48 USDC with ETH at $2480: $1.00 a USDC, inside a $1 limit + 5 %.
+  await s.engine.create({ chain: "base", token: USDC, walletIds: [s.ev.id], slippageBps: 500,
+    legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: b.QUOTE.inAmount }] });
+  return USDC;
+}
+
+// ── F1 ───────────────────────────────────────────────────────────────────
+
+describe("F1: an error body after the send is no proof it did not go out", () => {
+  test("Solana: the transaction lands, the RPC answers 'Internal error': settled on chain, bought once", async () => {
+    const s = await setup();
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: "100000000" }] });
+    // A load-balanced RPC that forwarded the transaction, then answered
+    // {"error":{"code":-32603,"message":"Internal error"}}.
+    s.solana.sendError = Object.assign(new SolanaError("rpc", "Internal error", 422), { rpcCode: -32603, preflightRefused: false });
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "one buy for one order");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+
+  test("EVM: a gateway times out after the pool took the swap: settled by its receipt, sent once", async () => {
+    const b = evmBench({ answer: (t, n) => (n === 1 ? "request timed out" : "ok") });
+    const s = await setup({ evm: b.evm });
+    const USDC = await evmLimitBuy(s, b);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    s.feed.tick("base", USDC, 0.99);
+    await idle(s.engine);
+    assert.equal(b.sends.length, 1, "one swap for one order");
+    assert.equal(s.engine.list()[0].status, "filled");
+  });
+});
+

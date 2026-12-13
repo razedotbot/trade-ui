@@ -34,6 +34,10 @@ export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 /** A gas limit no swap of the router comes near; above it, refuse. */
 const GAS_CEILING = 5_000_000n;
 const APPROVE = "0x095ea7b3";
+/** The pool refused the transaction itself: it is not in it. */
+const POOL_REJECTED = /nonce too low|insufficient funds|underpriced|intrinsic gas too low|exceeds block gas limit|invalid sender/i;
+/** The pool has these bytes already: they went. */
+const ALREADY_KNOWN = /already known|known transaction|already imported/i;
 
 /**
  * The chains of the EVM router and their default free RPCs. HTTP must read a
@@ -411,12 +415,19 @@ export function createEvm(config, deps = {}) {
         try {
           await rpc(chain, "eth_sendRawTransaction", [s.raw]);
         } catch (e) {
-          if (sent.length) nextNonce.set(key, start + BigInt(sent.length));
           const msg = e instanceof Error ? e.message : String(e);
+          const answered = e instanceof EvmError && e.status === 422;
+          // The pool has it already (a retry of the same bytes): it went.
+          if (answered && ALREADY_KNOWN.test(msg)) {
+            sent.push(s.hash);
+            continue;
+          }
+          if (sent.length) nextNonce.set(key, start + BigInt(sent.length));
           const err = new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
-          // The RPC refused it (an answer with an error), or never answered:
-          // then it may have taken the transaction anyway.
-          err.maybeSent = !(e instanceof EvmError && e.status === 422);
+          // Proof it did not go: only the pool's own refusals of this
+          // transaction. A timeout, an "internal error" from a gateway that
+          // may have forwarded it, no answer at all: it may be in the pool.
+          err.maybeSent = !(answered && POOL_REJECTED.test(msg));
           err.sentHashes = [...sent];
           throw err;
         }

@@ -30,6 +30,13 @@
  * An order fires only by moving from active to triggered in one vault write
  * that checks it is still active; from triggered it signs only by moving to
  * sending in another such write. A status that is not active never fires.
+ *
+ * Rules the engine keeps (review of 0.4.0):
+ *
+ *   - A sent order arms again only on proof it did not land: on Solana a
+ *     preflight refusal, a failure on chain or an expired blockhash; on EVM
+ *     a known pool rejection or a revert. Anything else is settled on
+ *     chain, never re-sent.
  */
 
 export const KINDS = Object.freeze(["limit_buy", "limit_sell", "take_profit", "stop_loss"]);

@@ -349,7 +349,9 @@ describe("a locked vault signs nothing", () => {
 describe("sends that do not fill", () => {
   test("a send the RPC refused arms the order again, and fails after the last attempt", async () => {
     const solana = fakeSolana();
-    solana.sendError = Object.assign(new Error("Transaction simulation failed"), { code: "rpc", status: 422 });
+    // The preflight's own refusal (-32002 with the simulation's error): proof
+    // nothing was forwarded.
+    solana.sendError = Object.assign(new Error("Transaction simulation failed"), { code: "rpc", status: 422, rpcCode: -32002, preflightRefused: true });
     const s = await setup({ solana });
     await s.engine.create(limitBuy(s.sol.id, 1));
     for (let i = 1; i <= MAX_ATTEMPTS + 2; i++) {
@@ -535,7 +537,10 @@ describe("the rules, pure", () => {
   });
 
   test("which send errors prove nothing went out", () => {
-    assert.equal(provenNotSent("sol", { code: "rpc", status: 422 }), true);
+    // Solana: only the preflight's refusal; any other error body may have been forwarded.
+    assert.equal(provenNotSent("sol", { code: "rpc", status: 422, rpcCode: -32002, preflightRefused: true }), true);
+    assert.equal(provenNotSent("sol", { code: "rpc", status: 422, rpcCode: -32603, preflightRefused: false }), false);
+    assert.equal(provenNotSent("sol", { code: "rpc", status: 422 }), false);
     assert.equal(provenNotSent("sol", { code: "rpc", status: 502 }), false);
     assert.equal(provenNotSent("base", { code: "rpc", status: 422, maybeSent: false }), true);
     assert.equal(provenNotSent("base", { code: "rpc", status: 422, maybeSent: true }), false);

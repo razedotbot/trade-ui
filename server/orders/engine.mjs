@@ -21,7 +21,8 @@
  *
  * After a stop (restart or lock) a triggered order goes back to active
  * (nothing of it was signed); a sending one is looked up on chain by its
- * saved signature or hash and never sent again.
+ * saved signature or hash and never sent again. A send whose answer does not
+ * prove it never left (see `provenNotSent`) is settled on chain too.
  *
  * Locked: the vault's key is gone, so nothing can sign, and the orders
  * themselves are encrypted in the vault: the engine stops watching and
@@ -31,8 +32,8 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
 import {
-  FINAL, MAX_ATTEMPTS, OrderError, checkOrderRequest, groupSold, isBuy, metricOf,
-  publicOrder, sellAmount, swapSides, triggers,
+  FINAL, MAX_ATTEMPTS, OrderError, checkOrderRequest, groupSold, isBuy, metricOf, publicOrder,
+  sellAmount, swapSides, triggers,
 } from "./model.mjs";
 
 const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
@@ -48,12 +49,16 @@ export class NotFilled extends Error {
 const textOf = (e) => (e instanceof Error ? e.message : String(e));
 const isLocked = (e) => e && typeof e === "object" && e.code === "locked";
 
-/** A send error that proves the transaction did not go out. */
+/**
+ * A send error that proves the transaction did not go out. Anything else
+ * (a gateway's error body, a timeout, no answer) may have been forwarded:
+ * the chain decides.
+ */
 export function provenNotSent(chain, e) {
   if (!e || typeof e !== "object") return false;
-  // Solana: the RPC answered with an error (the preflight refused it).
-  if (chain === "sol") return e.code === "rpc" && e.status === 422;
-  // EVM: the RPC answered with an error for the swap itself.
+  // Solana: the preflight simulation refused it (-32002 with its error).
+  if (chain === "sol") return e.code === "rpc" && e.preflightRefused === true;
+  // EVM: the pool refused the swap itself (nonce too low, underpriced…).
   return e.code === "rpc" && e.maybeSent === false;
 }
 
