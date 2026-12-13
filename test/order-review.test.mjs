@@ -511,3 +511,31 @@ describe("F7: two servers on one data folder", () => {
   });
 });
 
+// ── F8 ───────────────────────────────────────────────────────────────────
+
+describe("F8: a write survives a power loss", () => {
+  test("after the rename, the folder is fsynced", async () => {
+    const v = new Vault({ dir, kdf: KDF });
+    await v.create(PW);
+    const events = [];
+    const open = fsp.open;
+    const rename = fsp.rename;
+    fsp.open = async (p, ...rest) => {
+      const fh = await open(p, ...rest);
+      if (path.resolve(String(p)) === path.resolve(dir)) {
+        const sync = fh.sync.bind(fh);
+        fh.sync = async () => { events.push("sync dir"); return sync(); };
+      }
+      return fh;
+    };
+    fsp.rename = async (...a) => { events.push("rename"); return rename(...a); };
+    try {
+      await v.updateRecords("orders", (list) => { list.push({ id: "o_1" }); });
+    } finally {
+      fsp.open = open;
+      fsp.rename = rename;
+    }
+    assert.deepEqual(events.slice(-2), ["rename", "sync dir"]);
+  });
+});
+

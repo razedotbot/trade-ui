@@ -310,7 +310,33 @@ async function stampOfFile(file) {
   }
 }
 
-/** Write `text` to `file` so a crash leaves either the old or the new file. → its stamp. */
+/**
+ * Make a rename durable: fsync the folder that holds the file. Without it a
+ * power loss can bring back the previous file (an order back in `triggered`
+ * after its `sending` write). Windows cannot open a folder: there NTFS's own
+ * journal keeps the rename.
+ */
+async function syncDir(dir) {
+  let dh;
+  try {
+    dh = await fs.open(dir, "r");
+  } catch (e) {
+    if (process.platform === "win32") return;
+    throw e;
+  }
+  try {
+    await dh.sync();
+  } catch (e) {
+    if (process.platform !== "win32" && !(e && (e.code === "EINVAL" || e.code === "EISDIR"))) throw e;
+  } finally {
+    await dh.close();
+  }
+}
+
+/**
+ * Write `text` to `file` so a crash leaves either the old or the new file,
+ * the folder synced so the rename survives a power loss. → the file's stamp.
+ */
 async function writeAtomic(file, text) {
   const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   const fh = await fs.open(tmp, fsc.O_CREAT | fsc.O_EXCL | fsc.O_WRONLY, 0o600);
@@ -328,6 +354,7 @@ async function writeAtomic(file, text) {
     await fs.rm(tmp, { force: true });
     throw e;
   }
+  await syncDir(path.dirname(file));
   return stamp;
 }
 
@@ -527,6 +554,7 @@ export class Vault {
       } finally {
         await fh.close();
       }
+      await syncDir(this.#dir);
       this.#set(dek, header, data);
       this.#stamp = stamp;
       return { recoveryKey: formatRecoveryKey(recovery) };
