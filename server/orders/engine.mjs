@@ -329,6 +329,22 @@ export function createOrderEngine(deps) {
         const ok = await move(id, (x) => x.status === "triggered" && x.run === runId && epoch === ep, (x) => {
           x.status = "sending";
           x.attempts = (x.attempts ?? 0) + 1;
+          if (signed.approvalsOnly) {
+            // EVM: only the approvals, from the pinned nonce on (evm.mjs
+            // signAndSend). Once the first one is mined the pinned nonce is
+            // used up by it, and the order sells afresh (settleOnce).
+            const pin = pinOf(x);
+            if (!pin || pin.nonce !== signed.nonce) throw new NotFilled("Its approval was signed on another nonce than its pin: not sent");
+            x.tx = {
+              id: signed.hashes[0],
+              approvals: signed.hashes,
+              approvalsOnly: true,
+              nonce: signed.nonce,
+              fee: signed.fee ?? null,
+              sentAt: now(),
+            };
+            return;
+          }
           x.tx = {
             id: signed.signature ?? signed.hashes[signed.hashes.length - 1],
             approvals: signed.hashes ? signed.hashes.slice(0, -1) : [],
@@ -581,14 +597,31 @@ export function createOrderEngine(deps) {
       return;
     }
     let late = null;
-    try {
-      const r = await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
-      if (alive()) await filled(id, txId, { block: r.block ?? null });
-      return;
-    } catch (e) {
-      if (!alive() || e?.code === "gone") return;
-      if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
-      late = e;
+    if (o.tx.approvalsOnly) {
+      // Only approvals went, the first on the pinned nonce: mined (reverted
+      // or not), it used that nonce, so none of the order's earlier swaps
+      // can land. No receipt in time: the rule decides, as for a swap.
+      try {
+        await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
+        if (!alive()) return;
+        return notFilled(id, isSending, new NotFilled("Its pinned nonce went to its own approval, so its earlier swap can no longer land: it trades afresh"), { pin: null });
+      } catch (e) {
+        if (!alive() || e?.code === "gone") return;
+        if (e?.code === "reverted") {
+          return notFilled(id, isSending, new NotFilled("Its pinned nonce went to its own approval (reverted), so its earlier swap can no longer land: it trades afresh"), { pin: null });
+        }
+        late = e;
+      }
+    } else {
+      try {
+        const r = await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
+        if (alive()) await filled(id, txId, { block: r.block ?? null });
+        return;
+      } catch (e) {
+        if (!alive() || e?.code === "gone") return;
+        if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
+        late = e;
+      }
     }
     // No receipt in time: the rule decides (model.mjs nonceVerdict).
     const w = vault.list().find((x) => x.id === o.walletId);

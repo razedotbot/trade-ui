@@ -783,7 +783,8 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
     if (p === "/swap") {
       const x = structuredClone(BUILD);
       // A real router leaves the approval out once the allowance is there.
-      if (sell && n.allowance) { x.setupTransactions = []; x.simulation.gasUsed = x.simulation.gasUsed.slice(-1); }
+      // `needApprove`: it asks for one again (a Permit2 allowance expired, a larger balance).
+      if (sell && n.allowance && !n.needApprove) { x.setupTransactions = []; x.simulation.gasUsed = x.simulation.gasUsed.slice(-1); }
       for (const tx of [...x.setupTransactions, x.swapTransaction]) tx.from = n.walletAddr;
       delete x.costs;
       return new Response(JSON.stringify(x));
@@ -908,6 +909,34 @@ describe("N3: a pinned retry of an EVM sell uses the swap's own nonce", () => {
     const done = s.engine.list()[0];
     assert.equal(done.status, "filled");
     assert.equal(done.fill.id, oldSwap.hash, "filled by the swap that landed");
+  });
+});
+
+// ── v0.4.3 final pass: S1, R3, X, B ────────────────────────────────────────
+
+describe("S1: a dropped sell whose new build needs its approval again still sells", () => {
+  test("approve@0 mined, swap@1 dropped, the router asks for the approval again: the approval alone goes on nonce 1, then a fresh swap sells once", async () => {
+    // swap@1: the pool takes it, the RPC times out, then it is dropped.
+    const n = evmNode({ sell: true, answer: (t, i) => (i === 2 ? "request timed out" : "ok"), mineIf: (t) => t.data.startsWith("0x095ea7b3") });
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 100, nonceWaitMs: 300 });
+    n.walletAddr = s.ev.address;
+    const USDC = n.QUOTE.inputMint.toLowerCase();
+    await s.engine.create({ chain: "base", token: USDC, walletIds: [s.ev.id], slippageBps: 500,
+      legs: [{ kind: "stop_loss", metric: "price", value: 1.05, share: 100 }] });
+    s.feed.tick("base", USDC, 1.01);
+    for (let i = 0; i < 300 && n.sends.length < 2; i++) await sleep(2);
+    for (const [h, t] of n.pool) if (t.nonce === 1n) n.pool.delete(h); // dropped
+    n.needApprove = true;
+    const realMine = n.mineIf;
+    n.mineIf = (t) => realMine(t) || n.sends.length >= 4; // blocks have room again for the fresh swap
+    await idle(s.engine);
+    for (let i = 0; i < 6 && s.engine.list()[0].status !== "filled"; i++) { s.feed.tick("base", USDC, 1.0); await idle(s.engine); }
+    const o = s.engine.list()[0];
+    assert.equal(n.sends[2]?.nonce, 1n, "the next send is on the pinned nonce");
+    assert.ok(n.sends[2].data.startsWith("0x095ea7b3"), "and it is the approval alone");
+    assert.equal(ourSwaps(n).length, 1, "one sell");
+    assert.equal(o.status, "filled", o.error ?? "");
+    assert.equal(o.fill.nonce, "2", "the fresh swap took the next nonce");
   });
 });
 

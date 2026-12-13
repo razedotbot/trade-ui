@@ -198,7 +198,7 @@ export function pinOf(o) {
     };
   }
   // A send saved before pins were kept: its swap's nonce, if it is known.
-  if (o?.chain !== "sol" && o?.tx?.id && o.tx.nonce != null) {
+  if (o?.chain !== "sol" && o?.tx?.id && o.tx.nonce != null && !o.tx.approvalsOnly) {
     const nonce = (BigInt(o.tx.nonce) + BigInt(o.tx.approvals?.length ?? 0)).toString();
     return { nonce, sends: [{ hash: o.tx.id, tx: o.tx }], fee: o.tx.fee ?? null, usedAt: null };
   }

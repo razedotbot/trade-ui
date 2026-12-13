@@ -470,6 +470,7 @@ export function createEvm(config, deps = {}) {
       const key = `${chain}:${lower(wallet.address)}`;
       const known = nextNonce.get(key) ?? 0n;
       let start;
+      let approvalsOnly = false;
       if (pinned != null) {
         // The order engine retrying a swap that may still be in the pool: the
         // new swap (the last transaction) takes exactly the pinned nonce, so at
@@ -479,10 +480,19 @@ export function createEvm(config, deps = {}) {
         // looks again (orders/model.mjs nonceVerdict).
         const mined = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "latest"]));
         const want = BigInt(pinned) - BigInt(txs.length - 1);
-        if (want < mined) {
+        if (want < mined && mined <= BigInt(pinned) && txs.length > 1) {
+          // The pinned nonce is still free, but the approvals the new build
+          // needs no longer fit before it (an earlier approval was mined and
+          // the router asks for one again). Only the approvals go, from the
+          // pinned nonce on: they use it up, so no earlier swap can land, and
+          // the engine then sends a fresh swap without a pin.
+          approvalsOnly = true;
+          start = BigInt(pinned);
+        } else if (want < mined) {
           throw new EvmError("nonce_moved", "The chain moved past its pinned nonce since it was checked: looking again before any send", 409);
+        } else {
+          start = want;
         }
-        start = want;
       } else {
         start = pending > known ? pending : known;
         if (known > pending) {
@@ -507,7 +517,7 @@ export function createEvm(config, deps = {}) {
       }
       let nonce = start;
       if (!stillUnlocked()) throw new EvmError("locked", "Locked: enter your password", 401);
-      const signed = txs.map((tx) => {
+      const signed = (approvalsOnly ? txs.slice(0, -1) : txs).map((tx) => {
         const s = signEip1559({ chainId: BigInt(chainId), nonce, ...paid, ...tx }, wallet.secret);
         nonce += 1n;
         return s;
@@ -517,6 +527,7 @@ export function createEvm(config, deps = {}) {
         await beforeSend({
           hashes: signed.map((s) => s.hash),
           nonce: start.toString(),
+          approvalsOnly,
           fee: { maxFeePerGas: paid.maxFeePerGas.toString(), maxPriorityFeePerGas: paid.maxPriorityFeePerGas.toString() },
         });
       }
@@ -546,7 +557,7 @@ export function createEvm(config, deps = {}) {
             }
           }
           if (sent.length) keep(start + BigInt(sent.length));
-          const err = new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
+          const err = new EvmError("rpc", `Could not send ${what(sent.length, txs.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
           // Proof it did not go: only the pool's own refusals of this
           // transaction. A timeout, an "internal error" from a gateway that
           // may have forwarded it, no answer at all: it may be in the pool.
@@ -557,6 +568,7 @@ export function createEvm(config, deps = {}) {
         sent.push(s.hash);
       }
       keep(nonce);
+      if (approvalsOnly) sent.approvalsOnly = true;
       return sent;
     });
   }
@@ -613,6 +625,7 @@ export function createEvm(config, deps = {}) {
       const txs = checkedTransactions(j, { quote, owner: wallet.address, chainId });
       const fee = await fees(chain, j);
       const sent = await signAndSend(chain, wallet, txs, fee, { stillUnlocked, beforeSend, nonce, bumpFrom });
+      if (sent.approvalsOnly) return { approvalsOnly: true, approvals: [...sent], chain };
       return {
         signature: sent[sent.length - 1],
         hash: sent[sent.length - 1],
