@@ -99,6 +99,57 @@ same browser…) and what they get.
   while it is unlocked; its own storage keeps preferences, the watchlist and
   hidden tokens.
 
+## Orders: what runs while you are away
+
+Limit buys and sells, take-profits and stop-losses are placed from a token's
+trading panel and run on this server (`server/orders/`), not in the browser:
+closing the tab does not stop them.
+
+- **They need the unlocked vault.** An order signs with the wallet's key, and
+  the key exists only while the vault is unlocked. The orders themselves are
+  kept inside the vault's ciphertext (with the wallets), so a locked vault
+  neither shows nor runs them. When the vault locks (the lock button, the
+  idle delay, a restart, the server stopping) every order stops at once: a
+  trigger that comes while it is locked is missed. At the next unlock they
+  start again from their saved state, and an order whose condition then holds
+  fires on the next price. To keep orders running while you are away, set
+  auto-lock to *Never* (Settings → Security) on a server you trust, and keep
+  the server running. The Orders page and the panel say which applies.
+- **What fires them.** The Raze API's live `token` channel, pushed after each
+  trade (one WebSocket from the server, the API key in a header); nothing is
+  polled. A limit buy fires at or below its price or market cap, a limit sell
+  and a take-profit at or above, a stop-loss at or below. The fill is not the
+  trigger: when one fires, the router is asked for a quote at that moment and
+  the swap is built, checked and signed exactly like a manual one (above),
+  with the order's own slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`) as the
+  minimum the program or contract enforces.
+- **Never twice.** An order fires only by moving from *armed* to *firing* in
+  a vault write that checks it is still armed; it is signed only by moving
+  from *firing* to *sending* in another such write, which saves the
+  transaction's signature (or hashes) before anything is sent. A cancel, a
+  second trigger, a second process run or a lock in between makes that write
+  fail, and then nothing is sent. After a restart or a lock, a *firing* order
+  is armed again (nothing of it was signed) and a *sending* one is looked up
+  on chain by its saved signature, never sent again.
+- **Sends that do not fill.** A swap is all or nothing: on chain it fills at
+  or above its minimum, or fails and spends only the fee. A quote, build or
+  send that is refused, a swap that fails on chain (slippage) and a Solana
+  transaction whose blockhash expired unseen are all proven unfilled: the
+  order arms again and tries on the next trigger, up to three times, then it
+  is marked failed. A send the RPC did not answer is looked up on chain
+  first. An EVM transaction with no receipt after two minutes, or a Solana
+  one without a known expiry and not seen after three, is marked *check tx*:
+  it may still land, so it is never retried by itself; arming it again asks
+  you to check the explorer first.
+- **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell
+  sells a share of the position, read from the chain when it fires: the
+  levels placed together for a wallet share one position, so 50% then 50%
+  sells half, then the rest, and once it is all sold the other levels are
+  cancelled. A wallet that holds nothing fails the order without retrying.
+- Placing, cancelling and reading orders needs a
+  session like every other route; the server checks every field (chain,
+  token, wallets of the chain's family, amounts, shares, slippage).
+
 ## What protects the server
 
 - Everything under `/api/` needs a session, except the lock's own routes:

@@ -44,6 +44,7 @@ const NAV: NavItem[] = [
   { id: "portfolio", label: "Portfolio", path: "/portfolio", icon: Icon.portfolio(12) },
   { id: "swap", label: "Swap", path: "/swap", icon: Icon.swap(12) },
   { id: "bundler", label: "Bundler", path: "/bundler", icon: Icon.rocket(12) },
+  { id: "orders", label: "Orders", path: "/orders", icon: Icon.clock(12) },
 ];
 
 export function TopBar() {

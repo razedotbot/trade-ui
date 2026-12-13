@@ -390,7 +390,7 @@ export function createEvm(config, deps = {}) {
    *
    * @returns {Promise<string[]>} the hashes, in order
    */
-  function signAndSend(chain, wallet, txs, fee, { stillUnlocked = () => true, what = (i, n) => (i < n - 1 ? "the approval" : "the swap") } = {}) {
+  function signAndSend(chain, wallet, txs, fee, { stillUnlocked = () => true, beforeSend, what = (i, n) => (i < n - 1 ? "the approval" : "the swap") } = {}) {
     const chainId = EVM_CHAINS[chain].chainId;
     return serial(wallet.address, async () => {
       const pending = BigInt(await rpc(chain, "eth_getTransactionCount", [wallet.address, "pending"]));
@@ -404,6 +404,8 @@ export function createEvm(config, deps = {}) {
         nonce += 1n;
         return s;
       });
+      // The order engine records the hashes first: if that fails, nothing goes.
+      if (beforeSend) await beforeSend({ hashes: signed.map((s) => s.hash), nonce: start.toString() });
       const sent = [];
       for (const s of signed) {
         try {
@@ -411,7 +413,12 @@ export function createEvm(config, deps = {}) {
         } catch (e) {
           if (sent.length) nextNonce.set(key, start + BigInt(sent.length));
           const msg = e instanceof Error ? e.message : String(e);
-          throw new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
+          const err = new EvmError("rpc", `Could not send ${what(sent.length, signed.length)}: ${msg.replace(/^\w+ RPC: /, "")}`, 422);
+          // The RPC refused it (an answer with an error), or never answered:
+          // then it may have taken the transaction anyway.
+          err.maybeSent = !(e instanceof EvmError && e.status === 422);
+          err.sentHashes = [...sent];
+          throw err;
         }
         sent.push(s.hash);
       }
@@ -450,8 +457,10 @@ export function createEvm(config, deps = {}) {
     /**
      * Build → check → sign → send for one vault wallet. `stillUnlocked` is
      * asked right before signing: a vault locked meanwhile signs nothing.
+     * `beforeSend` (the order engine's) is awaited with the signed hashes: if
+     * it throws, nothing is sent.
      */
-    async swap(wallet, kept, { stillUnlocked = () => true } = {}) {
+    async swap(wallet, kept, { stillUnlocked = () => true, beforeSend } = {}) {
       if (!kept?.evm) throw new EvmError("quote_expired", "That quote expired: get a new one", 409);
       const { chain, quote } = kept;
       const chainId = EVM_CHAINS[chain].chainId;
@@ -469,7 +478,7 @@ export function createEvm(config, deps = {}) {
       if (status !== 200) throw new EvmError("router", describeRouterError(status, j), status === 409 ? 409 : 502);
       const txs = checkedTransactions(j, { quote, owner: wallet.address, chainId });
       const fee = await fees(chain, j);
-      const sent = await signAndSend(chain, wallet, txs, fee, { stillUnlocked });
+      const sent = await signAndSend(chain, wallet, txs, fee, { stillUnlocked, beforeSend });
       return {
         signature: sent[sent.length - 1],
         hash: sent[sent.length - 1],

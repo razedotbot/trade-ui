@@ -27,6 +27,7 @@ const DiscoverPage = lazy(() => import("../../app/discover/page"));
 const PortfolioPage = lazy(() => import("../../app/portfolio/page"));
 const SwapPage = lazy(() => import("../../app/swap/page"));
 const BundlerPage = lazy(() => import("../../app/bundler/page"));
+const OrdersPage = lazy(() => import("../../app/orders/page"));
 
 interface PageDef {
   id: string;
@@ -46,6 +47,7 @@ const PAGES: PageDef[] = [
   { id: "portfolio",  path: "/portfolio",  title: "Portfolio",  Component: PortfolioPage },
   { id: "swap",       path: "/swap",       title: "Swap",       Component: SwapPage },
   { id: "bundler",    path: "/bundler",    title: "Bundler",    Component: BundlerPage },
+  { id: "orders",     path: "/orders",     title: "Orders",     Component: OrdersPage },
 ];
 
 // Fired after navigate() rewrites the URL via pushState so query-param readers

@@ -1,0 +1,185 @@
+/**
+ * Orders, the pure part: what an order is, when it fires and how much a sell
+ * spends. No I/O here; server/orders/engine.mjs runs them.
+ *
+ * Kinds, and the move that fires each (the API's live USD price or market
+ * cap of the token, `trigger.metric`):
+ *
+ *   limit_buy    at or below `trigger.value`: spend `amountRaw` of the chain's coin
+ *   limit_sell   at or above: sell `share` % of the position
+ *   take_profit  at or above: sell `share` % of the position
+ *   stop_loss    at or below: sell `share` % of the position
+ *
+ * Sells placed together for a wallet form a group (take-profit levels and a
+ * stop-loss): `share` is a share of the position the group started with. A
+ * level sells share / (100 − what the group already sold) of the balance at
+ * that moment, so 50 % + 50 % sells half, then the rest, and a 100 % stop
+ * after a 25 % take-profit sells what is left. Once a group has sold
+ * everything, its other orders are cancelled.
+ *
+ * Statuses:
+ *
+ *   active     armed, waiting for the trigger
+ *   triggered  claimed by a trigger: quoting and building (nothing signed yet)
+ *   sending    signed, its signature or hashes saved, sent or about to be
+ *   filled     confirmed on chain                                   (final)
+ *   failed     did not fill and will not try again                  (final)
+ *   cancelled  by the user, or its group closed the position        (final)
+ *   unknown    sent, but whether it landed could not be told        (final)
+ *
+ * An order fires only by moving from active to triggered in one vault write
+ * that checks it is still active; from triggered it signs only by moving to
+ * sending in another such write. A status that is not active never fires.
+ */
+
+export const KINDS = Object.freeze(["limit_buy", "limit_sell", "take_profit", "stop_loss"]);
+export const METRICS = Object.freeze(["price", "mcap"]);
+export const FINAL = Object.freeze(["filled", "failed", "cancelled", "unknown"]);
+/** Tries per arming before an order gives up (a quote, build or send that did not fill). */
+export const MAX_ATTEMPTS = 3;
+export const MAX_LEGS = 10;
+export const MAX_ORDER_WALLETS = 25;
+/** A priority fee set by hand, at most (lamports; as on the manual swap). */
+const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
+const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+
+export class OrderError extends Error {
+  constructor(code, message, status = 400) {
+    super(message);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export const isBuy = (kind) => kind === "limit_buy";
+/** Which way the metric must move: down to the value, or up to it. */
+export const direction = (kind) => (kind === "limit_buy" || kind === "stop_loss" ? "lte" : "gte");
+
+/** The tick's value of the order's metric, or null. */
+export function metricOf(trigger, tick) {
+  const v = trigger.metric === "mcap" ? tick.marketCapUsd : tick.priceUsd;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** Whether `tick` fires `order` (its status aside). */
+export function triggers(order, tick) {
+  const v = metricOf(order.trigger, tick);
+  if (v == null) return false;
+  return direction(order.kind) === "lte" ? v <= order.trigger.value : v >= order.trigger.value;
+}
+
+/**
+ * How much of `balance` (raw) a sell of `share` % sells when its group has
+ * already sold `soldBefore` %: the whole balance once that reaches it all.
+ * @returns {{ amount: bigint, pct: number }}
+ */
+export function sellAmount(balance, share, soldBefore = 0) {
+  if (balance <= 0n) return { amount: 0n, pct: 0 };
+  // In hundredths of a percent, exact: shares carry two decimals.
+  const s = BigInt(Math.round(share * 100));
+  const left = 10_000n - BigInt(Math.round(Math.min(100, Math.max(0, soldBefore)) * 100));
+  if (left <= s) return { amount: balance, pct: 100 };
+  return { amount: (balance * s) / left, pct: (Number(s) / Number(left)) * 100 };
+}
+
+/** What the group of `order` has sold already, % of its position. */
+export function groupSold(orders, order) {
+  if (!order.groupId) return 0;
+  let sold = 0;
+  for (const o of orders) {
+    if (o.id !== order.id && o.groupId === order.groupId && o.status === "filled" && !isBuy(o.kind)) sold += o.share ?? 0;
+  }
+  return Math.min(100, sold);
+}
+
+/** The swap of an order: what it pays with and what it receives. */
+export function swapSides(order) {
+  const coin = order.chain === "sol" ? SOL_MINT : EVM_NATIVE;
+  return isBuy(order.kind) ? { input: coin, output: order.token } : { input: order.token, output: coin };
+}
+
+function cleanText(v, max) {
+  if (v == null) return null;
+  const s = String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+  return s || null;
+}
+
+/**
+ * A request to place orders → the legs to create, checked. Throws an
+ * OrderError (400) on anything off.
+ *
+ *   { chain, token, symbol?, walletIds: [...], slippageBps, priorityFeeLamports?,
+ *     legs: [{ kind, metric, value, amountRaw? (buys), share? (sells) }] }
+ *
+ * @param {any} body
+ * @param {{ chains: string[], wallets: { id: string, family: string }[], maxSlippageBps: number }} ctx
+ */
+export function checkOrderRequest(body, { chains, wallets, maxSlippageBps }) {
+  const bad = (m) => new OrderError("bad_request", m);
+  const chain = String(body?.chain ?? "");
+  if (!chains.includes(chain)) throw bad("Unknown chain");
+  const sol = chain === "sol";
+  let token = String(body.token ?? "").trim();
+  if (sol ? !MINT_RE.test(token) : !EVM_RE.test(token)) throw bad("Not a token address of this chain");
+  if (!sol) token = token.toLowerCase();
+  if (token === SOL_MINT || token === EVM_NATIVE) throw bad("Pick a token, not the chain's coin");
+
+  const ids = Array.isArray(body.walletIds) ? body.walletIds : [];
+  if (!ids.length) throw bad("Pick the wallets that trade");
+  if (ids.length > MAX_ORDER_WALLETS) throw bad(`At most ${MAX_ORDER_WALLETS} wallets per order`);
+  if (new Set(ids).size !== ids.length) throw bad("A wallet appears twice");
+  const family = sol ? "sol" : "evm";
+  for (const id of ids) {
+    const w = wallets.find((x) => x.id === id);
+    if (!w) throw bad("Unknown wallet");
+    if (w.family !== family) throw bad(sol ? "That is not a Solana wallet" : "That is not an EVM wallet");
+  }
+
+  const slip = body.slippageBps;
+  const cap = Math.min(maxSlippageBps, 10_000);
+  if (!Number.isInteger(slip) || slip < 1 || slip > 10_000) throw bad("Set the slippage");
+  if (slip > cap) throw new OrderError("slippage_cap", `Slippage above ${cap / 100}% is off on this Trade UI (SWAP_MAX_SLIPPAGE_BPS)`);
+  let priorityFeeLamports = null;
+  if (sol && body.priorityFeeLamports != null) {
+    const f = body.priorityFeeLamports;
+    if (!Number.isInteger(f) || f < 0 || f > PRIORITY_FEE_MAX_LAMPORTS) throw bad("Priority fee out of range");
+    priorityFeeLamports = f;
+  }
+
+  const legs = Array.isArray(body.legs) ? body.legs : [];
+  if (!legs.length) throw bad("Add an order");
+  if (legs.length > MAX_LEGS) throw bad(`At most ${MAX_LEGS} levels at once`);
+  const out = [];
+  for (const leg of legs) {
+    const kind = String(leg?.kind ?? "");
+    if (!KINDS.includes(kind)) throw bad("Unknown order kind");
+    const metric = String(leg.metric ?? "");
+    if (!METRICS.includes(metric)) throw bad("Trigger on price or market cap");
+    const value = leg.value;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1e15) throw bad("Enter the trigger value");
+    const o = { kind, trigger: { metric, value } };
+    if (isBuy(kind)) {
+      const raw = String(leg.amountRaw ?? "");
+      if (!/^[1-9][0-9]{0,35}$/.test(raw)) throw bad("Enter how much to spend");
+      o.amountRaw = raw;
+    } else {
+      const share = leg.share;
+      if (typeof share !== "number" || !Number.isFinite(share) || share <= 0 || share > 100) throw bad("Sell between 0 and 100% of the position");
+      o.share = Math.round(share * 100) / 100;
+      if (o.share <= 0) throw bad("Sell between 0 and 100% of the position");
+    }
+    out.push(o);
+  }
+  const buys = out.filter((o) => isBuy(o.kind)).length;
+  if (buys && buys !== out.length) throw bad("Place buys and sells separately");
+  return { chain, token, symbol: cleanText(body.symbol, 24), walletIds: ids, slippageBps: slip, priorityFeeLamports, legs: out };
+}
+
+/** What the browser sees of an order: all of it (no secret is ever in one). */
+export function publicOrder(o) {
+  return structuredClone(o);
+}

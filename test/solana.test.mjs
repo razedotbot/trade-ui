@@ -186,4 +186,48 @@ describe("a SOL transfer", () => {
     );
     assert.equal(rpcCalls, 0);
   });
+
+  test("beforeSend gets the signature before the send; if it throws, nothing is sent", async () => {
+    const calls = [];
+    const fakeFetch = async (url, init) => {
+      if (String(url).startsWith("http://router")) return new Response(JSON.stringify({ ...build, swapTransaction: buildFor(from) }));
+      calls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "sig" }));
+    };
+    const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: fakeFetch });
+    const w = { address: from.address, secret: from.secret };
+    await assert.rejects(
+      () => sol.swap(w, { quote }, { beforeSend: async () => { throw new Error("cancelled"); } }),
+      /cancelled/,
+    );
+    assert.equal(calls.length, 0);
+    let seen = null;
+    await sol.swap(w, { quote }, { beforeSend: async (s) => { seen = { ...s, rpcCallsSoFar: calls.length }; } });
+    assert.equal(seen.rpcCallsSoFar, 0);
+    assert.equal(calls.length, 1);
+    const tx = getTransactionDecoder().decode(Buffer.from(calls[0].params[0], "base64"));
+    assert.equal(toBase58(tx.signatures[from.address]), seen.signature);
+  });
+
+  test("where a sent signature stands: confirmed, failed, pending, expired", async () => {
+    let status = null;
+    let height = 100;
+    const fakeFetch = async (_url, init) => {
+      const { method } = JSON.parse(init.body);
+      const result = method === "getBlockHeight" ? height : { value: [status] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+    };
+    const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: fakeFetch });
+    status = { confirmationStatus: "confirmed", err: null, slot: 9 };
+    assert.equal((await sol.signatureState("s", 150)).state, "confirmed");
+    status = { confirmationStatus: "finalized", err: { InstructionError: [2, { Custom: 6001 }] } };
+    assert.equal((await sol.signatureState("s", 150)).state, "failed");
+    status = { confirmationStatus: "processed", err: null };
+    assert.equal((await sol.signatureState("s", 150)).state, "pending");
+    status = null;
+    assert.equal((await sol.signatureState("s", 150)).state, "pending");
+    assert.equal((await sol.signatureState("s", null)).state, "pending");
+    height = 151;
+    assert.equal((await sol.signatureState("s", 150)).state, "expired");
+  });
 });

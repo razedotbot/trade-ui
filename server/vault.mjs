@@ -316,6 +316,9 @@ async function writeAtomic(file, text) {
   }
 }
 
+/** How many entries each list of the vault may hold (Vault#records). */
+export const RECORD_LIMITS = Object.freeze({ orders: 500, alerts: 200, tracked: 300 });
+
 export class Vault {
   #dir;
   #file;
@@ -665,6 +668,39 @@ export class Vault {
 
   list() {
     return this.#need().wallets.map(Vault.publicView);
+  }
+
+  /**
+   * The vault's other lists, encrypted with the wallets: `orders` (the order
+   * engine, server/orders/), `alerts` and `tracked` wallets
+   * (server/automation.mjs). A copy: change them with updateRecords.
+   * @param {keyof typeof RECORD_LIMITS} kind
+   */
+  records(kind) {
+    if (!Object.hasOwn(RECORD_LIMITS, kind)) throw new VaultError("bad_request", "Unknown list");
+    const list = this.#need()[kind];
+    return Array.isArray(list) ? structuredClone(list) : [];
+  }
+
+  /**
+   * One change to a list, all or nothing, in the vault's write queue: `fn`
+   * mutates the live list and its result is returned (a copy) once the file
+   * is written. A throw, or a vault locked meanwhile, writes nothing.
+   * @template T
+   * @param {keyof typeof RECORD_LIMITS} kind
+   * @param {(list: any[]) => T | Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  updateRecords(kind, fn) {
+    if (!Object.hasOwn(RECORD_LIMITS, kind)) throw new VaultError("bad_request", "Unknown list");
+    return this.#transact(async (data) => {
+      if (!Array.isArray(data[kind])) data[kind] = [];
+      const out = await fn(data[kind]);
+      if (data[kind].length > RECORD_LIMITS[kind]) {
+        throw new VaultError("too_many", `At most ${RECORD_LIMITS[kind]} ${kind} at once`);
+      }
+      return out === undefined ? out : structuredClone(out);
+    });
   }
 
   /** Internal: the wallet with its decoded secret. */

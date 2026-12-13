@@ -85,6 +85,7 @@ export function SearchModal() {
     { id: "wallets", icon: Icon.wallet(12), label: "Manage wallets", hint: "G W", run: () => { setSearchOpen(false); navigate("/portfolio"); } },
     { id: "swap", icon: Icon.swap(12), label: "Go to Swap", hint: "G S", run: () => { setSearchOpen(false); navigate("/swap"); } },
     { id: "bundler", icon: Icon.rocket(12), label: "Launch a token (Bundler)", hint: "G B", run: () => { setSearchOpen(false); navigate("/bundler"); } },
+    { id: "orders", icon: Icon.clock(12), label: "Go to Orders", hint: "G O", run: () => { setSearchOpen(false); navigate("/orders"); } },
     { id: "lock", icon: Icon.lock(12), label: "Lock Trade UI", hint: "", run: () => { setSearchOpen(false); void lockNow(); } },
   ];
 

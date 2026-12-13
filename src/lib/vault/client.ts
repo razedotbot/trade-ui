@@ -87,7 +87,7 @@ export function announceLocked(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(LOCKED_EVENT));
 }
 
-async function request<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+export async function request<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (method !== "GET") {
     headers["x-trade-ui"] = "1";

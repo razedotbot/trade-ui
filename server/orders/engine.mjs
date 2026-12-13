@@ -1,0 +1,538 @@
+/**
+ * The order engine: limit buys and sells, take-profits and stop-losses that
+ * this server fires on its own, with the wallets of the vault.
+ *
+ * What fires an order: the API's live `token` channel (server/market-feed.mjs),
+ * a tick after every trade, never a poll. What it trades with: the same path
+ * as a manual swap — the router's quote (server/quotes.mjs, server/evm.mjs),
+ * built for the wallet, the build checked, signed with the vault's key and
+ * sent (server/solana.mjs, server/evm.mjs).
+ *
+ * Never twice. An order fires only through two vault writes that each check
+ * the status they move from (server/orders/model.mjs):
+ *
+ *   1. active → triggered, with a fresh run id: a second tick, a second
+ *      claim or a cancel in between finds it no longer active. In memory a
+ *      claimed set also keeps a second run of the same order from starting.
+ *   2. triggered → sending, same run id, with the signed transaction's
+ *      signature or hashes, after signing and before sending (the swap path's
+ *      `beforeSend`). If the order was cancelled, claimed by another run, or
+ *      the vault locked, this write fails and nothing is sent.
+ *
+ * After a stop (restart or lock) a triggered order goes back to active
+ * (nothing of it was signed); a sending one is looked up on chain by its
+ * saved signature or hash and never sent again.
+ *
+ * Locked: the vault's key is gone, so nothing can sign, and the orders
+ * themselves are encrypted in the vault: the engine stops watching and
+ * starts again at the next unlock, from the saved statuses.
+ */
+import crypto from "node:crypto";
+import { EventEmitter } from "node:events";
+import { MAX_FEED_TOKENS, tokenKey } from "../market-feed.mjs";
+import {
+  FINAL, MAX_ATTEMPTS, OrderError, checkOrderRequest, groupSold, isBuy, metricOf,
+  publicOrder, sellAmount, swapSides, triggers,
+} from "./model.mjs";
+
+const newId = (prefix) => `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
+
+/** A try that did not fill. `retry`: the order may arm again (up to MAX_ATTEMPTS). */
+export class NotFilled extends Error {
+  constructor(message, { retry = true } = {}) {
+    super(message);
+    this.retry = retry;
+  }
+}
+
+const textOf = (e) => (e instanceof Error ? e.message : String(e));
+const isLocked = (e) => e && typeof e === "object" && e.code === "locked";
+
+/** A send error that proves the transaction did not go out. */
+export function provenNotSent(chain, e) {
+  if (!e || typeof e !== "object") return false;
+  // Solana: the RPC answered with an error (the preflight refused it).
+  if (chain === "sol") return e.code === "rpc" && e.status === 422;
+  // EVM: the RPC answered with an error for the swap itself.
+  return e.code === "rpc" && e.maybeSent === false;
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      resolve();
+    }, { once: true });
+  });
+}
+
+/**
+ * @param {{
+ *   vault: import("../vault.mjs").Vault,
+ *   feed: ReturnType<typeof import("../market-feed.mjs").createMarketFeed>,
+ *   solana: ReturnType<typeof import("../solana.mjs").createSolana>,
+ *   quotes: ReturnType<typeof import("../quotes.mjs").createQuotes>,
+ *   evm: ReturnType<typeof import("../evm.mjs").createEvm>,
+ *   chains: string[],
+ *   maxSlippageBps: number,
+ *   now?: () => number,
+ *   confirmPollMs?: number,
+ *   rearmDelayMs?: number,
+ *   evmConfirmTimeoutMs?: number,
+ *   unknownAfterMs?: number,
+ *   log?: (m: string) => void,
+ * }} deps
+ */
+export function createOrderEngine(deps) {
+  const { vault, feed, solana, quotes, evm, chains, maxSlippageBps } = deps;
+  const now = deps.now ?? Date.now;
+  const confirmPollMs = deps.confirmPollMs ?? 1500;
+  const rearmDelayMs = deps.rearmDelayMs ?? 3000;
+  const evmConfirmTimeoutMs = deps.evmConfirmTimeoutMs ?? 120_000;
+  /** Solana without a last valid block height: unknown after this long. */
+  const unknownAfterMs = deps.unknownAfterMs ?? 180_000;
+  const log = deps.log ?? ((m) => console.log(`[trade-ui] orders: ${m}`));
+
+  const events = new EventEmitter();
+  /** The vault's orders as last written, by id. Empty while locked. */
+  let mirror = new Map();
+  /** Orders with a run in progress in this process. */
+  const claimed = new Set();
+  /** Settles in progress, by order id. */
+  const settling = new Set();
+  /** chain:token → the feed's release. */
+  const watching = new Map();
+  let running = false;
+  /** Bumped by every lock: work of an older epoch neither signs nor writes. */
+  let epoch = 0;
+  let stop = new AbortController();
+
+  function refresh() {
+    mirror = vault.unlocked ? new Map(vault.records("orders").map((o) => [o.id, o])) : new Map();
+    syncWatch();
+    events.emit("orders");
+  }
+
+  async function update(fn) {
+    const out = await vault.updateRecords("orders", fn);
+    refresh();
+    return out;
+  }
+
+  /** Change order `id` when `pred` holds for it, in one vault write. */
+  function move(id, pred, patch) {
+    return update((list) => {
+      const o = list.find((x) => x.id === id);
+      if (!o || !pred(o)) return false;
+      patch(o);
+      o.updatedAt = now();
+      return true;
+    });
+  }
+
+  function syncWatch() {
+    const want = new Map();
+    if (running) {
+      for (const o of mirror.values()) {
+        if (o.status === "active" || o.status === "triggered") want.set(tokenKey(o.chain, o.token), o);
+      }
+    }
+    for (const [k, release] of watching) {
+      if (!want.has(k)) {
+        release();
+        watching.delete(k);
+      }
+    }
+    for (const [k, o] of want) {
+      if (watching.has(k)) continue;
+      try {
+        watching.set(k, feed.retain(o.chain, o.token));
+      } catch (e) {
+        log(`cannot watch ${k}: ${textOf(e)}`);
+      }
+    }
+  }
+
+  // ── triggers ──────────────────────────────────────────────────────────
+
+  function onTick(tick) {
+    if (!running) return;
+    for (const o of mirror.values()) {
+      if (o.status !== "active" || claimed.has(o.id)) continue;
+      if (tokenKey(o.chain, o.token) !== tick.key) continue;
+      if (o.retryAfter && now() < o.retryAfter) continue;
+      if (!triggers(o, tick)) continue;
+      // Synchronous: the next tick of this burst sees it claimed.
+      claimed.add(o.id);
+      run(o.id, tick)
+        .catch((e) => log(`${o.id}: ${textOf(e)}`))
+        .finally(() => claimed.delete(o.id));
+    }
+  }
+  feed.on("tick", onTick);
+
+  // ── one run: claim, quote, build, sign, send ──────────────────────────
+
+  async function amountOf(o, wallet) {
+    if (isBuy(o.kind)) return { amount: BigInt(o.amountRaw), pct: null };
+    let balance;
+    try {
+      balance = o.chain === "sol"
+        ? await solana.tokenBalance(wallet.address, o.token)
+        : BigInt((await evm.balance(o.chain, wallet.address, o.token)).raw ?? "0");
+    } catch (e) {
+      throw new NotFilled(`Could not read the balance: ${textOf(e)}`);
+    }
+    const { amount, pct } = sellAmount(balance, o.share, groupSold([...mirror.values()], o));
+    if (amount <= 0n) throw new NotFilled("Nothing to sell: the wallet holds none of this token", { retry: false });
+    return { amount, pct };
+  }
+
+  /** The router's quote, kept by the same books as a manual swap's. */
+  async function quoteFor(o, amount) {
+    const { input, output } = swapSides(o);
+    const params = { inputMint: input, outputMint: output, amount: amount.toString(), slippageBps: String(o.slippageBps) };
+    let out;
+    try {
+      out = o.chain === "sol"
+        ? await quotes.quote(new URLSearchParams({ ...params, swapMode: "ExactIn" }))
+        : await evm.quote(new URLSearchParams({ ...params, chain: o.chain }));
+    } catch (e) {
+      // A query the router would refuse (slippage cap, bad token): no retry.
+      throw new NotFilled(`Quote refused: ${textOf(e)}`, { retry: false });
+    }
+    if (out.status !== 200) {
+      const b = out.body ?? {};
+      const why = typeof b.error === "object" ? b.error?.message : b.reason || b.error;
+      throw new NotFilled(`No quote: ${why || `router answered ${out.status}`}`);
+    }
+    const kept = (o.chain === "sol" ? quotes.book : evm.book).get(out.body.quoteToken);
+    if (!kept) throw new NotFilled("The quote expired before the build");
+    return { kept, quote: o.chain === "sol" ? kept : kept.quote };
+  }
+
+  async function run(id, tick) {
+    const ep = epoch;
+    const runId = newId("r");
+    const start = mirror.get(id);
+    if (!start) return;
+    const claimedNow = await move(id, (o) => o.status === "active" && epoch === ep, (o) => {
+      o.status = "triggered";
+      o.run = runId;
+      o.attempts = (o.attempts ?? 0) + 1;
+      o.hit = { value: metricOf(o.trigger, tick), priceUsd: tick.priceUsd, marketCapUsd: tick.marketCapUsd, at: now() };
+      o.error = null;
+    });
+    if (!claimedNow) return;
+    const o = mirror.get(id);
+    let sent = false;
+    let wallet = null;
+    try {
+      try {
+        wallet = vault.get(o.walletId);
+      } catch {
+        throw new NotFilled("Its wallet is no longer in the vault", { retry: false });
+      }
+      const { amount, pct } = await amountOf(o, wallet);
+      const { kept, quote } = await quoteFor(o, amount);
+      const stillUnlocked = () => running && epoch === ep && vault.unlocked;
+      const beforeSend = async (signed) => {
+        const ok = await move(id, (x) => x.status === "triggered" && x.run === runId && epoch === ep, (x) => {
+          x.status = "sending";
+          x.tx = {
+            id: signed.signature ?? signed.hashes[signed.hashes.length - 1],
+            approvals: signed.hashes ? signed.hashes.slice(0, -1) : [],
+            lastValidBlockHeight: signed.lastValidBlockHeight ?? null,
+            sentAt: now(),
+            inAmount: quote.inAmount,
+            outAmount: quote.outAmount,
+            minOut: quote.otherAmountThreshold,
+            pct,
+          };
+        });
+        if (!ok) throw new NotFilled("Cancelled before it was sent", { retry: false });
+        sent = true;
+      };
+      if (o.chain === "sol") {
+        await solana.swap(wallet, { quote: kept, priorityFeeLamports: o.priorityFeeLamports ?? undefined }, { stillUnlocked, beforeSend });
+      } else {
+        await evm.swap(wallet, kept, { stillUnlocked, beforeSend });
+      }
+    } catch (e) {
+      if (!sent || provenNotSent(o.chain, e)) {
+        await notFilled(id, (x) => x.run === runId && (x.status === "triggered" || x.status === "sending"), e);
+        return;
+      }
+      // Signed and maybe sent: only the chain can tell. Settled below.
+      log(`${id}: send answered "${textOf(e)}": looking it up on chain`);
+    } finally {
+      wallet?.secret?.fill(0);
+    }
+    await settle(id, ep);
+  }
+
+  /** A try that did not fill: armed again (after a pause) or failed. */
+  async function notFilled(id, pred, e) {
+    if (isLocked(e) || !vault.unlocked) return; // stays triggered: armed again at unlock
+    const retry = !(e instanceof NotFilled) || e.retry;
+    try {
+      await move(id, pred, (x) => {
+        x.error = textOf(e);
+        x.tx = null;
+        if (retry && (x.attempts ?? 0) < MAX_ATTEMPTS) {
+          x.status = "active";
+          x.retryAfter = now() + rearmDelayMs;
+        } else {
+          x.status = "failed";
+        }
+      });
+    } catch (err) {
+      log(`${id}: could not save "${textOf(e)}": ${textOf(err)}`);
+    }
+  }
+
+  // ── after the send: what the chain says ───────────────────────────────
+
+  async function filled(id, txId, extra = {}) {
+    const ok = await move(id, (x) => x.status === "sending" && x.tx?.id === txId, (x) => {
+      x.status = "filled";
+      x.fill = { ...x.tx, ...extra, at: now() };
+      x.error = null;
+    });
+    const o = mirror.get(id);
+    if (!ok || !o || isBuy(o.kind) || !o.groupId) return;
+    // The group sold the whole position: its other orders have nothing left.
+    const closed = (o.fill?.pct ?? 0) >= 100 || groupSold([...mirror.values()], o) + (o.share ?? 0) >= 100;
+    if (!closed) return;
+    await update((list) => {
+      for (const x of list) {
+        if (x.groupId === o.groupId && x.id !== id && x.status === "active") {
+          x.status = "cancelled";
+          x.error = "The position was sold by another level";
+          x.updatedAt = now();
+        }
+      }
+    });
+  }
+
+  function settle(id, ep) {
+    if (settling.has(id)) return Promise.resolve();
+    settling.add(id);
+    return settleOnce(id, ep)
+      .catch((e) => log(`${id}: ${textOf(e)}`))
+      .finally(() => settling.delete(id));
+  }
+
+  async function settleOnce(id, ep) {
+    const o = mirror.get(id);
+    if (!o || o.status !== "sending" || !o.tx?.id) return;
+    const txId = o.tx.id;
+    const isSending = (x) => x.status === "sending" && x.tx?.id === txId;
+    const alive = () => running && epoch === ep;
+    if (o.chain === "sol") {
+      while (alive()) {
+        let st;
+        try {
+          st = await solana.signatureState(txId, o.tx.lastValidBlockHeight);
+        } catch {
+          st = { state: "pending" };
+        }
+        if (!alive()) return;
+        if (st.state === "confirmed") return filled(id, txId);
+        if (st.state === "failed") return notFilled(id, isSending, new NotFilled(`Failed on chain: ${JSON.stringify(st.err)}`));
+        if (st.state === "expired") return notFilled(id, isSending, new NotFilled("Did not land before its blockhash expired"));
+        if (o.tx.lastValidBlockHeight == null && now() - o.tx.sentAt > unknownAfterMs) {
+          return move(id, isSending, (x) => {
+            x.status = "unknown";
+            x.error = "Sent, but not seen on chain: check the explorer before placing it again";
+          });
+        }
+        await sleep(confirmPollMs, stop.signal);
+      }
+      return;
+    }
+    try {
+      const r = await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
+      if (alive()) await filled(id, txId, { block: r.block ?? null });
+    } catch (e) {
+      if (!alive() || e?.code === "gone") return;
+      if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"));
+      await move(id, isSending, (x) => {
+        x.status = "unknown";
+        x.error = `Sent, but no receipt yet (${textOf(e)}): check the explorer before placing it again`;
+      });
+    }
+  }
+
+  // ── lock and unlock ───────────────────────────────────────────────────
+
+  /** The vault opened: load the orders and watch again. */
+  async function resume() {
+    if (running || !vault.unlocked) return;
+    running = true;
+    stop = new AbortController();
+    const ep = epoch;
+    try {
+      // Nothing of a triggered order was signed (signing comes after the
+      // move to sending): it is armed again, unless a run of it is still in
+      // this process (its next vault write decides).
+      await vault.updateRecords("orders", (list) => {
+        for (const o of list) {
+          if (o.status === "triggered" && !claimed.has(o.id)) {
+            o.status = "active";
+            o.run = null;
+            o.updatedAt = now();
+          }
+        }
+      });
+    } catch (e) {
+      log(`could not load the orders: ${textOf(e)}`);
+    }
+    if (epoch !== ep) return;
+    refresh();
+    for (const o of mirror.values()) if (o.status === "sending") void settle(o.id, ep);
+    // Quiet tokens: judge the last price the feed already has.
+    for (const k of watching.keys()) {
+      const [chain, token] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
+      const t = feed.last(chain, token);
+      if (t) onTick(t);
+    }
+  }
+
+  /** The vault locked (or the server stops): stop at once. */
+  function lock() {
+    epoch += 1;
+    running = false;
+    stop.abort();
+    mirror = new Map();
+    syncWatch();
+    events.emit("orders");
+  }
+
+  // ── what the browser asks ─────────────────────────────────────────────
+
+  function need() {
+    if (!running || !vault.unlocked) throw new OrderError("locked", "Locked: enter your password", 401);
+  }
+
+  function list() {
+    need();
+    return [...mirror.values()].sort((a, b) => b.createdAt - a.createdAt).map(publicOrder);
+  }
+
+  async function create(body) {
+    need();
+    const req = checkOrderRequest(body, { chains, wallets: vault.list(), maxSlippageBps });
+    const key = tokenKey(req.chain, req.token);
+    if (!watching.has(key) && feed.size >= MAX_FEED_TOKENS) {
+      throw new OrderError("too_many_tokens", "Orders and alerts already watch as many tokens as the feed allows");
+    }
+    const at = now();
+    const made = [];
+    for (const walletId of req.walletIds) {
+      const groupId = isBuy(req.legs[0].kind) ? null : newId("g");
+      for (const leg of req.legs) {
+        made.push({
+          id: newId("o"),
+          ...leg,
+          chain: req.chain,
+          token: req.token,
+          symbol: req.symbol,
+          walletId,
+          groupId,
+          slippageBps: req.slippageBps,
+          priorityFeeLamports: req.priorityFeeLamports,
+          status: "active",
+          attempts: 0,
+          retryAfter: 0,
+          run: null,
+          hit: null,
+          tx: null,
+          fill: null,
+          error: null,
+          createdAt: at,
+          updatedAt: at,
+        });
+      }
+    }
+    await update((list) => {
+      list.push(...made);
+    });
+    const t = feed.last(req.chain, req.token);
+    if (t) onTick(t);
+    return made.map((o) => publicOrder(mirror.get(o.id) ?? o));
+  }
+
+  async function cancel(id) {
+    need();
+    const ok = await move(id, (x) => x.status === "active" || x.status === "triggered", (x) => {
+      x.status = "cancelled";
+      x.error = null;
+    });
+    if (ok) return publicOrder(mirror.get(id));
+    const o = mirror.get(id);
+    if (!o) throw new OrderError("not_found", "Order not found", 404);
+    if (o.status === "sending") throw new OrderError("already_sent", "Already sent: it can no longer be cancelled", 409);
+    throw new OrderError("final", "This order is over", 409);
+  }
+
+  /**
+   * Arm again an order that failed, was cancelled or ended unknown. An
+   * unknown one may have landed: the browser must say it checked
+   * (`confirmUnknown`), or it would trade twice.
+   */
+  async function rearm(id, { confirmUnknown = false } = {}) {
+    need();
+    const o = mirror.get(id);
+    if (!o) throw new OrderError("not_found", "Order not found", 404);
+    if (o.status === "unknown" && !confirmUnknown) {
+      throw new OrderError("check_first", "It may have landed: check the explorer, then confirm", 409);
+    }
+    const ok = await move(id, (x) => ["failed", "cancelled", "unknown"].includes(x.status), (x) => {
+      x.status = "active";
+      x.attempts = 0;
+      x.retryAfter = 0;
+      x.run = null;
+      x.hit = null;
+      x.tx = null;
+      x.fill = null;
+      x.error = null;
+    });
+    if (!ok) throw new OrderError("not_final", "Only a failed, cancelled or unknown order can be armed again", 409);
+    const t = feed.last(o.chain, o.token);
+    if (t) onTick(t);
+    return publicOrder(mirror.get(id));
+  }
+
+  async function remove(id) {
+    need();
+    const ok = await update((list) => {
+      const i = list.findIndex((x) => x.id === id && FINAL.includes(x.status));
+      if (i < 0) return false;
+      list.splice(i, 1);
+      return true;
+    });
+    if (!ok) throw new OrderError("not_final", "Cancel it first: only an order that is over can be removed", 409);
+  }
+
+  return {
+    resume,
+    lock,
+    list,
+    create,
+    cancel,
+    rearm,
+    remove,
+    status: () => ({ running, feed: feed.state, watching: watching.size }),
+    on: (event, fn) => {
+      events.on(event, fn);
+      return () => events.off(event, fn);
+    },
+    /** For tests: the runs in progress. */
+    get busy() {
+      return claimed.size + settling.size;
+    },
+  };
+}

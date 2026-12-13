@@ -31,6 +31,8 @@
  *   POST /api/launch/image           session: an image file (the body) → its public
  *                                    URL for the launch router (server/launchMedia.mjs)
  *
+ * Orders: server/automation.mjs.
+ *
  * Every other `/api/*` path needs a session too and goes on to Next.js.
  */
 import crypto from "node:crypto";
@@ -43,11 +45,14 @@ import { LaunchError, MAX_WALLETS } from "./launch.mjs";
 import { EvmLaunchError } from "./launchEvm.mjs";
 import { MEDIA_MAX_BYTES, MediaError } from "./launchMedia.mjs";
 import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
+import { AutomationError, isAutomationPath } from "./automation.mjs";
+import { OrderError } from "./orders/model.mjs";
+import { FeedError } from "./market-feed.mjs";
 
 const JSON_LIMIT = 256 * 1024;
 const LEGACY_COOKIES = ["trade_ui_api_key", "trade_ui_api_base"];
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(status, code, message, extra) {
     super(message);
     this.status = status;
@@ -56,7 +61,7 @@ class HttpError extends Error {
   }
 }
 
-function sendJson(res, status, body, extraHeaders = {}) {
+export function sendJson(res, status, body, extraHeaders = {}) {
   const text = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -72,7 +77,7 @@ export function sendError(res, status, code, message, extra = {}) {
   sendJson(res, status, { error: { code, message, ...extra } });
 }
 
-async function readJson(req) {
+export async function readJson(req) {
   const type = String(req.headers["content-type"] || "");
   if (!type.includes("application/json")) throw new HttpError(415, "bad_request", "Send JSON");
   let size = 0;
@@ -120,9 +125,11 @@ const LAUNCH_JOB_ROUTE = /^\/api\/launch\/jobs\/(l_[0-9a-f]{16})$/;
  *   config: any,
  *   setupToken: () => string,
  *   version: string,
+ *   automation?: ReturnType<typeof import("./automation.mjs").createAutomationRoutes>,
+ *   onUnlock?: () => void,
  * }} deps
  */
-export function createApi({ vault, auth, solana, quotes, evm, launch, media, config, setupToken, version }) {
+export function createApi({ vault, auth, solana, quotes, evm, launch, media, config, setupToken, version, automation, onUnlock = () => {} }) {
   const ipKey = (req) => `ip:${clientAddress(req)}`;
   const cookieOpts = (req) => ({ secure: isSecure(req, config) });
 
@@ -185,6 +192,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     }
     const { recoveryKey } = await vault.create(body.password);
     const token = auth.createSession();
+    onUnlock();
     // Shown once by the browser; the server keeps no copy.
     sendJson(res, 200, { ok: true, recoveryKey }, { "set-cookie": sessionCookie(token, cookieOpts(req)) });
   }
@@ -198,6 +206,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     const r = await auth.attempt(ipKey(req), () => (vault.unlocked ? vault.verify(password) : vault.unlock(password)));
     if (!r.ok) throw wrongPassword(r);
     const token = auth.createSession();
+    onUnlock();
     sendJson(res, 200, { ok: true, autoLockMinutes: vault.settings.autoLockMinutes }, {
       "set-cookie": sessionCookie(token, cookieOpts(req)),
     });
@@ -224,6 +233,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     // The old password opens nothing now: every other session ends.
     const token = auth.createSession();
     auth.keepOnly(token);
+    onUnlock();
     sendJson(res, 200, { ok: true, autoLockMinutes: vault.settings.autoLockMinutes }, {
       "set-cookie": sessionCookie(token, cookieOpts(req)),
     });
@@ -497,10 +507,13 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     const m = fn ? null : WALLET_ROUTE.exec(pathname);
     const lj = fn || m ? null : LAUNCH_JOB_ROUTE.exec(pathname);
     const ours = fn || m || pathname.startsWith("/api/auth/") || pathname === "/api/wallets" || pathname.startsWith("/api/wallets/")
-      || pathname.startsWith("/api/evm/") || pathname === "/api/launch" || pathname.startsWith("/api/launch/");
+      || pathname.startsWith("/api/evm/") || pathname === "/api/launch" || pathname.startsWith("/api/launch/")
+      || (automation && isAutomationPath(pathname));
     if (!ours) return false;
     try {
-      if (fn) await fn(req, res);
+      if (automation && isAutomationPath(pathname)) {
+        await automation(req, res, pathname, { requireSession, readJson, sendJson, touch: () => auth.touch() });
+      } else if (fn) await fn(req, res);
       else if (m) await walletRoute(req, res, m[1], m[2]);
       else if (lj && req.method === "GET") {
         requireSession(req);
@@ -519,6 +532,9 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
       else if (e instanceof QuoteError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof LaunchError || e instanceof EvmLaunchError) sendError(res, e.status, e.code, e.message);
       else if (e instanceof MediaError) sendError(res, e.status, e.code, e.message);
+      else if (e instanceof OrderError || e instanceof FeedError || e instanceof AutomationError) {
+        sendError(res, e.status, e.code, e.message);
+      }
       else {
         console.error("[trade-ui] request failed:", e);
         sendError(res, 500, "internal", "Something went wrong on the server");

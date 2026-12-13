@@ -310,6 +310,33 @@ describe("a swap: build, check, sign, send", () => {
     assert.equal(s.sent.length, 0);
   });
 
+  test("beforeSend gets every hash first; if it throws, nothing is sent", async () => {
+    let s = setup();
+    await assert.rejects(s.evm.swap(s.wallet, kept(QUOTE_SELL), { beforeSend: async () => { throw new Error("cancelled"); } }), /cancelled/);
+    assert.equal(s.sent.length, 0);
+    s = setup();
+    let seen = null;
+    const out = await s.evm.swap(s.wallet, kept(QUOTE_SELL), { beforeSend: async (x) => { seen = { ...x, sentSoFar: s.sent.length }; } });
+    assert.equal(seen.sentSoFar, 0);
+    assert.deepEqual(seen.hashes, [...out.approvals, out.hash]);
+  });
+
+  test("a send the RPC refused is proven not sent; one it never answered may have gone", async () => {
+    const s = setup({ sendFails: (n) => n === 1 });
+    await assert.rejects(s.evm.swap(s.wallet, kept(QUOTE_SELL)), (e) => e.maybeSent === false && e.sentHashes.length === 1);
+    const key = generateKey("evm");
+    const wallet = { id: "w_2", family: "evm", address: key.address, secret: key.secret };
+    const net = fakeNet({
+      routes: { "/swap": async () => [200, buildFor(BUILD_BUY, wallet.address)] },
+      rpc: {
+        eth_getTransactionCount: async () => "0x1",
+        eth_sendRawTransaction: async () => { throw new Error("socket hang up"); },
+      },
+    });
+    const evm = createEvm(CONFIG, { fetch: net.fetch, WebSocket: null });
+    await assert.rejects(evm.swap(wallet, kept(QUOTE_BUY)), (e) => e.maybeSent === true);
+  });
+
   test("a key that is not the wallet's, an expired build, a Solana quote: refused", async () => {
     const s = setup();
     const other = generateKey("evm");

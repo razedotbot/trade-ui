@@ -2,7 +2,9 @@
 /**
  * The token page's trading panel: BUY/SELL toggle and wallet count; amount
  * and its denomination; preset tabs and quick amounts; slippage and fee;
- * submit. Market orders only: every trade is swapped on the router at once.
+ * submit. Market trades are swapped on the router at once; the Limit and
+ * TP/SL tabs place orders that this Trade UI's server fires later
+ * (src/components/automation/OrderPanel.tsx, server/orders/).
  * Preferences (presets, slippage, fee, the Instant Trade card's place)
  * persist in this browser through useUserPreference.
  */
@@ -31,6 +33,7 @@ import { useDocumentHidden, useMintDecimals, useSwapQuote } from "../../lib/swap
 import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { evmRouteLabel } from "../../lib/vault/client";
 import { EXACT_OUT_EVM } from "../../lib/evm/plan";
+import { OrderPanel } from "../automation/OrderPanel";
 
 function fmtNativeBalance(amount: number, label: string): string {
   if (label === "SOL") return fmtSol(amount, amount < 10 ? 3 : 2);
@@ -103,6 +106,8 @@ export function TradingPanel({ mint }: Props) {
 
   // ── Local component state ──────────────────────────────────────────
   const [side, setSide] = useState<Side>("buy");
+  // Market trades now; Limit and TP/SL are orders the server runs (server/orders/).
+  const [mode, setMode] = useState<"market" | "limit" | "tpsl">("market");
   // Quote shown in the amount field + used for routing, per side. Both labels
   // are kept in sync by Settings, so this reflects the user's active quote.
   const activeQuote = side === "buy" ? buyInputMint : sellOutputMint;
@@ -351,7 +356,9 @@ export function TradingPanel({ mint }: Props) {
         gap: 8,
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-          <UnderlineTab label="Market" active />
+          <UnderlineTab label="Market" active={mode === "market"} onClick={() => setMode("market")} />
+          <UnderlineTab label="Limit" active={mode === "limit"} title="Buy or sell when the price or market cap reaches a value" onClick={() => setMode("limit")} />
+          <UnderlineTab label="TP/SL" active={mode === "tpsl"} title="Take-profit and stop-loss levels on the position" onClick={() => setMode("tpsl")} />
         </div>
 
         <Tooltip content={`${effectiveWallets.length} wallet${effectiveWallets.length === 1 ? "" : "s"} · balance`}>
@@ -382,6 +389,17 @@ export function TradingPanel({ mint }: Props) {
         </Tooltip>
       </div>
 
+      {mode !== "market" ? (
+        <OrderPanel
+          mint={mint}
+          mode={mode}
+          side={side}
+          symbol={info?.symbol ?? null}
+          priceUsd={info?.priceUsd ?? null}
+          marketCapUsd={info?.marketCap ?? null}
+        />
+      ) : (
+      <>
       {/* ── 3) AMOUNT input + active-chain quote ─────────────────────── */}
       <div style={{ padding: "10px 12px 6px" }}>
         <div style={{
@@ -643,6 +661,9 @@ export function TradingPanel({ mint }: Props) {
             : `${side === "buy" ? "Buy" : "Sell"} ${symbolLabel}`}
         </button>
       </div>
+
+      </>
+      )}
 
       {/* ── 9) Stats inline (Bought / Sold / Holding / PnL) ─────────── */}
       <TokenPnlStrip pnl={tokenPnl} />

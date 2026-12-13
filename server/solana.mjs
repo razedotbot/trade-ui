@@ -274,12 +274,14 @@ export function createSolana(config, deps = {}) {
     /**
      * Build → sign → send for one vault wallet. `stillUnlocked` is asked right
      * before signing: the build can take seconds, and a vault locked meanwhile
-     * signs nothing.
+     * signs nothing. `beforeSend` (the order engine's) is awaited with the
+     * signature once the transaction is signed: if it throws, nothing is sent.
      */
-    async swap(wallet, { quote, priorityFeeLamports }, { stillUnlocked = () => true } = {}) {
+    async swap(wallet, { quote, priorityFeeLamports }, { stillUnlocked = () => true, beforeSend } = {}) {
       const build = await this.build(wallet.address, quote, priorityFeeLamports);
       if (!stillUnlocked()) throw new SolanaError("locked", "Locked: enter your password", 401);
       const { signed, signature } = signFor(build.swapTransaction, wallet.address, wallet.secret);
+      if (beforeSend) await beforeSend({ signature, lastValidBlockHeight: build.lastValidBlockHeight ?? null });
       const sent = await send(signed);
       return {
         signature: sent || signature,
@@ -287,6 +289,48 @@ export function createSolana(config, deps = {}) {
         inAmount: build.inAmount ?? null,
         outAmount: build.outAmount ?? null,
       };
+    },
+
+    /**
+     * What `owner` holds of `mint`, raw: the largest of its token accounts
+     * (either token program), which is the one a swap spends from.
+     */
+    async tokenBalance(owner, mint) {
+      if (!isSolanaAddress(owner) || !MINT_RE.test(mint)) throw new SolanaError("bad_request", "Bad address", 400);
+      const r = await rpc("getTokenAccountsByOwner", [owner, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }]);
+      if (!Array.isArray(r?.value)) throw new SolanaError("rpc", "The RPC answered malformed token accounts");
+      let best = 0n;
+      for (const a of r.value) {
+        const amt = a?.account?.data?.parsed?.info?.tokenAmount?.amount;
+        if (typeof amt === "string" && /^[0-9]{1,20}$/.test(amt) && BigInt(amt) > best) best = BigInt(amt);
+      }
+      return best;
+    },
+
+    /**
+     * Where a sent transaction stands: `confirmed` (ok), `failed` (landed with
+     * an error: nothing was swapped), `expired` (not found and its blockhash
+     * can no longer land) or `pending`.
+     * @param {string} signature
+     * @param {number | null} lastValidBlockHeight
+     */
+    async signatureState(signature, lastValidBlockHeight) {
+      const look = async () => {
+        const r = await rpc("getSignatureStatuses", [[signature], { searchTransactionHistory: true }]);
+        const s = Array.isArray(r?.value) ? r.value[0] : undefined;
+        if (!s) return null;
+        // Only a confirmed status decides: a processed one can still be dropped.
+        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return { state: "pending" };
+        return s.err == null ? { state: "confirmed", slot: s.slot ?? null } : { state: "failed", err: s.err };
+      };
+      const first = await look();
+      if (first) return first;
+      if (lastValidBlockHeight == null) return { state: "pending" };
+      const height = await rpc("getBlockHeight", [{ commitment: "confirmed" }]);
+      if (!Number.isInteger(height) || height <= lastValidBlockHeight) return { state: "pending" };
+      // Past its last valid height and still unknown: it can never land. A
+      // last look first, as the status may have arrived meanwhile.
+      return (await look()) ?? { state: "expired" };
     },
 
     async balance(address) {
