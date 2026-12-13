@@ -1,13 +1,20 @@
 /**
- * The market feed (server/market-feed.mjs) and tracked wallets
- * (server/tracked.mjs). The feed's socket is a fake with the WHATWG
- * WebSocket's shape.
+ * The market feed (server/market-feed.mjs), alerts and tracked wallets
+ * (server/automation.mjs). The feed's socket is a fake with the WHATWG
+ * WebSocket's shape; alerts run on a real vault in a temporary folder.
  */
-import { describe, test, beforeEach } from "node:test";
+import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { Vault } from "../server/vault.mjs";
 import { createMarketFeed, tokenKey } from "../server/market-feed.mjs";
+import { alertHit, checkAlert, createAlerts } from "../server/alerts.mjs";
 import { checkTracked } from "../server/tracked.mjs";
 
+const KDF = { N: 1 << 10, r: 8, p: 1 };
 const TOKEN = "4XXhTmR83SzyGZ7rN8c34BC7HrPHUc9qh2ErY88VUzwM";
 const CHAINS = ["sol", "eth", "base"];
 
@@ -84,6 +91,70 @@ describe("the market feed", () => {
     assert.equal(FakeSocket.all.length, 0);
     assert.equal(feed.state, "down");
     feed.close();
+  });
+});
+
+describe("alerts", () => {
+  let dir;
+  beforeEach(async () => { dir = await fs.mkdtemp(path.join(os.tmpdir(), "trade-ui-alerts-")); });
+  afterEach(async () => { await fs.rm(dir, { recursive: true, force: true }); });
+
+  function fakeFeed() {
+    const ev = new EventEmitter();
+    const last = new Map();
+    let size = 0;
+    return {
+      get size() { return size; },
+      retain() { size += 1; return () => { size -= 1; }; },
+      last: (c, t) => last.get(tokenKey(c, t)) ?? null,
+      on(e, fn) { ev.on(e, fn); return () => ev.off(e, fn); },
+      tick(chain, token, priceUsd, marketCapUsd = null) {
+        const t = { chain, token, key: tokenKey(chain, token), priceUsd, marketCapUsd };
+        last.set(t.key, t);
+        ev.emit("tick", t);
+      },
+    };
+  }
+
+  const settle = () => new Promise((r) => setTimeout(r, 40));
+
+  test("fires once on a burst, is kept fired across a lock, and can be armed again", async () => {
+    const vault = new Vault({ dir, kdf: KDF });
+    await vault.create("correct horse battery");
+    const feed = fakeFeed();
+    const alerts = createAlerts({ vault, feed, chains: CHAINS, log: () => {} });
+    alerts.resume();
+    const fired = [];
+    alerts.on("alert", (a) => fired.push(a));
+    const a = await alerts.create({ chain: "sol", token: TOKEN, symbol: "XMAS", metric: "mcap", op: "above", value: 40_000 });
+    assert.equal(feed.size, 1);
+    feed.tick("sol", TOKEN, 0.1, 39_000);
+    for (let i = 0; i < 30; i++) feed.tick("sol", TOKEN, 0.1, 41_000 + i);
+    await settle();
+    assert.equal(fired.length, 1);
+    assert.equal(fired[0].firedValue, 41_000);
+    assert.equal(feed.size, 0, "a fired alert watches nothing");
+    vault.lock();
+    alerts.lock();
+    assert.throws(() => alerts.list(), (e) => e.status === 401);
+    await vault.unlock("correct horse battery");
+    alerts.resume();
+    assert.equal(alerts.list()[0].status, "fired");
+    await alerts.rearm(a.id);
+    await settle();
+    assert.equal(fired.length, 2, "armed again on a market cap still above: fires on the last tick");
+    await alerts.remove(a.id);
+    assert.equal(alerts.list().length, 0);
+  });
+
+  test("what an alert may be", () => {
+    assert.equal(checkAlert({ chain: "base", token: "0xABCDEF0000000000000000000000000000000001", metric: "price", op: "below", value: 1 }, CHAINS).token,
+      "0xabcdef0000000000000000000000000000000001");
+    assert.throws(() => checkAlert({ chain: "sol", token: TOKEN, metric: "price", op: "sideways", value: 1 }, CHAINS), /Above or below/);
+    assert.throws(() => checkAlert({ chain: "sol", token: TOKEN, metric: "price", op: "above", value: -1 }, CHAINS), /value/);
+    assert.equal(checkAlert({ chain: "sol", token: TOKEN, metric: "price", op: "above", value: 1, image: "javascript:alert(1)" }, CHAINS).image, null);
+    assert.equal(alertHit({ metric: "price", op: "below", value: 1 }, { priceUsd: 0.5 }), 0.5);
+    assert.equal(alertHit({ metric: "price", op: "below", value: 1 }, { priceUsd: 1.5 }), null);
   });
 });
 

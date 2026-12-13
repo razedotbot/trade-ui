@@ -30,6 +30,7 @@ import { createGate } from "./server/gate.mjs";
 import { silenceOkRequestLogs } from "./server/dev-log.mjs";
 import { createMarketFeed } from "./server/market-feed.mjs";
 import { createOrderEngine } from "./server/orders/engine.mjs";
+import { createAlerts } from "./server/alerts.mjs";
 import { createTracked } from "./server/tracked.mjs";
 import { createAutomationRoutes } from "./server/automation.mjs";
 import { EVM_CHAINS } from "./server/evm.mjs";
@@ -64,17 +65,19 @@ const evm = createEvm(config);
 const solana = createSolana(config);
 const launch = createLaunch(config, { solana, evm });
 const media = createLaunchMedia();
-// Orders: fired by this server from the API's live token channel,
+// Orders and alerts: fired by this server from the API's live token channel,
 // signed with the vault's keys, so only while it is unlocked.
 const chains = ["sol", ...Object.keys(EVM_CHAINS)];
 const feed = createMarketFeed(config);
 const orders = createOrderEngine({ vault, feed, solana, quotes, evm, chains, maxSlippageBps: config.maxSlippageBps });
+const alerts = createAlerts({ vault, feed, chains });
 const tracked = createTracked({ vault, chains });
-const automation = createAutomationRoutes({ vault, orders, tracked, feed });
+const automation = createAutomationRoutes({ vault, orders, alerts, tracked, feed });
 const auth = new Auth({
   vault,
   onLock: (reason) => {
     orders.lock();
+    alerts.lock();
     gate?.closeSockets();
     quotes.book.clear();
     evm.book.clear();
@@ -88,7 +91,10 @@ const api = createApi({
   vault, auth, solana, quotes, evm, launch, media, config, automation,
   setupToken: () => config.setupToken,
   version: VERSION,
-  onUnlock: () => void orders.resume(),
+  onUnlock: () => {
+    void orders.resume();
+    alerts.resume();
+  },
 });
 
 const { default: next } = await import("next");

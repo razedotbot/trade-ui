@@ -38,11 +38,12 @@ export function ToastRail() {
   );
 }
 
-type ToneKey = "buy" | "sell" | "success" | "error" | "default";
+type ToneKey = "buy" | "sell" | "success" | "error" | "alert" | "default";
 
-const KICKER: Record<ToneKey, string> = { buy: "BUY", sell: "SELL", success: "DONE", error: "ERROR", default: "INFO" };
-/** The cue each tone plays: fills and outcomes share the two tones. */
-const SOUND: Record<ToneKey, "buy" | "sell" | "default"> = { buy: "buy", sell: "sell", success: "buy", error: "sell", default: "default" };
+const KICKER: Record<ToneKey, string> = { buy: "BUY", sell: "SELL", success: "DONE", error: "ERROR", alert: "ALERT", default: "INFO" };
+/** The cue each tone plays: fills and outcomes share the two tones. Alerts
+ *  play their own chime (AlertNotifier), so none here. */
+const SOUND: Record<ToneKey, "buy" | "sell" | "default" | null> = { buy: "buy", sell: "sell", success: "buy", error: "sell", alert: null, default: "default" };
 
 function ToastCard({ toast: t }: { toast: ReturnType<typeof useApp>["toasts"][number] }) {
   const [sound] = useNotifSound();
@@ -53,7 +54,8 @@ function ToastCard({ toast: t }: { toast: ReturnType<typeof useApp>["toasts"][nu
 
   // Play the configured cue once when the toast first appears.
   useEffect(() => {
-    if (sound) playNotifTone(SOUND[tone], volume / 100);
+    const cue = SOUND[tone];
+    if (sound && cue) playNotifTone(cue, volume / 100);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

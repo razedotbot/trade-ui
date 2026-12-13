@@ -8,7 +8,7 @@ interface Toast {
   body?: React.ReactNode;
   /** `buy` / `sell`: trade fills (the user can turn those off); `success` /
    *  `error`: the outcome of anything else. */
-  tone?: "buy" | "sell" | "success" | "error" | "default";
+  tone?: "buy" | "sell" | "success" | "error" | "alert" | "default";
   duration?: number;
 }
 

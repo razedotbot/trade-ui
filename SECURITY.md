@@ -146,10 +146,13 @@ closing the tab does not stop them.
   levels placed together for a wallet share one position, so 50% then 50%
   sells half, then the rest, and once it is all sold the other levels are
   cancelled. A wallet that holds nothing fails the order without retrying.
+- **Alerts** (price or market cap, above or below) fire on the same feed, once,
+  and are kept in the vault too: they need it unlocked as well. The browser
+  shows them as a notification with a sound when it is open.
 - **Tracked wallets** (the Tracker page) are kept in the vault too. A
   one-click buy or sell there is an ordinary manual swap from your active
   wallets, built, checked and signed like any other.
-- Placing, cancelling and reading orders and tracked wallets needs a
+- Placing, cancelling and reading orders, alerts and tracked wallets needs a
   session like every other route; the server checks every field (chain,
   token, wallets of the chain's family, amounts, shares, slippage).
 

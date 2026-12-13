@@ -1,6 +1,6 @@
 "use client";
 /**
- * The browser's side of the orders and tracked wallets that this
+ * The browser's side of the orders, alerts and tracked wallets that this
  * Trade UI's server keeps (server/automation.mjs, server/orders/).
  *
  * The orders run on the server, with the vault's keys: the browser only
@@ -79,6 +79,22 @@ export interface EngineStatus {
   unlocked: boolean;
 }
 
+export interface Alert {
+  id: string;
+  chain: ChainId;
+  token: string;
+  symbol: string | null;
+  name: string | null;
+  image: string | null;
+  metric: TriggerMetric;
+  op: "above" | "below";
+  value: number;
+  status: "active" | "fired";
+  createdAt: number;
+  firedAt: number | null;
+  firedValue: number | null;
+}
+
 export interface TrackedWallet {
   id: string;
   family: "sol" | "evm";
@@ -107,6 +123,13 @@ export const ordersApi = {
   remove: (id: string) => request<{ ok: true }>("POST", `/api/orders/${id}/delete`),
 };
 
+export const alertsApi = {
+  create: (body: Pick<Alert, "chain" | "token" | "metric" | "op" | "value"> & Partial<Pick<Alert, "symbol" | "name" | "image">>) =>
+    request<{ alert: Alert }>("POST", "/api/alerts", body),
+  rearm: (id: string) => request<{ ok: true }>("POST", `/api/alerts/${id}/rearm`),
+  remove: (id: string) => request<{ ok: true }>("POST", `/api/alerts/${id}/delete`),
+};
+
 export const trackedApi = {
   list: () => request<{ tracked: TrackedWallet[] }>("GET", "/api/tracked"),
   add: (body: { address: string; chains: ChainId[]; label?: string | null }) => request<{ tracked: TrackedWallet }>("POST", "/api/tracked", body),
@@ -118,13 +141,15 @@ export const trackedApi = {
 
 interface Snapshot {
   orders: Order[];
+  alerts: Alert[];
   status: EngineStatus | null;
   /** false until the first event arrived */
   ready: boolean;
 }
 
-let state: Snapshot = { orders: [], status: null, ready: false };
+let state: Snapshot = { orders: [], alerts: [], status: null, ready: false };
 const listeners = new Set<() => void>();
+const firedListeners = new Set<(a: Alert) => void>();
 let source: EventSource | null = null;
 
 function set(patch: Partial<Snapshot>) {
@@ -147,9 +172,17 @@ function open() {
     const d = parse(ev as MessageEvent);
     if (d) set({ orders: d.orders ?? [], status: d.status ?? state.status, ready: true });
   });
+  es.addEventListener("alerts", (ev) => {
+    const d = parse(ev as MessageEvent);
+    if (d) set({ alerts: d.alerts ?? [] });
+  });
   es.addEventListener("status", (ev) => {
     const d = parse(ev as MessageEvent);
     if (d) set({ status: d });
+  });
+  es.addEventListener("alert", (ev) => {
+    const d = parse(ev as MessageEvent) as Alert | null;
+    if (d) for (const l of firedListeners) l(d);
   });
   // EventSource reconnects by itself; a lock closes the stream on the server
   // and the lock screen takes over.
@@ -164,11 +197,20 @@ function subscribe(l: () => void) {
 }
 
 const getSnapshot = () => state;
-const serverSnapshot: Snapshot = { orders: [], status: null, ready: false };
+const serverSnapshot: Snapshot = { orders: [], alerts: [], status: null, ready: false };
 
-/** Orders and the engine's state, live. */
+/** Orders, alerts and the engine's state, live. */
 export function useAutomation(): Snapshot {
   return useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot);
+}
+
+/** Calls `fn` for each alert that fires while this page is open. */
+export function onAlertFired(fn: (a: Alert) => void): () => void {
+  firedListeners.add(fn);
+  open();
+  return () => {
+    firedListeners.delete(fn);
+  };
 }
 
 /** Optimistic local update after a write (the stream confirms it). */

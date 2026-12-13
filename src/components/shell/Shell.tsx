@@ -14,6 +14,7 @@ import { SearchModal } from "./SearchModal";
 import { LockGate } from "./LockGate";
 import { WalletModal } from "./WalletModal";
 import { ToastRail } from "./ToastRail";
+import { AlertNotifier } from "../automation/AlertNotifier";
 import { KeyboardShortcuts } from "./KeyboardShortcuts";
 import { Sidebar } from "./Sidebar";
 import { UserWalletsProvider } from "../../hooks/useUserWallets";
@@ -49,6 +50,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       <ThemeStudioModal />
                       <NotificationsModal />
                       <KeyboardShortcuts />
+                      <AlertNotifier />
                     </AppZoomFrame>
                   </ClientNavProvider>
                   <ToastRail />

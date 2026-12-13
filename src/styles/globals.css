@@ -544,6 +544,7 @@ input, textarea { font-family: inherit; color: inherit; }
 .toast-card--sell { --toast-accent: var(--sell);  --toast-accent-w: var(--sell-w); }
 .toast-card--success { --toast-accent: var(--buy);  --toast-accent-w: var(--buy-w); }
 .toast-card--error   { --toast-accent: var(--sell); --toast-accent-w: var(--sell-w); }
+.toast-card--alert   { --toast-accent: #f5b942;     --toast-accent-w: rgba(245, 185, 66, 0.14); }
 
 .toast-card__rail {
   position: absolute;

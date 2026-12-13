@@ -11,6 +11,7 @@ const NOTIF_KEYS = {
   position:      "spool.notif.position.v1",    // toast-rail corner
   sound:         "spool.notif.toastSound.v1",  // transaction sounds master
   volume:        "spool.notif.volume.v1",      // 0–100
+  alertSound:    "trade-ui.alerts.sound.v1",   // price / market-cap alert chime
 } as const;
 
 export type ToastPosition =
@@ -33,6 +34,8 @@ export const useNotifFillToasts = () => useUserPreference<boolean>(NOTIF_KEYS.fi
 export const useNotifPosition = () => useUserPreference<ToastPosition>(NOTIF_KEYS.position, DEFAULT_POSITION);
 export const useNotifSound = () => useUserPreference<boolean>(NOTIF_KEYS.sound, false);
 export const useNotifVolume = () => useUserPreference<number>(NOTIF_KEYS.volume, 50);
+/** Alerts chime by default, apart from the transaction sounds (off by default). */
+export const useAlertSound = () => useUserPreference<boolean>(NOTIF_KEYS.alertSound, true);
 
 // Inline style that repositions `.toast-rail` to the chosen corner. Overrides
 // the stylesheet default (bottom-right). Top corners stack newest-on-top

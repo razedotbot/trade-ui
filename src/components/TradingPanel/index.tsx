@@ -34,6 +34,7 @@ import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { evmRouteLabel } from "../../lib/vault/client";
 import { EXACT_OUT_EVM } from "../../lib/evm/plan";
 import { OrderPanel } from "../automation/OrderPanel";
+import { AlertPanel } from "../automation/AlertPanel";
 
 function fmtNativeBalance(amount: number, label: string): string {
   if (label === "SOL") return fmtSol(amount, amount < 10 ? 3 : 2);
@@ -107,7 +108,7 @@ export function TradingPanel({ mint }: Props) {
   // ── Local component state ──────────────────────────────────────────
   const [side, setSide] = useState<Side>("buy");
   // Market trades now; Limit and TP/SL are orders the server runs (server/orders/).
-  const [mode, setMode] = useState<"market" | "limit" | "tpsl">("market");
+  const [mode, setMode] = useState<"market" | "limit" | "tpsl" | "alert">("market");
   // Quote shown in the amount field + used for routing, per side. Both labels
   // are kept in sync by Settings, so this reflects the user's active quote.
   const activeQuote = side === "buy" ? buyInputMint : sellOutputMint;
@@ -359,6 +360,7 @@ export function TradingPanel({ mint }: Props) {
           <UnderlineTab label="Market" active={mode === "market"} onClick={() => setMode("market")} />
           <UnderlineTab label="Limit" active={mode === "limit"} title="Buy or sell when the price or market cap reaches a value" onClick={() => setMode("limit")} />
           <UnderlineTab label="TP/SL" active={mode === "tpsl"} title="Take-profit and stop-loss levels on the position" onClick={() => setMode("tpsl")} />
+          <UnderlineTab label="Alert" active={mode === "alert"} title="A notification when the price or market cap reaches a value" onClick={() => setMode("alert")} />
         </div>
 
         <Tooltip content={`${effectiveWallets.length} wallet${effectiveWallets.length === 1 ? "" : "s"} · balance`}>
@@ -389,7 +391,16 @@ export function TradingPanel({ mint }: Props) {
         </Tooltip>
       </div>
 
-      {mode !== "market" ? (
+      {mode === "alert" ? (
+        <AlertPanel
+          mint={mint}
+          symbol={info?.symbol ?? null}
+          name={info?.name ?? null}
+          image={info?.image ?? null}
+          priceUsd={info?.priceUsd ?? null}
+          marketCapUsd={info?.marketCap ?? null}
+        />
+      ) : mode !== "market" ? (
         <OrderPanel
           mint={mint}
           mode={mode}
