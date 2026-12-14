@@ -16,7 +16,7 @@ import { loadConfig } from "../server/config.mjs";
 import { createGate, GATE_HEADER } from "../server/gate.mjs";
 import { Auth } from "../server/auth.mjs";
 import { Vault } from "../server/vault.mjs";
-import { createDemo, parseDemoTracked, visitorKey } from "../server/demo.mjs";
+import { createDemo, networkKey, parseDemoTracked, visitorKey } from "../server/demo.mjs";
 import { frameFilter } from "../server/ws-proxy.mjs";
 
 const SECRET = "gate-secret-for-tests";
@@ -294,17 +294,21 @@ test("calls come from the demo's own page only (Sec-Fetch-Site, Origin)", async 
   assert.equal((await call("/demo/api/raze/prices", { ip })).status, 200);
 });
 
-test("an IPv6 /48 is one visitor: rotating addresses or /64s inside it does not raise the limit", async () => {
+test("an IPv6 /64 is one visitor: rotating addresses inside it does not raise the limit", async () => {
   let limited = 0;
   for (let i = 0; i < 40; i++) {
-    if ((await call("/demo/api/raze/prices", { ip: `2001:db8:5:${(i + 1).toString(16)}::1` })).status === 429) limited++;
+    if ((await call("/demo/api/raze/prices", { ip: `2001:db8:5:6::${(i + 1).toString(16)}` })).status === 429) limited++;
   }
   assert.ok(limited >= 9, `limited ${limited}`);
-  assert.equal((await call("/demo/api/raze/prices", { ip: "2001:db8:6::1" })).status, 200, "the next /48 is another visitor");
-  assert.equal(visitorKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5::/48");
-  assert.equal(visitorKey("2001:db8::1"), "2001:db8:0::/48");
+  assert.equal((await call("/demo/api/raze/prices", { ip: "2001:db8:5:7::1" })).status, 200, "the next /64 is another visitor (a carrier's next device)");
+  assert.equal(visitorKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5:6::/64");
+  assert.equal(visitorKey("2001:db8::1"), "2001:db8:0:0::/64");
   assert.equal(visitorKey("::ffff:198.51.100.7"), "198.51.100.7");
   assert.equal(visitorKey("198.51.100.7"), "198.51.100.7");
+  assert.equal(networkKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5::/48");
+  assert.equal(networkKey("2001:db8::1"), "2001:db8:0::/48");
+  assert.equal(networkKey("198.51.100.7"), null);
+  assert.equal(networkKey("::ffff:198.51.100.7"), null);
 });
 
 /** createDemo alone, with its own limits; fake requests and responses. */
@@ -365,6 +369,33 @@ test("a visitor joins the table of limits only once everyone's ceiling has room"
   // A socket, too: refused for the ceiling, it adds no one.
   assert.equal(g.demo.takeSocket(g.visitor("192.0.2.99")(), { end() {}, destroy() {} }), 429);
   assert.equal(g.demo.visitors, 3);
+});
+
+test("an IPv6 /48 shares a looser total: ten times one visitor's requests, sockets and subscriptions", () => {
+  const d = bareDemo({ rps: 0.001, burst: 2, network: 3, globalRps: 1000, globalBurst: 1000, sockets: 1, subscriptions: 2 });
+  const call = (ip) => {
+    const r = d.res();
+    d.demo.refuseProxy(d.visitor(ip)(), r, "/api/raze/prices");
+    return r.status || 200;
+  };
+  // Three /64s of one /48: two calls each (the visitor's burst), six in all (the network's).
+  assert.deepEqual([call("2001:db8:7:1::1"), call("2001:db8:7:1::2"), call("2001:db8:7:1::3")], [200, 200, 429], "one /64 is one visitor");
+  assert.deepEqual([call("2001:db8:7:2::1"), call("2001:db8:7:2::1"), call("2001:db8:7:3::1"), call("2001:db8:7:3::1")], [200, 200, 200, 200], "another /64 of the /48 is another visitor");
+  const before = d.demo.visitors;
+  assert.equal(call("2001:db8:7:4::1"), 429, "the /48's total is spent");
+  assert.equal(d.demo.visitors, before, "refused for its network, a visitor takes no room in the table");
+  assert.equal(call("2001:db8:8:1::1"), 200, "another /48");
+  assert.equal(call("198.51.100.80"), 200, "IPv4: no network limit");
+  // Sockets: one per /64, three per /48.
+  const sock = { end() {}, destroy() {} };
+  const s = ["2001:db8:9:1::1", "2001:db8:9:2::1", "2001:db8:9:3::1", "2001:db8:9:4::1"].map((ip) => d.demo.takeSocket(d.visitor(ip)(), sock));
+  assert.deepEqual(s.map((x) => typeof x === "function" ? "open" : x), ["open", "open", "open", 429]);
+  for (const x of s) if (typeof x === "function") x();
+  // Subscriptions: two per /64, six per /48.
+  const sub = (ip, id) => d.demo.messageFilter(d.visitor(ip)())(JSON.stringify({ op: "subscribe", id, channel: "prices" }), Buffer.from(id));
+  const got = [];
+  for (const n of [1, 2, 3, 4]) for (const id of ["a", "b", "c"]) got.push(sub(`2001:db8:a:${n}::1`, `${id}${n}`));
+  assert.deepEqual(got, [true, true, false, true, true, false, true, true, false, false, false, false]);
 });
 
 test("the API WebSocket: \`wallet\` only for the tracker's wallets, every subscription counted for the visitor", () => {

@@ -283,8 +283,11 @@ free API, a call through it is no better than browsing:
   name the demo's own origin);
 - each visitor gets about what one person clicking around needs: 2 requests
   a second with a burst of 60 (quotes count 3), 3 WebSockets (a page uses
-  one) and 2 of the API's event streams. An IPv6 visitor is its /48, so
-  rotating addresses or /64s inside it does not help;
+  one) and 2 of the API's event streams. An IPv6 visitor is its /64, so
+  rotating addresses inside it does not help, and the /64s of one /48 share
+  ten times one visitor's requests, sockets and subscriptions, so rotating
+  /64s does not multiply them either, while a mobile carrier's devices (each
+  its own /64 in shared ranges) do not share a single visitor's;
 - the API WebSocket is checked at each upgrade and closed when the visitor's
   session ends (the page renews the session while it is open, and reconnects
   with the renewed cookie). Its subscriptions are capped per visitor, on all

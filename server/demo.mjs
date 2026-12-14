@@ -15,7 +15,7 @@
  *     no better than browsing: it needs the short-lived cookie the demo's
  *     page sets (signed, bound to the visitor's address), comes from the
  *     page's own origin, and counts against a limit per visitor (an IPv6
- *     /48 is one visitor) sized for one person clicking around, and against
+ *     /64 is one visitor, the /64s of a /48 share ten times that) sized for one person clicking around, and against
  *     a ceiling for all visitors together. Only the page sets the cookie;
  *     the page's calls renew it. A WebSocket closes when its session ends,
  *     carries at most what the busiest page subscribes to (for all of the
@@ -77,28 +77,47 @@ export function buckets(rate, burst, { max = 50_000, now = Date.now } = {}) {
   return Object.defineProperty(take, "size", { get: () => map.size });
 }
 
-/**
- * Who counts as one visitor: an IPv4 address, or an IPv6 /48 (a site's
- * network: rotating addresses or /64s inside it does not help).
- */
-export function visitorKey(address) {
+/** An IPv6 address's first `n` groups (`::` expanded), or null for anything else. */
+function ipv6Prefix(address, n) {
   let a = String(address || "").trim();
-  if (a.startsWith("::ffff:") && net.isIPv4(a.slice(7))) a = a.slice(7);
-  if (net.isIPv4(a)) return a;
-  if (!net.isIPv6(a)) return a || "unknown";
+  if (a.startsWith("::ffff:") && net.isIPv4(a.slice(7))) return null;
+  if (!net.isIPv6(a)) return null;
   a = a.split("%")[0];
   let groups;
   if (a.includes("::")) {
     const [head, tail] = a.split("::");
     const h = head ? head.split(":") : [];
     const t = tail ? tail.split(":") : [];
-    // An IPv4 tail (::1.2.3.4) is two groups; only the first three matter.
+    // An IPv4 tail (::1.2.3.4) is two groups.
     const tn = t.length && t[t.length - 1].includes(".") ? t.length + 1 : t.length;
     groups = [...h, ...Array(8 - h.length - tn).fill("0"), ...t];
   } else {
     groups = a.split(":");
   }
-  return `${groups.slice(0, 3).map((g) => parseInt(g, 16).toString(16)).join(":")}::/48`;
+  return groups.slice(0, n).map((g) => parseInt(g, 16).toString(16)).join(":");
+}
+
+/**
+ * Who counts as one visitor: an IPv4 address, or an IPv6 /64 (one device's
+ * or one subscriber's network: rotating addresses inside it does not help).
+ */
+export function visitorKey(address) {
+  const v6 = ipv6Prefix(address, 4);
+  if (v6 !== null) return `${v6}::/64`;
+  let a = String(address || "").trim();
+  if (a.startsWith("::ffff:") && net.isIPv4(a.slice(7))) a = a.slice(7);
+  return a || "unknown";
+}
+
+/**
+ * The network an IPv6 visitor is in, its /48 (null for IPv4): the /64s of
+ * one network share a looser limit, so rotating /64s inside it does not
+ * multiply the visitor's, while a mobile carrier's devices (each its own /64
+ * in a shared range) do not share one visitor's.
+ */
+export function networkKey(address) {
+  const v6 = ipv6Prefix(address, 3);
+  return v6 === null ? null : `${v6}::/48`;
 }
 
 /**
@@ -215,8 +234,11 @@ export function parseDemoTracked(raw) {
 export function createDemo({ config, version, launch, quotes = null, evm = null, now = Date.now }) {
   const limits = config.demoLimits;
   const perVisitor = buckets(limits.rps, limits.burst, { max: limits.visitors, now });
+  // An IPv6 network (/48) together: \`limits.network\` times one visitor's.
+  const perNetwork = buckets(limits.rps * limits.network, limits.burst * limits.network, { max: limits.visitors, now });
   const everyone = buckets(limits.globalRps, limits.globalBurst, { max: 1, now });
   const sockets = counters(limits.sockets, limits.socketsTotal);
+  const networkSockets = counters(limits.sockets * limits.network, limits.socketsTotal);
   const streams = counters(limits.streams, limits.streamsTotal);
   // The demo's own empty event stream (nothing upstream): room for a few tabs
   // and for the stream of the page before, which can take a moment to close.
@@ -224,7 +246,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
   // Each visitor's open WebSockets ({ exp, end }) and its subscriptions on them all.
   const live = new Map();
   const subscribed = new Map();
-  // Per visitor, the sockets with subscriptions waiting for room.
+  // Per visitor's group (its /48, or itself), the sockets with subscriptions waiting for room.
   const waiting = new Map();
   const session = sessions({
     apiKey: config.apiKey, basePath: config.basePath, secure: String(config.publicUrl || "").startsWith("https:"),
@@ -243,6 +265,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
   };
 
   const who = (req) => visitorKey(clientAddress(req));
+  const network = (req) => networkKey(clientAddress(req));
 
   /** From the demo's own page: no other site (Sec-Fetch-Site, Origin). */
   function sameOrigin(req) {
@@ -271,24 +294,31 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       sendError(res, 403, "demo_session", "Open the demo page first (its session ended)");
       return true;
     }
-    return refuseRate(res, key, cost);
+    return refuseRate(req, res, cost);
   }
 
   /**
-   * Everyone's ceiling first: a visitor joins the table of limits only once
-   * there is room for the call at all. Answers and returns true when refused.
+   * Whether a call has room: everyone's ceiling first, then the visitor's
+   * network (IPv6), then the visitor. A visitor or network joins the table
+   * of limits only once the ceilings before it have room for the call, and
+   * nothing is taken from one when another refuses.
    */
-  function refuseRate(res, key, cost = 1) {
-    if (!everyone.can("all", cost)) {
-      sendError(res, 503, "busy", "The demo is busy right now: try again in a moment.");
-      return true;
-    }
-    if (!perVisitor(key, cost)) {
-      sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
-      return true;
-    }
+  function rateRoom(req, cost = 1) {
+    if (!everyone.can("all", cost)) return 503;
+    const net = network(req);
+    if (net && !perNetwork.can(net, cost)) return 429;
+    if (!perVisitor(who(req), cost)) return 429;
+    if (net) perNetwork(net, cost);
     everyone("all", cost);
-    return false;
+    return 0;
+  }
+
+  /** rateRoom, answered. Returns true when refused. */
+  function refuseRate(req, res, cost = 1) {
+    const status = rateRoom(req, cost);
+    if (status === 503) sendError(res, 503, "busy", "The demo is busy right now: try again in a moment.");
+    else if (status) sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
+    return status !== 0;
   }
 
   /**
@@ -346,7 +376,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       // the page started, and never starts one (\`session\` says which).
       if (!sameOrigin(req)) return sendError(res, 403, "cross_site", "The demo answers its own page only"), true;
       const key = who(req);
-      if (refuseRate(res, key)) return true;
+      if (refuseRate(req, res)) return true;
       const exp = session.check(req, null, key);
       if (exp) session.issue(res, key);
       sendJson(res, 200, {
@@ -368,7 +398,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     // Quotes, so the swap and trade panels show live routes and prices; they
     // count three times against the visitor's limit, and nothing can build them.
     if (get && (pathname === "/api/swap/quote" || pathname === "/api/evm/quote")) {
-      if (refuseRate(res, who(req), 2)) return true;
+      if (refuseRate(req, res, 2)) return true;
       const params = new URL(req.url || "/", "http://local").searchParams;
       const quoter = pathname === "/api/swap/quote" ? quotes : evm;
       if (!quoter) return sendError(res, 403, "demo", DEMO_MESSAGE), true;
@@ -462,10 +492,13 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     const key = who(req);
     const exp = sameOrigin(req) ? session.check(req, null, key) : 0;
     if (!exp) return 403;
-    if (!everyone.can("all") || !perVisitor(key)) return 429;
-    everyone("all");
-    const release = sockets.take(key);
-    if (!release) return 429;
+    if (rateRoom(req)) return 429;
+    const net = network(req);
+    const ofNetwork = net ? networkSockets.take(net) : () => {};
+    if (!ofNetwork) return 429;
+    const ofVisitor = sockets.take(key);
+    if (!ofVisitor) { ofNetwork(); return 429; }
+    const release = () => { ofVisitor(); ofNetwork(); };
     const entry = { exp, timer: /** @type {any} */ (null) };
     const set = live.get(key) ?? new Set();
     live.set(key, set.add(entry));
@@ -510,17 +543,25 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
    */
   function messageFilter(req) {
     const key = who(req);
+    const net = network(req);
+    // Who waits together: the visitors of one network make room for each other.
+    const group = net ?? key;
     const subs = new Set();
     /** @type {{ id: string, frame: Buffer }[]} */
     const queue = [];
     /** @type {((frame: Buffer) => void) | null} */
     let forward = null;
-    const room = () => (subscribed.get(key) || 0) < limits.subscriptions;
+    const room = () => (subscribed.get(key) || 0) < limits.subscriptions
+      && (!net || (subscribed.get(net) || 0) < limits.subscriptions * limits.network);
+    const add = (/** @type {string} */ k, /** @type {number} */ d) => {
+      const n = (subscribed.get(k) || 0) + d;
+      if (n > 0) subscribed.set(k, n); else subscribed.delete(k);
+    };
     const count = (/** @type {number} */ d) => {
-      const n = (subscribed.get(key) || 0) + d;
-      if (n > 0) subscribed.set(key, n); else subscribed.delete(key);
+      add(key, d);
+      if (net) add(net, d);
       // Room again: the waiting ones go once the frame that made it has gone on.
-      if (d < 0 && waiting.has(key)) setImmediate(() => { for (const f of [...(waiting.get(key) ?? [])]) f(); });
+      if (d < 0 && waiting.has(group)) setImmediate(() => { for (const f of [...(waiting.get(group) ?? [])]) f(); });
     };
     const drain = () => {
       while (queue.length && forward && room()) {
@@ -531,8 +572,8 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       if (!queue.length) unwait();
     };
     const unwait = () => {
-      const w = waiting.get(key);
-      if (w && w.delete(drain) && !w.size) waiting.delete(key);
+      const w = waiting.get(group);
+      if (w && w.delete(drain) && !w.size) waiting.delete(group);
     };
     const filter = (/** @type {string} */ text, /** @type {Buffer | undefined} */ frame) => {
       let msg;
@@ -555,7 +596,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
           if (queue.length || !room()) {
             if (frame && queue.length < limits.subscriptions && !queue.some((q) => q.id === id)) {
               queue.push({ id, frame });
-              waiting.set(key, (waiting.get(key) ?? new Set()).add(drain));
+              waiting.set(group, (waiting.get(group) ?? new Set()).add(drain));
             }
             return false;
           }

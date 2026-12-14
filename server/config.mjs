@@ -154,8 +154,11 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
       // Every visitor together (the demo key has its own ceiling above this).
       globalRps: num(env.TRADE_UI_DEMO_GLOBAL_RPS, 50),
       globalBurst: int(env.TRADE_UI_DEMO_GLOBAL_BURST, 200),
-      // Visitors tracked at once (an IPv6 /48 is one).
+      // Visitors tracked at once (an IPv6 /64 is one).
       visitors: int(env.TRADE_UI_DEMO_VISITORS, 20_000),
+      // An IPv6 /48 together gets this many times one visitor's requests,
+      // sockets and subscriptions (a carrier's devices share /48s).
+      network: int(env.TRADE_UI_DEMO_NETWORK, 10),
       sessionMinutes: num(env.TRADE_UI_DEMO_SESSION_MINUTES, 15),
       // A page uses one socket; the one of the page before can take a moment to close.
       sockets: int(env.TRADE_UI_DEMO_SOCKETS, 3),

@@ -233,8 +233,9 @@ UI reads: `GET` on the API paths it uses, the WebSocket channels it subscribes
 to, quotes, and no RPC. So that the demo is not a free API, every call needs
 the short-lived cookie the demo's page sets (only the page starts a session;
 its calls renew it), must come from that page, and counts against a limit per
-visitor (an address from the reverse proxy's `X-Forwarded-For`; an IPv6 /48 is
-one visitor) and one for all visitors. A WebSocket closes when its session
+visitor (an address from the reverse proxy's `X-Forwarded-For`; an IPv6 /64 is
+one visitor, and the /64s of a /48 share ten times one visitor's limits) and
+one for all visitors. A WebSocket closes when its session
 ends, and carries the `wallet` channel only for the tracker's wallets:
 
 | Variable | Default | |
@@ -244,6 +245,7 @@ ends, and carries the `wallet` channel only for the tracker's wallets:
 | `TRADE_UI_DEMO_RPS`, `TRADE_UI_DEMO_BURST` | 2, 60 | requests a second per visitor, and the burst (one person browsing) |
 | `TRADE_UI_DEMO_GLOBAL_RPS`, `TRADE_UI_DEMO_GLOBAL_BURST` | 50, 200 | the same, all visitors together |
 | `TRADE_UI_DEMO_VISITORS` | 20000 | visitors tracked at once |
+| `TRADE_UI_DEMO_NETWORK` | 10 | an IPv6 /48 together: this many times one visitor's requests, sockets and subscriptions |
 | `TRADE_UI_DEMO_SESSION_MINUTES` | 15 | life of the page's session cookie (the page renews it) |
 | `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 3, 2 | WebSockets and event streams of the API open per visitor |
 | `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 200, 12 | the same, all visitors together |
