@@ -27,8 +27,8 @@ export const EXPIRY_MARGIN_BLOCKS = 150;
  * which run ahead of blocks, so the window errs short.
  */
 export const STATUS_WINDOW_SLOTS = 250;
-/** Slots after a send searched for a block to probe the node's history with. */
-const HISTORY_PROBE_SLOTS = 100;
+/** The most slots one getBlocks call may span (the RPC's own limit). */
+const HISTORY_RANGE_MAX_SLOTS = 500_000;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
@@ -382,33 +382,51 @@ export function createSolana(config, deps = {}) {
       // ...or once the node shows it keeps the history of those slots.
       if (sent == null) return { state: "unknown", why: "the slot it was sent at is not known, so an empty status from the RPC proves nothing" };
       try {
-        return await this.historyProof(signature, sent, judge);
+        return await this.historyProof(signature, { sentSlot: sent, lastValidBlockHeight, slot, height }, judge);
       } catch (e) {
         return { state: "unknown", why: `the RPC did not show it keeps the transaction history of that slot (${e instanceof Error ? e.message : String(e)})` };
       }
     },
 
     /**
-     * Past the status cache: does this RPC keep the transaction history from
-     * `sentSlot` on? Its ledger must reach back that far, and one status
-     * call must find a transaction of the first block at or after `sentSlot`
-     * while it does not find `signature`. Both looked up in one call, so one
-     * node answers both. → expired, the status found, or throws.
+     * Past the status cache: does this RPC keep the transaction history of
+     * every slot where the send could have landed? From `sentSlot` (a
+     * confirmed slot read right before the send, so a block of it exists)
+     * to the block at `lastValidBlockHeight`, at most `slot - (height -
+     * lastValidBlockHeight)` (a block takes at least one slot): its ledger
+     * must reach back to `sentSlot`, list a block at `sentSlot`, and list
+     * them all (block heights from the first to the last are consecutive:
+     * a node resynced from a newer snapshot has a hole), up to that height.
+     * Then one status call, so one node answers all three, must find a
+     * transaction of the first block and one of the last, and not
+     * `signature`. → expired, the status found, or throws.
      */
-    async historyProof(signature, sentSlot, judge) {
+    async historyProof(signature, { sentSlot, lastValidBlockHeight, slot, height }, judge) {
       const low = await rpc("minimumLedgerSlot", []);
       if (!Number.isInteger(low) || low > sentSlot) throw new SolanaError("rpc", `its ledger starts after slot ${sentSlot}`);
-      const blocks = await rpc("getBlocks", [sentSlot, sentSlot + HISTORY_PROBE_SLOTS, { commitment: "confirmed" }]);
-      if (!Array.isArray(blocks) || !Number.isInteger(blocks[0])) throw new SolanaError("rpc", `no block after slot ${sentSlot}`);
-      const block = await rpc("getBlock", [blocks[0], {
-        commitment: "confirmed", encoding: "json", transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: 0,
-      }]);
-      const probe = Array.isArray(block?.signatures) ? block.signatures[0] : null;
-      if (typeof probe !== "string" || probe === signature) throw new SolanaError("rpc", `block ${blocks[0]} has no transaction to probe with`);
-      const r = await rpc("getSignatureStatuses", [[signature, probe], { searchTransactionHistory: true }]);
-      const [mine, known] = Array.isArray(r?.value) ? r.value : [];
+      const end = slot - (height - lastValidBlockHeight);
+      if (end < sentSlot) throw new SolanaError("rpc", `its last valid block comes before slot ${sentSlot}`);
+      if (end - sentSlot > HISTORY_RANGE_MAX_SLOTS) throw new SolanaError("rpc", `slots ${sentSlot} to ${end} are too many to check`);
+      const blocks = await rpc("getBlocks", [sentSlot, end, { commitment: "confirmed" }]);
+      if (!Array.isArray(blocks) || blocks[0] !== sentSlot || !blocks.every(Number.isInteger)) {
+        throw new SolanaError("rpc", `it does not list the block of slot ${sentSlot}`);
+      }
+      const lastSlot = blocks[blocks.length - 1];
+      const opts = { commitment: "confirmed", encoding: "json", transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: 0 };
+      const first = await rpc("getBlock", [sentSlot, opts]);
+      const last = lastSlot === sentSlot ? first : await rpc("getBlock", [lastSlot, opts]);
+      const h0 = first?.blockHeight;
+      const h1 = last?.blockHeight;
+      if (!Number.isInteger(h0) || !Number.isInteger(h1)) throw new SolanaError("rpc", "it does not give the blocks' heights");
+      if (h1 - h0 !== blocks.length - 1) throw new SolanaError("rpc", `its ledger has a gap between slots ${sentSlot} and ${lastSlot}`);
+      if (h1 < lastValidBlockHeight) throw new SolanaError("rpc", `its ledger stops before block height ${lastValidBlockHeight}`);
+      const probe = (b) => (Array.isArray(b?.signatures) ? b.signatures.find((x) => typeof x === "string" && x !== signature) : null);
+      const probes = [probe(first), probe(last)];
+      if (!probes[0] || !probes[1]) throw new SolanaError("rpc", `slot ${probes[0] ? lastSlot : sentSlot} has no transaction to probe with`);
+      const r = await rpc("getSignatureStatuses", [[signature, ...probes], { searchTransactionHistory: true }]);
+      const [mine, ...known] = Array.isArray(r?.value) ? r.value : [];
       if (mine) return judge(mine);
-      if (!known) throw new SolanaError("rpc", `it does not find a transaction of block ${blocks[0]}`);
+      if (known.length !== 2 || !known.every(Boolean)) throw new SolanaError("rpc", `it does not find a transaction of slots ${sentSlot} and ${lastSlot}`);
       return { state: "expired" };
     },
 

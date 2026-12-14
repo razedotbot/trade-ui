@@ -1058,20 +1058,34 @@ describe("R3: 'another transaction took the nonce' is proven from the block that
 describe("X: an empty Solana status is proof of expiry only where the node can know", () => {
   const LVBH = 300_000_000;
   const SIG = "5".repeat(87);
-  /** A node past the blockhash and the slot; `history`: what it keeps. */
+  /**
+   * A node past the blockhash and the slot (height LVBH + 2000 at slot
+   * 330_000_400, one block per slot). `history`: what it keeps, `{ low,
+   * holes: [[from, to]], landed }` (the slot where SIG landed, if it did).
+   */
   function lateNode({ history = null } = {}) {
+    const TOP = 330_000_400;
+    const heightAt = (slot) => LVBH + 2000 - (TOP - slot);
+    const holds = (slot) => history && slot >= history.low && slot <= TOP && !(history.holes ?? []).some(([a, b]) => slot >= a && slot <= b);
     const fetch = async (_url, init) => {
       const { method, params } = JSON.parse(init.body);
       const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
       const no = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32011, message } }));
-      if (method === "getEpochInfo") return ok({ blockHeight: LVBH + 2000, absoluteSlot: 330_000_400 });
+      if (method === "getEpochInfo") return ok({ blockHeight: heightAt(TOP), absoluteSlot: TOP });
       if (method === "getSignatureStatuses") {
-        return ok({ context: { slot: 330_000_500 }, value: params[0].map((x) => (history && x === "probe" ? { slot: history.block, confirmationStatus: "finalized", err: null } : null)) });
+        return ok({ context: { slot: 330_000_500 }, value: params[0].map((x) => {
+          const at = x === SIG ? history?.landed : x.startsWith("probe") ? Number(x.slice(5)) : null;
+          return at != null && holds(at) ? { slot: at, confirmationStatus: "finalized", err: null } : null;
+        }) });
       }
       if (!history) return no("Transaction history is not available from this node");
       if (method === "minimumLedgerSlot") return ok(history.low);
-      if (method === "getBlocks") return ok([history.block]);
-      if (method === "getBlock") return ok({ signatures: ["probe"] });
+      if (method === "getBlocks") {
+        const out = [];
+        for (let x = params[0]; x <= params[1]; x++) if (holds(x)) out.push(x);
+        return ok(out);
+      }
+      if (method === "getBlock") return holds(params[0]) ? ok({ blockHeight: heightAt(params[0]), signatures: [`probe${params[0]}`] }) : no("Block not available");
       return no("unexpected");
     };
     return createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch });
@@ -1088,8 +1102,28 @@ describe("X: an empty Solana status is proof of expiry only where the node can k
   });
 
   test("past the window, a node that shows it keeps the history of those slots: expired; one whose ledger starts later: `unknown`", async () => {
-    assert.equal((await lateNode({ history: { low: 329_000_000, block: 329_998_001 } }).signatureState(SIG, LVBH, 329_998_000)).state, "expired");
-    assert.equal((await lateNode({ history: { low: 329_999_000, block: 329_999_001 } }).signatureState(SIG, LVBH, 329_998_000)).state, "unknown");
+    assert.equal((await lateNode({ history: { low: 329_000_000 } }).signatureState(SIG, LVBH, 329_998_000)).state, "expired");
+    assert.equal((await lateNode({ history: { low: 329_999_000 } }).signatureState(SIG, LVBH, 329_998_000)).state, "unknown");
+    // It landed, and the node holds that slot: the status says so.
+    assert.equal((await lateNode({ history: { low: 329_000_000, landed: 329_998_060 } }).signatureState(SIG, LVBH, 329_998_000)).state, "confirmed");
+  });
+
+  test("X2: a node with a hole in its ledger after the send (resynced from a newer snapshot): `unknown`, even with the first block after the send there", async () => {
+    // It landed at S+60, inside the hole S+21..S+300 (its last valid block is at S+400): this node cannot see it.
+    const S = 329_998_000;
+    const node = lateNode({ history: { low: 329_000_000, holes: [[S + 21, S + 300]], landed: S + 60 } });
+    const st = await node.signatureState(SIG, LVBH, S);
+    assert.equal(st.state, "unknown");
+    assert.match(st.why, /gap/);
+    // The hole reaching past the last valid block: its ledger stops too early.
+    const cut = await lateNode({ history: { low: 329_000_000, holes: [[S + 21, S + 900]], landed: S + 60 } }).signatureState(SIG, LVBH, S);
+    assert.equal(cut.state, "unknown");
+    // A hole past the blockhash's last valid block does not matter.
+    const after = lateNode({ history: { low: 329_000_000, holes: [[330_000_000, 330_000_100]] } });
+    assert.equal((await after.signatureState(SIG, LVBH, S)).state, "expired");
+    // No block listed at the slot read before the send: not sure either.
+    const start = lateNode({ history: { low: 329_000_000, holes: [[S, S]] } });
+    assert.equal((await start.signatureState(SIG, LVBH, S)).state, "unknown");
   });
 
   test("in the engine: a buy settled late on such a node is left `unknown`, never bought again", async () => {

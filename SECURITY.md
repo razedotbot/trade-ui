@@ -176,9 +176,11 @@ closing the tab does not stop them.
   height, and only where an empty status proves it never landed: within 250
   slots of a slot read just before it was sent (the node's status cache
   still covers it), or once the RPC shows it keeps the history of those
-  slots (its ledger reaches back to the send, and one status call finds a
-  transaction of the first block after it but not ours). Otherwise it is
-  marked *check tx*. An EVM transaction with no receipt after two minutes, or a Solana
+  slots: its ledger reaches back to the send and lists every block from the
+  slot read before it up to the last valid block height (consecutive
+  heights, no hole), and one status call finds a transaction of the first
+  and of the last of those blocks but not ours. Otherwise it is marked
+  *check tx*. An EVM transaction with no receipt after two minutes, or a Solana
   one without a known expiry and not seen after three, is marked *check tx*:
   it may still land, so it is never retried by itself; arming it again asks
   you to check the explorer first.
