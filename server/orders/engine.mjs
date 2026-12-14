@@ -364,7 +364,7 @@ export function createOrderEngine(deps) {
             const pin = x.pin ? pinOf(x) : null; // a stored pin only, not one made of the tx just set
             if (pin && pin.nonce !== nonce) throw new NotFilled("Signed on another nonce than its earlier swaps: not sent");
             const sends = (pin?.sends ?? []).filter((s) => s.hash !== x.tx.id);
-            x.pin = { nonce, sends: [...sends, { hash: x.tx.id, tx: x.tx }], fee: x.tx.fee, usedAt: pin?.usedAt ?? null };
+            x.pin = { nonce, sends: [...sends, { hash: x.tx.id, tx: x.tx }], fee: x.tx.fee, freeAt: pin?.freeAt ?? null };
           }
         });
         if (!ok) {
@@ -398,30 +398,48 @@ export function createOrderEngine(deps) {
    * (a send error that proves nothing lands here too), before a retry or an
    * order armed again by hand, and after a restart. Reads the chain with
    * evm.nonceSnapshot (count first, then every swap of the pin, the latest
-   * included) and reads again while the verdict is "wait", up to
-   * nonceWaitMs. → the verdict, or `{ verdict: "unsure", why }`: then the
-   * caller leaves the order `unknown`, pin kept.
+   * included); a used nonce with no receipt of its swaps is settled by the
+   * block that used it (evm.nonceProof), never by empty receipts. Reads
+   * again while the verdict is "wait", up to nonceWaitMs. → the verdict, or
+   * `{ verdict: "unsure", why }`: then the caller leaves the order
+   * `unknown`, pin kept.
    */
   async function resolveNonce(id, address, alive) {
     const deadline = now() + nonceWaitMs;
+    let lastProof = null;
     for (;;) {
-      const pin = pinOf(mirror.get(id));
+      const o = mirror.get(id);
+      const pin = pinOf(o);
       if (!pin) return { verdict: "unsure", why: "its nonce is not known" };
+      const hashes = pin.sends.map((s) => s.hash);
       let v;
       try {
-        v = nonceVerdict(pin, await evm.nonceSnapshot(mirror.get(id).chain, address, pin.sends.map((s) => s.hash)));
+        const snap = await evm.nonceSnapshot(o.chain, address, hashes);
+        if (BigInt(snap.mined) <= BigInt(pin.nonce) && Number.isInteger(snap.block) && snap.block > (pin.freeAt ?? -1)) {
+          // Seen free at this block: where the search for the block that
+          // uses it starts.
+          await move(id, (x) => pinOf(x)?.nonce === pin.nonce, (x) => {
+            x.pin = { ...pinOf(x), freeAt: snap.block };
+          }).catch((e) => log(`${id}: could not save the pin: ${textOf(e)}`));
+        }
+        v = nonceVerdict(pin, snap);
+        if (v.verdict === "prove") {
+          try {
+            // Read again on every pass: a reorg may have moved it.
+            const lo = lastProof ? lastProof.block - 1 : pin.freeAt ?? null;
+            lastProof = await evm.nonceProof(o.chain, address, pin.nonce, { lo, hi: snap.block, hashes });
+            v = nonceVerdict(pin, snap, lastProof);
+          } catch (e) {
+            lastProof = null;
+            v = { verdict: "wait", why: `its nonce was used, and the block that used it could not be read (${textOf(e)})` };
+          }
+        }
       } catch (e) {
-        v = { verdict: "wait", usedAt: pin.usedAt ?? null, why: `the chain could not be read (${textOf(e)})` };
+        v = { verdict: "wait", why: `the chain could not be read (${textOf(e)})` };
       }
       if (v.verdict !== "wait") return v;
-      if (v.usedAt != null && v.usedAt !== pin.usedAt) {
-        // Remember when the nonce was first seen used: the wait counts from there.
-        await move(id, (x) => pinOf(x)?.nonce === pin.nonce, (x) => {
-          x.pin = { ...pinOf(x), usedAt: v.usedAt };
-        }).catch((e) => log(`${id}: could not save the pin: ${textOf(e)}`));
-      }
       if (!alive() || now() >= deadline) {
-        return { verdict: "unsure", why: v.why ?? "its nonce was used, and none of its swaps shows up yet" };
+        return { verdict: "unsure", why: v.why ?? "none of its swaps could be looked up yet" };
       }
       await sleep(confirmPollMs, stop.signal);
     }

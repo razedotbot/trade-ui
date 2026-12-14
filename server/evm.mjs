@@ -74,6 +74,8 @@ export const EVM_CHAINS = {
 
 /** Receipt reads that fail in a row before the wait gives up and says why. */
 const RECEIPT_ERRORS_MAX = 3;
+/** How far back nonceProof looks for the block that used a nonce. */
+const NONCE_PROOF_MAX_BLOCKS = 65_536;
 
 export class EvmError extends Error {
   /** @param {string} code @param {string} message @param {number} [status] */
@@ -735,7 +737,8 @@ export function createEvm(config, deps = {}) {
      * in this order: the node's block number, `address`'s mined nonce count,
      * then each hash's receipt and pool entry. → `{ batch: true, block,
      * mined, sends: [{ hash, state, block }] }`, state confirmed | reverted |
-     * pending (in the pool) | gone (unknown to the node).
+     * pending (in the pool) | gone (unknown to the node). Consistency only:
+     * that another transaction took the nonce is proven by nonceProof.
      */
     async nonceSnapshot(chain, address, hashes) {
       if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
@@ -755,6 +758,62 @@ export function createEvm(config, deps = {}) {
         return { hash, state: out[2 + hashes.length + i] ? "pending" : "gone", block: null };
       });
       return { batch: true, block: Number(BigInt(out[0])), mined: BigInt(out[1]).toString(), sends };
+    },
+
+    /**
+     * The transaction that used `address`'s nonce `nonce`, read from the
+     * chain itself: the first block whose nonce count passes it (searched
+     * between `lo`, a block where it was still free if known, and `hi`),
+     * then that block's own transaction from `address` on that nonce. For
+     * one of `hashes` (the order's swaps), its receipt status too.
+     * → `{ block, hash, status }` (status "0x1" | "0x0" | null: not ours, or
+     * no receipt readable). Anything not read throws: no proof.
+     */
+    async nonceProof(chain, address, nonce, { lo = null, hi, hashes = [] } = {}) {
+      if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown EVM chain");
+      if (!isEvmAddress(address)) throw bad("Bad address");
+      if (!Number.isInteger(hi) || hi < 0) throw bad("Bad block");
+      const n = BigInt(nonce);
+      const tag = (b) => `0x${b.toString(16)}`;
+      const count = async (b) => {
+        const v = await rpc(chain, "eth_getTransactionCount", [address, tag(b)]);
+        if (typeof v !== "string" || !/^0x[0-9a-fA-F]+$/.test(v)) throw new EvmError("rpc", `no nonce count at block ${b}`, 502);
+        return BigInt(v);
+      };
+      let top = hi;
+      if ((await count(top)) <= n) throw new EvmError("rpc", `the node still counts the nonce free at block ${top}`, 502);
+      let low = Number.isInteger(lo) && lo >= 0 && lo < top ? lo : null;
+      if (low != null && (await count(low)) > n) {
+        top = low;
+        low = null;
+      }
+      for (let step = 64; low == null; step *= 2) {
+        if (step > NONCE_PROOF_MAX_BLOCKS) throw new EvmError("rpc", `its nonce was used more than ${NONCE_PROOF_MAX_BLOCKS} blocks back`, 502);
+        const b = Math.max(0, top - step);
+        if ((await count(b)) <= n) low = b;
+        else if (b === 0) throw new EvmError("rpc", "the nonce count is past it from the first block on", 502);
+        else top = b;
+      }
+      // count(low) <= nonce < count(top): the block that used it is in (low, top].
+      while (top - low > 1) {
+        const mid = Math.floor((low + top) / 2);
+        if ((await count(mid)) > n) top = mid;
+        else low = mid;
+      }
+      const block = await rpc(chain, "eth_getBlockByNumber", [tag(top), true]);
+      if (!block || !Array.isArray(block.transactions)) throw new EvmError("rpc", `block ${top} could not be read`, 502);
+      const tx = block.transactions.find((t) => t && typeof t === "object" && typeof t.from === "string"
+        && lower(t.from) === lower(address) && typeof t.nonce === "string" && BigInt(t.nonce) === n);
+      if (!tx || typeof tx.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(tx.hash)) {
+        throw new EvmError("rpc", `block ${top} does not show the transaction on that nonce`, 502);
+      }
+      const hash = lower(tx.hash);
+      let status = null;
+      if (hashes.some((h) => lower(h) === hash)) {
+        const rc = await rpc(chain, "eth_getTransactionReceipt", [hash]);
+        if (rc && (rc.status === "0x1" || rc.status === "0x0")) status = rc.status;
+      }
+      return { block: top, hash, status };
     },
 
     /**
