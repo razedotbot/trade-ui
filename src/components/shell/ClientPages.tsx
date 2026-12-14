@@ -26,7 +26,7 @@ const MonitorPage = lazy(() => import("../../app/trenches/page"));
 const DiscoverPage = lazy(() => import("../../app/discover/page"));
 const PortfolioPage = lazy(() => import("../../app/portfolio/page"));
 const SwapPage = lazy(() => import("../../app/swap/page"));
-const BundlerPage = lazy(() => import("../../app/bundler/page"));
+const DeployPage = lazy(() => import("../../app/deploy/page"));
 const OrdersPage = lazy(() => import("../../app/orders/page"));
 const TrackerPage = lazy(() => import("../../app/tracker/page"));
 
@@ -47,7 +47,7 @@ const PAGES: PageDef[] = [
   { id: "monitor",    path: "/trenches",   title: "Trenches",   Component: MonitorPage },
   { id: "portfolio",  path: "/portfolio",  title: "Portfolio",  Component: PortfolioPage },
   { id: "swap",       path: "/swap",       title: "Swap",       Component: SwapPage },
-  { id: "bundler",    path: "/bundler",    title: "Bundler",    Component: BundlerPage },
+  { id: "deploy",     path: "/deploy",     title: "Deploy",     Component: DeployPage },
   { id: "orders",     path: "/orders",     title: "Orders",     Component: OrdersPage },
   { id: "tracker",    path: "/tracker",    title: "Tracker",    Component: TrackerPage },
 ];

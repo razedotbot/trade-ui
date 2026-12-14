@@ -83,7 +83,7 @@ same browser…) and what they get.
   vanity mint's secret, when you enter one, goes to the router too: it signs
   the create.
 - **One path without a session: uploaded token images.** An image uploaded on
-  the Bundler (session required, only with `TRADE_UI_PUBLIC_URL` set) is
+  the Deploy page (session required, only with `TRADE_UI_PUBLIC_URL` set) is
   served at `/launch-media/<128-bit random id>.<ext>` to anyone with the URL,
   since Raze's server downloads it with no session: only PNG, JPEG, GIF or
   WebP recognised by their bytes, at most 4 MB, as an inert image

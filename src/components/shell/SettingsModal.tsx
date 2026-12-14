@@ -284,7 +284,7 @@ const STARTUP_OPTIONS: { value: string; label: string }[] = [
   { value: "/trenches",   label: "Trenches" },
   { value: "/portfolio",  label: "Portfolio" },
   { value: "/swap",       label: "Swap" },
-  { value: "/bundler",    label: "Bundler" },
+  { value: "/deploy",     label: "Deploy" },
   { value: "/orders",     label: "Orders" },
   { value: "/tracker",    label: "Tracker" },
 ];
@@ -298,7 +298,8 @@ function GeneralPanel() {
   useEffect(() => {
     try {
       const v = localStorage.getItem(STARTUP_ROUTE_KEY);
-      if (v) setStartupState(v);
+      // Deploy was called Bundler until 0.5.0.
+      if (v) setStartupState(v === "/bundler" ? "/deploy" : v);
     } catch { /* ignore */ }
   }, []);
   const setStartup = (v: string) => {

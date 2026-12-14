@@ -15,7 +15,7 @@ import { fmtClock, fmtUsd } from "../../lib/format";
 const TOKEN_TRADES_SIDEBAR_WIDTH = 240;
 
 // The age, ticking with the shared 1 Hz tick (no re-render). A preview trade
-// (the Bundler's plan) is frozen at its clock time.
+// (the Deploy page's plan) is frozen at its clock time.
 function AgeCell({ tsMs, frozen }: { tsMs: number; frozen?: boolean }) {
   const ref = useLiveAge<HTMLSpanElement>(tsMs, frozen);
   return <span ref={ref}>{frozen ? fmtClock(tsMs) : formatAge(tsMs)}</span>;

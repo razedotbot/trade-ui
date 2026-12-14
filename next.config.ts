@@ -35,6 +35,9 @@ const nextConfig: NextConfig = {
       { source: "/wallets", destination: "/portfolio", permanent: false },
       // The live columns became Trenches on 2026-10-13; Discover is the ranking.
       { source: "/monitor", destination: "/trenches", permanent: false },
+      // The Bundler page is Deploy since 0.5.0.
+      { source: "/bundler", destination: "/deploy", statusCode: 301 },
+      { source: "/bundler/:path*", destination: "/deploy/:path*", statusCode: 301 },
     ];
   },
   async headers() {

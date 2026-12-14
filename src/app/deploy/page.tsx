@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * /bundler — deploy a token on a launchpad and bundle the first buys from
+ * /deploy — deploy a token on a launchpad and bundle the first buys from
  * vault wallets, on the Raze router's launch routes (server/launch.mjs).
  *
  * Solana: Pump.fun, Raydium LaunchLab (LetsBonk and its modes, USD1) and
@@ -42,7 +42,9 @@ const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SOL_OVERHEAD = 0.005;
 /** The creator also pays the create (mint, curve and metadata rent). */
 const SOL_CREATE_OVERHEAD = 0.03;
-const DRAFT_KEY = "bundler.draft.v1";
+const DRAFT_KEY = "deploy.draft.v1";
+/** Where the draft was kept while the page was called Bundler. */
+const OLD_DRAFT_KEY = "bundler.draft.v1";
 const NO_UPLOAD_NOTE =
   "Uploading works when Trade UI runs on a public address (TRADE_UI_PUBLIC_URL): Raze's server downloads "
   + "the image from Trade UI, and it cannot reach this computer. Paste a public image URL below instead.";
@@ -292,7 +294,7 @@ const EMPTY_DRAFT: Draft = {
 
 function loadDraft(): Draft {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
+    const raw = localStorage.getItem(DRAFT_KEY) ?? localStorage.getItem(OLD_DRAFT_KEY);
     if (raw) return { ...EMPTY_DRAFT, ...(JSON.parse(raw) as Partial<Draft>) };
   } catch {
     /* ignore */
@@ -310,8 +312,8 @@ function errorText(e: unknown): string {
 
 // ── the page ────────────────────────────────────────────────────────────
 
-export default function BundlerPage() {
-  usePageTitle("Bundler");
+export default function DeployPage() {
+  usePageTitle("Deploy");
   const { chainId, setChain } = useChain();
   const { wallets, balances, refresh, refreshBalances } = useUserWallets();
   const { pushToast } = useApp();
@@ -607,7 +609,7 @@ export default function BundlerPage() {
         </div>
       )}
 
-      <div className="bundler-grid">
+      <div className="deploy-grid">
         {/* ── left: the token ── */}
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <Section title="Launchpad">
@@ -994,9 +996,9 @@ function Page({ children }: { children: ReactNode }) {
   return (
     <div style={{ height: "100%", overflowY: "auto", padding: "24px 16px 48px" }}>
       <style>{`
-        .bundler-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
-        @media (max-width: 900px) { .bundler-grid { grid-template-columns: minmax(0, 1fr); } }
-        .bundler-logo:hover .bundler-logo-hint, .bundler-logo:focus-visible .bundler-logo-hint { opacity: 1 !important; }
+        .deploy-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+        @media (max-width: 900px) { .deploy-grid { grid-template-columns: minmax(0, 1fr); } }
+        .deploy-logo:hover .deploy-logo-hint, .deploy-logo:focus-visible .deploy-logo-hint { opacity: 1 !important; }
       `}</style>
       <div style={{ width: "100%", maxWidth: 1080, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
         {children}
@@ -1009,7 +1011,7 @@ function Header({ chainId }: { chainId: ChainId }) {
   return (
     <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
       <div>
-        <div style={{ fontSize: 17, fontWeight: 700, color: "var(--paper)" }}>Bundler</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: "var(--paper)" }}>Deploy</div>
         <div style={{ fontSize: 12, color: "var(--paper-3)", marginTop: 2 }}>
           Deploy a token on {CHAINS[chainId].name} and bundle the first buys from your vault wallets.
         </div>
@@ -1072,7 +1074,7 @@ function LogoPicker({ image, canUpload, onUploaded, onError, onUnavailable }: {
       onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files?.[0]); }}
       title={canUpload ? "Upload the token's image (PNG, JPEG, GIF or WebP, up to 4 MB)" : "The token's image: paste its URL below"}
       aria-label={canUpload ? "Upload the token's image" : "Token image preview"}
-      className="bundler-logo"
+      className="deploy-logo"
       style={{
         position: "relative", width: 72, height: 72, padding: 0, borderRadius: 10, overflow: "hidden",
         background: "var(--ink-2)", cursor: busy ? "progress" : "pointer",
@@ -1090,7 +1092,7 @@ function LogoPicker({ image, canUpload, onUploaded, onError, onUnavailable }: {
           </span>
         )}
       {shown && canUpload && (
-        <span className="bundler-logo-hint" style={{
+        <span className="deploy-logo-hint" style={{
           position: "absolute", inset: 0, display: "grid", placeItems: "center",
           background: "color-mix(in oklch, var(--ink-0) 60%, transparent)", color: "var(--paper)",
           fontSize: 9.5, letterSpacing: 0.4, opacity: busy ? 1 : 0, transition: "opacity 120ms",

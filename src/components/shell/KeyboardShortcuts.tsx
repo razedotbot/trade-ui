@@ -33,7 +33,7 @@ export function KeyboardShortcuts() {
           if (k === "p") navRef.current("/portfolio");
           if (k === "w") navRef.current("/portfolio");
           if (k === "s") navRef.current("/swap");
-          if (k === "b") navRef.current("/bundler");
+          if (k === "l" || k === "b") navRef.current("/deploy");
           if (k === "o") navRef.current("/orders");
           if (k === "r") navRef.current("/tracker");
           window.removeEventListener("keydown", next);

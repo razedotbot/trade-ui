@@ -43,7 +43,7 @@ const NAV: NavItem[] = [
   { id: "monitor", label: "Trenches", path: "/trenches", icon: Icon.eyeLine(12) },
   { id: "portfolio", label: "Portfolio", path: "/portfolio", icon: Icon.portfolio(12) },
   { id: "swap", label: "Swap", path: "/swap", icon: Icon.swap(12) },
-  { id: "bundler", label: "Bundler", path: "/bundler", icon: Icon.rocket(12) },
+  { id: "deploy", label: "Deploy", path: "/deploy", icon: Icon.rocket(12) },
   { id: "orders", label: "Orders", path: "/orders", icon: Icon.clock(12) },
   { id: "tracker", label: "Tracker", path: "/tracker", icon: Icon.eye(12) },
 ];

@@ -2,11 +2,12 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-const VALID_ROUTES = ["/discover", "/trenches", "/portfolio", "/swap", "/bundler", "/orders", "/tracker"];
+const VALID_ROUTES = ["/discover", "/trenches", "/portfolio", "/swap", "/deploy", "/orders", "/tracker"];
 
 // Wallets moved into the portfolio on 2026-10-11; saved routes still name it.
-// The live columns were /monitor until 2026-10-13 (now Trenches).
-const MOVED: Record<string, string> = { "/wallets": "/portfolio", "/monitor": "/trenches" };
+// The live columns were /monitor until 2026-10-13 (now Trenches); Deploy was
+// /bundler until 0.5.0.
+const MOVED: Record<string, string> = { "/wallets": "/portfolio", "/monitor": "/trenches", "/bundler": "/deploy" };
 
 export default function HomePage() {
   const router = useRouter();

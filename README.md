@@ -34,7 +34,7 @@ Raze API key in the server's configuration, and one password for the vault.
 - [Orders: limit, take-profit, stop-loss](#orders-limit-take-profit-stop-loss)
 - [Alerts](#alerts)
 - [Wallet tracker](#wallet-tracker)
-- [Bundler](#bundler)
+- [Deploy](#deploy)
 - [Development](#development)
 - [Troubleshooting](#troubleshooting)
 - [Security](SECURITY.md) · [License](LICENSE)
@@ -300,7 +300,7 @@ The priority fee is the panel's ⛽ value (total lamports); slippage is the 🔥
 value, up to `SWAP_MAX_SLIPPAGE_BPS` (50 % unless you set it). A sell by % reads the exact token balance: 100% sells every last unit.
 A market trade is swapped on the router when you press the button; limit
 orders, take-profit and stop-loss are [run by the server](#orders-limit-take-profit-stop-loss).
-Trade UI launches tokens on the [Bundler](#bundler) page.
+Trade UI launches tokens on the [Deploy](#deploy) page.
 
 ### On the EVM chains
 
@@ -392,9 +392,9 @@ with your active wallets of its chain — a set amount of the chain's coin
 (per chain) or a share of the holding — as ordinary manual swaps. The list
 is kept in the vault.
 
-## Bundler
+## Deploy
 
-Top bar → **Bundler** (or `G B`) deploys a token and bundles the first buys
+Top bar → **Deploy** (or `G L`) deploys a token and bundles the first buys
 from vault wallets, through the Raze router's launch routes
 (`RAZE_ROUTER_BASE/launch`, same key). Nothing else is called: Raze builds,
 the vault signs, your RPC sends.
@@ -476,7 +476,7 @@ directly: the API routes refuse to serve without the lock in front of them.
 | `server.mjs` | The server: Next.js behind the gate. |
 | `server/` | The lock (`auth.mjs`), the vault (`vault.mjs`, `keys.mjs`), the routes (`api.mjs`), the gate (`gate.mjs`), kept quotes (`quotes.mjs`), swaps and transfers (`solana.mjs`, `evm.mjs`), launches (`launch.mjs`), the WebSocket proxies. |
 | `server/orders/` | The order engine: pure rules (`model.mjs`) and states and sends (`engine.mjs`). The live feed is `market-feed.mjs`; alerts `alerts.mjs`, tracked wallets `tracked.mjs`, their routes and event stream `automation.mjs`. |
-| `src/app/` | Pages (`discover`, `trenches`, `token`, `portfolio` with the wallets, `swap`, `bundler`, `orders`, `tracker`) and the proxy routes under `api/`. |
+| `src/app/` | Pages (`discover`, `trenches`, `token`, `portfolio` with the wallets, `swap`, `deploy`, `orders`, `tracker`) and the proxy routes under `api/`. |
 | `src/components/automation/` | The order, TP/SL and alert panels, the Orders page's tables, the alert notifier. |
 | `src/components/shell/LockGate.tsx` | The lock screen and first run. |
 | `src/lib/vault/` | The browser's client for the lock and the wallets. |
