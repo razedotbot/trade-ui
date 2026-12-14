@@ -1,4 +1,5 @@
 /** The Raze API through this Trade UI's same-origin proxy (`/api/raze/*`). */
+import { withBasePath } from "../lib/basePath";
 
 /**
  * The API's envelope: `{"data": …}` on success (plus `"next"` on paged lists),
@@ -40,7 +41,7 @@ export async function apiGet<T>(
 
   let res: Response;
   try {
-    res = await fetch(url.pathname + url.search, {
+    res = await fetch(withBasePath(url.pathname) + url.search, {
       headers,
       signal: AbortSignal.timeout(timeout),
       cache: "no-store",
@@ -83,8 +84,9 @@ export function imageSrc(path: string | null | undefined): string | null {
     return path;
   }
   // Already rewritten (REST + WS both flow through here).
-  if (path.startsWith("/api/raze/") || path === "/api/raze") return path;
+  if (path.startsWith(withBasePath("/api/raze/"))) return path;
+  if (path.startsWith("/api/raze/") || path === "/api/raze") return withBasePath(path);
   // A relative API path, through the same-origin proxy.
   const rel = path.startsWith("/") ? path : `/${path}`;
-  return `/api/raze${rel}`;
+  return withBasePath(`/api/raze${rel}`);
 }

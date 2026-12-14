@@ -260,6 +260,24 @@ closing the tab does not stop them.
   server's log (the desktop app passes it itself), so a fresh install on a
   public address cannot be claimed by someone else.
 
+## The demo mode
+
+`TRADE_UI_DEMO=1` (README → A public demo) is for a server open to anyone. It
+creates no vault and holds no wallet: the routes that would sign, trade, hold
+keys, place orders, set alerts, follow wallets or launch answer `403 demo`
+(server/demo.mjs), whatever the page sends. Without a session, the proxies
+carry `GET` on the API paths the UI reads, the API WebSocket with the browser's
+frames checked one by one (only `subscribe`, `unsubscribe` and `ping` on the
+UI's channels, a capped number of subscriptions, no subscriptions in the URL),
+quotes and token decimals; never the RPC proxies. Each visitor address gets a
+request rate and a number of open sockets and streams, and all visitors
+together a ceiling. The address is the last `X-Forwarded-For` entry from a
+reverse proxy on the same machine: a client cannot forge it, so it is only as
+good as that proxy (behind Cloudflare, the proxy must take the visitor's
+address from `CF-Connecting-IP` only for Cloudflare's ranges, as Caddy's
+`trusted_proxies` does). The key itself never reaches the browser; what a
+visitor can do with the demo is read market data at a limited rate.
+
 ## What you are responsible for
 
 - **HTTPS** whenever Trade UI is reached from another machine. Over plain HTTP

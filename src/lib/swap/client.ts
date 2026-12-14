@@ -4,6 +4,7 @@
  * trade needs, and the confirmation). Building, signing and sending happen on
  * the server (`/api/wallets/{id}/swap`, src/lib/vault/client.ts).
  */
+import { isDemo } from "../demo";
 import { withBasePath } from "../basePath";
 import {
   SOL_MINT,
@@ -79,6 +80,8 @@ export async function fetchVenues(): Promise<VenueInfo[]> {
 
 /** One JSON-RPC call through `/api/solana/rpc` (whitelisted methods only). */
 async function rpcCall<T>(method: string, params: unknown[]): Promise<T> {
+  // The demo has no wallets and no RPC proxy: nothing to read.
+  if (isDemo()) throw new Error("Not available in the demo");
   const r = await fetch(withBasePath("/api/solana/rpc"), {
     method: "POST",
     headers: { "content-type": "application/json", "x-trade-ui": "1" },

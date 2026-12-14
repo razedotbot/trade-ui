@@ -1,5 +1,6 @@
 "use client";
 
+import { currentPath, withBasePath } from "../../lib/basePath";
 import { lazy, Suspense, useEffect } from "react";
 import { SelectedTokenProvider } from "../../contexts/SelectedTokenContext";
 import { useChain } from "../../contexts/ChainContext";
@@ -46,8 +47,8 @@ export function TokenPageHost({ pathname }: { pathname: string }) {
       setChain(chain, { reload: false });
     }
     const canonical = tokenHref(mint, typeof chain === "string" ? chain : undefined);
-    if (window.location.pathname !== canonical) {
-      window.history.replaceState(null, "", canonical);
+    if (currentPath() !== canonical) {
+      window.history.replaceState(null, "", withBasePath(canonical));
     }
   }, [mint, chain, setChain]);
 

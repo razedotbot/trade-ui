@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 
-// No basePath: server.mjs guards `/api/` at the root, so the app is served at
-// the root of its host (a subdomain behind a proxy, not a subpath).
+// Served at the root of its host, or under TRADE_UI_BASE_PATH (e.g. /demo on a
+// site's domain), given at build time; server.mjs serves only that path then,
+// and the browser's own URLs go through src/lib/basePath.ts.
+const basePath = (process.env.TRADE_UI_BASE_PATH || "").trim().replace(/\/+$/, "");
+
 const nextConfig: NextConfig = {
+  ...(basePath ? { basePath } : {}),
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   // Isolate production output from `next dev` writing into `.next`.
   distDir: process.env.NODE_ENV === "production" ? ".next-prod" : ".next",
   // A traced, self-contained server for the desktop app and Docker

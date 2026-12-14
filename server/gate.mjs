@@ -12,6 +12,10 @@
  *   - `/launch-media/<id>.<ext>`: an image uploaded for a launch, served
  *     without a session to the launch router that downloads it.
  *   - A lock ends every stream and socket a session opened, finished or not.
+ *   - Under a base path (TRADE_UI_BASE_PATH), only that path is served; the
+ *     routes here see it without the prefix, Next.js with it.
+ *   - Demo mode (server/demo.mjs): no session; the demo's own limits and
+ *     allowlists instead.
  */
 import { hostAllowed } from "./config.mjs";
 import { sendError } from "./api.mjs";
@@ -50,9 +54,17 @@ function refuseHost(res) {
  *   next: (req: any, res: any) => unknown,
  *   secret: string,
  *   media?: ReturnType<typeof import("./launchMedia.mjs").createLaunchMedia>,
+ *   demo?: ReturnType<typeof import("./demo.mjs").createDemo> | null,
  * }} deps
  */
-export function createGate({ config, auth, api, next, secret, media }) {
+export function createGate({ config, auth, api, next, secret, media, demo = null }) {
+  const base = config.basePath || "";
+  /** The path without the base path, or null when it is outside it. */
+  const inside = (pathname) => {
+    if (!base) return pathname;
+    if (pathname !== base && !pathname.startsWith(`${base}/`)) return null;
+    return pathname.slice(base.length) || "/";
+  };
   /** Sockets and responses a session holds open, ended when the vault locks. */
   const live = new Set();
   const track = (...items) => {
@@ -66,12 +78,16 @@ export function createGate({ config, auth, api, next, secret, media }) {
   async function onRequest(req, res) {
     let pathname;
     try {
-      pathname = new URL(req.url || "/", "http://local").pathname;
+      pathname = inside(new URL(req.url || "/", "http://local").pathname);
     } catch {
       res.writeHead(400).end();
       return;
     }
     if (!hostAllowed(config, req.headers.host)) return refuseHost(res);
+    if (pathname === null) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("Not found\n");
+      return;
+    }
     if (hsts) res.setHeader("strict-transport-security", "max-age=31536000");
     delete req.headers[GATE_HEADER];
 
@@ -87,16 +103,28 @@ export function createGate({ config, auth, api, next, secret, media }) {
       // own routes answer, then close normally.
       if (!pathname.startsWith("/api/auth/")) track(res);
       if (await api(req, res, pathname)) return;
-      if (!auth.sessionOf(req)) return sendError(res, 401, "locked", "Locked: enter your password");
+      if (demo) {
+        if (demo.refuseProxy(req, res, pathname)) return;
+      } else if (!auth.sessionOf(req)) return sendError(res, 401, "locked", "Locked: enter your password");
       req.headers[GATE_HEADER] = secret;
     }
     return next(req, res);
   }
 
   function onUpgrade(req, socket, head) {
-    const pathname = String(req.url || "").split("?")[0];
+    const pathname = inside(String(req.url || "").split("?")[0]);
     if (pathname === "/api/ws" || pathname === "/api/solana/ws") {
       if (!hostAllowed(config, req.headers.host) || !originOk(req)) return rejectUpgrade(socket, 403, "Forbidden");
+      if (demo) {
+        // The market data only, a few sockets per visitor, the UI's channels.
+        if (pathname !== "/api/ws") return rejectUpgrade(socket, 403, "Forbidden");
+        const release = demo.takeSocket(req);
+        if (!release) return rejectUpgrade(socket, 429, "Too Many Requests");
+        socket.once("close", release);
+        track(socket);
+        proxyApiWs(config, req, socket, head, track, () => true, demo.messageFilter());
+        return;
+      }
       const token = auth.sessionOf(req);
       if (!token) return rejectUpgrade(socket, 401, "Unauthorized");
       // Tracked from now, not from the upstream's answer: a lock during the

@@ -37,7 +37,7 @@ export function prefetchRoutes() {
     for (const href of routes) {
       const link = document.createElement("link");
       link.rel = "prefetch";
-      link.href = href;
+      link.href = withBasePath(href);
       link.as = "document";
       document.head.appendChild(link);
     }
@@ -49,4 +49,5 @@ export function prefetchRoutes() {
   } else {
     setTimeout(start, 2000);
   }
-}
+}import { withBasePath } from "./basePath";
+

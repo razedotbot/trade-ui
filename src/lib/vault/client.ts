@@ -11,6 +11,7 @@
  * password: exporting a key. The recovery key comes here once, to be shown:
  * when the vault is made and when a new one is made.
  */
+import { demoBlocked, isDemo } from "../demo";
 import { withBasePath } from "../basePath";
 
 export type WalletFamily = "sol" | "evm";
@@ -33,6 +34,8 @@ export interface AuthStatus {
   autoLockMinutes: number | null;
   desktop: boolean;
   version: string;
+  /** The public demo: no vault, nothing that trades (server/demo.mjs). */
+  demo?: boolean;
 }
 
 export interface RuntimeConfig {
@@ -90,6 +93,11 @@ export function announceLocked(): void {
 }
 
 export async function request<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  // The demo changes nothing on its server: say so before asking it.
+  if (isDemo() && method !== "GET") {
+    demoBlocked();
+    throw new ApiError(403, "demo", "Trading is off in the demo");
+  }
   const headers: Record<string, string> = { accept: "application/json" };
   if (method !== "GET") {
     headers["x-trade-ui"] = "1";

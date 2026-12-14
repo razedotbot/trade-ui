@@ -1,5 +1,6 @@
 "use client";
 /** Every alert of this Trade UI, live from its server. */
+import { withBasePath } from "../../lib/basePath";
 import React, { useState } from "react";
 import { useClientNav } from "../shell/ClientPages";
 import { ChainIcon } from "../atoms";
@@ -31,7 +32,7 @@ export function AlertsTable({ alerts, chain }: { alerts: Alert[]; chain: ChainId
               <td data-th="Token">
                 <span className={s.tokenCell}>
                   <ChainIcon id={a.chain} size={14} />
-                  <a href={tokenHref(a.token, a.chain)} onClick={(e) => { e.preventDefault(); navigate(tokenHref(a.token, a.chain)); }}>
+                  <a href={withBasePath(tokenHref(a.token, a.chain))} onClick={(e) => { e.preventDefault(); navigate(tokenHref(a.token, a.chain)); }}>
                     {a.symbol || shortAddr(a.token)}
                   </a>
                 </span>

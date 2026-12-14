@@ -1,0 +1,225 @@
+/**
+ * Demo mode (server/demo.mjs) through the real gate, under a base path: no
+ * vault and no session, every write refused with `demo`, only the API paths
+ * and WebSocket channels the UI uses, and a limit per visitor address.
+ * Next.js is a handler that answers "next" ("next gated" with the gate's
+ * secret); one local server plays the API (REST and WebSocket, which echoes).
+ */
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { loadConfig } from "../server/config.mjs";
+import { createGate, GATE_HEADER } from "../server/gate.mjs";
+import { Auth } from "../server/auth.mjs";
+import { Vault } from "../server/vault.mjs";
+import { createDemo, parseDemoTracked } from "../server/demo.mjs";
+import { frameFilter } from "../server/ws-proxy.mjs";
+
+const SECRET = "gate-secret-for-tests";
+let dir, server, base, upstream, upSeen = [], vault;
+const sockets = new Set();
+const upHeaders = [];
+
+function listen(srv) {
+  return new Promise((resolve) => srv.listen(0, "127.0.0.1", () => resolve(srv.address().port)));
+}
+
+before(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), "trade-ui-demo-"));
+  upstream = http.createServer((req, res) => res.end("{}"));
+  // The API's WebSocket: answers the upgrade, then records and echoes what reaches it.
+  upstream.on("upgrade", (req, socket) => {
+    sockets.add(socket);
+    upHeaders.push(req.headers);
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
+    socket.on("data", (d) => upSeen.push(d));
+  });
+  const upPort = await listen(upstream);
+  const env = {
+    RAZE_API_KEY: "k_demo",
+    RAZE_API_BASE: `http://127.0.0.1:${upPort}`,
+    TRADE_UI_DATA_DIR: dir,
+    TRADE_UI_DEMO: "1",
+    TRADE_UI_BASE_PATH: "/demo",
+    TRADE_UI_DEMO_TRACKED: "Big trader:sol:So1aAddr,Base bot:base|bsc:0xABC0000000000000000000000000000000000001",
+    TRADE_UI_DEMO_RPS: "1",
+    TRADE_UI_DEMO_BURST: "30",
+    TRADE_UI_DEMO_SOCKETS: "2",
+    TRADE_UI_DEMO_SUBSCRIPTIONS: "2",
+  };
+  const config = loadConfig({ root: dir, argv: [], env });
+  vault = new Vault({ dir, kdf: { N: 1 << 10, r: 8, p: 1 } });
+  const auth = new Auth({ vault, onLock: () => {} });
+  const launch = { catalog: async (chain) => ({ chains: [{ id: chain || "sol" }] }) };
+  const quotes = { quote: async () => ({ status: 200, body: { outAmount: "1", quoteToken: "q" } }) };
+  const evm = { quote: quotes.quote, balance: async (chain, owner, token) => ({ raw: owner ? "1" : null, decimals: 18, chain, token }) };
+  const demo = createDemo({ config, version: "test", launch, quotes, evm });
+  const next = (req, res) => res.end(req.headers[GATE_HEADER] === SECRET ? "next gated" : "next");
+  const gate = createGate({ config, auth, api: demo.api, next, secret: SECRET, demo });
+  server = http.createServer((req, res) => void gate.onRequest(req, res));
+  server.on("upgrade", gate.onUpgrade);
+  base = `http://127.0.0.1:${await listen(server)}`;
+});
+
+after(async () => {
+  for (const s of sockets) s.destroy();
+  server.closeAllConnections?.();
+  upstream.closeAllConnections?.();
+  await new Promise((r) => server.close(r));
+  await new Promise((r) => upstream.close(r));
+  await fs.rm(dir, { recursive: true, force: true });
+});
+
+/** A request from its own visitor address (the proxy's X-Forwarded-For). */
+function call(p, { method = "GET", ip = "203.0.113.1", body } = {}) {
+  const headers = { "x-forwarded-for": ip };
+  if (method !== "GET") Object.assign(headers, { "x-trade-ui": "1", "content-type": "application/json" });
+  return fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+test("only the base path is served, the app's routes see it without the prefix", async () => {
+  assert.equal((await call("/")).status, 404);
+  assert.equal((await call("/api/auth/status")).status, 404);
+  assert.equal(await (await call("/demo/trenches")).text(), "next");
+  const s = await (await call("/demo/api/auth/status", { ip: "203.0.113.2" })).json();
+  assert.equal(s.demo, true);
+  assert.equal(s.unlocked, true);
+  assert.equal(s.initialized, true);
+});
+
+test("no vault: nothing is created, every write and wallet route is refused with `demo`", async () => {
+  const ip = "203.0.113.3";
+  for (const [method, p] of [
+    ["POST", "/demo/api/auth/setup"], ["POST", "/demo/api/auth/unlock"], ["POST", "/demo/api/wallets/generate"],
+    ["POST", "/demo/api/wallets/import"], ["POST", "/demo/api/wallets/w_0123456789abcdef/swap"],
+    ["POST", "/demo/api/orders"], ["POST", "/demo/api/alerts"], ["POST", "/demo/api/tracked"],
+    ["POST", "/demo/api/launch"], ["POST", "/demo/api/launch/image"], ["GET", "/demo/api/evm/balance?chain=base&owner=0x1"],
+  ]) {
+    const r = await call(p, { method, ip, body: method === "POST" ? { password: "x".repeat(12), setupToken: "x" } : undefined });
+    assert.equal(r.status, 403, `${method} ${p}`);
+    assert.equal((await r.json()).error.code, "demo", `${method} ${p}`);
+  }
+  assert.equal(await vault.initialized(), false);
+  assert.deepEqual(await (await call("/demo/api/wallets", { ip })).json(), { wallets: [] });
+  assert.deepEqual((await (await call("/demo/api/orders", { ip })).json()).orders, []);
+  assert.deepEqual((await (await call("/demo/api/alerts", { ip })).json()).alerts, []);
+  const tracked = (await (await call("/demo/api/tracked", { ip })).json()).tracked;
+  assert.deepEqual(tracked.map((t) => [t.label, t.family, t.chains, t.address]), [
+    ["Big trader", "sol", ["sol"], "So1aAddr"],
+    ["Base bot", "evm", ["base", "bsc"], "0xabc0000000000000000000000000000000000001"],
+  ]);
+  assert.equal((await (await call("/demo/api/swap/quote?inputMint=a&outputMint=b&amount=1", { ip })).json()).quoteToken, "q");
+  assert.equal((await (await call("/demo/api/launch?chain=sol", { ip })).json()).data.chains[0].id, "sol");
+  // A token's decimals, for an EVM quote; never a wallet's balance.
+  assert.deepEqual(await (await call("/demo/api/evm/balance?chain=base&owner=&token=native", { ip })).json(), { raw: null, decimals: 18, chain: "base", token: "native" });
+});
+
+test("the proxies: GET on the API paths the UI reads, no session, nothing else", async () => {
+  const ip = "203.0.113.4";
+  assert.equal(await (await call("/demo/api/raze/tokens/sol/abc", { ip })).text(), "next gated");
+  assert.equal(await (await call("/demo/api/raze/prices", { ip })).text(), "next gated");
+  assert.equal(await (await call("/demo/api/swap/venues", { ip })).text(), "next gated");
+  for (const p of ["/demo/api/raze/keys", "/demo/api/raze/account/usage", "/demo/api/solana/rpc", "/demo/api/raze"]) {
+    const r = await call(p, { ip });
+    assert.equal(r.status, 403, p);
+  }
+  assert.equal((await call("/demo/api/raze/tokens/sol/abc", { method: "POST", ip, body: {} })).status, 403);
+});
+
+test("a visitor over the limit gets 429; another address is not slowed", async () => {
+  const ip = "203.0.113.5";
+  let limited = 0;
+  for (let i = 0; i < 40; i++) if ((await call("/demo/api/raze/prices", { ip })).status === 429) limited++;
+  assert.ok(limited >= 9, `limited ${limited}`);
+  assert.equal((await call("/demo/api/raze/prices", { ip: "203.0.113.6" })).status, 200);
+  // X-Forwarded-For's last entry is the proxy's: a forged first entry changes nothing.
+  assert.equal((await call("/demo/api/raze/prices", { ip: `198.51.100.9, ${ip}` })).status, 429);
+});
+
+/** A browser's frame: masked text. */
+function frame(text, { fin = true, opcode = 1, mask = true } = {}) {
+  const payload = Buffer.from(text);
+  const key = Buffer.from([1, 2, 3, 4]);
+  const head = [(fin ? 0x80 : 0) | opcode];
+  if (payload.length < 126) head.push((mask ? 0x80 : 0) | payload.length);
+  else head.push((mask ? 0x80 : 0) | 126, payload.length >> 8, payload.length & 255);
+  const body = mask ? Buffer.from(payload.map((b, i) => b ^ key[i & 3])) : payload;
+  return Buffer.concat([Buffer.from(head), mask ? key : Buffer.alloc(0), body]);
+}
+
+test("frameFilter: accepted messages pass byte for byte, others are dropped, odd frames end the socket", () => {
+  const out = [];
+  let failed = 0;
+  const f = frameFilter((t) => JSON.parse(t).ok === true, (b) => out.push(b), () => failed++);
+  const a = frame(JSON.stringify({ ok: true })), b = frame(JSON.stringify({ ok: false })), ping = frame("", { opcode: 9 });
+  const all = Buffer.concat([a, b, ping]);
+  // Split anywhere: the frames come out whole.
+  f(all.subarray(0, 3));
+  f(all.subarray(3, a.length + 5));
+  f(all.subarray(a.length + 5));
+  assert.deepEqual(out.map((x) => x.toString("hex")), [a.toString("hex"), ping.toString("hex")]);
+  assert.equal(failed, 0);
+  frameFilter(() => true, () => {}, () => failed++)(frame("x", { mask: false }));
+  frameFilter(() => true, () => {}, () => failed++)(frame("x", { fin: false }));
+  frameFilter(() => true, () => {}, () => failed++)(frame("x", { opcode: 2 }));
+  const compressed = frame("x");
+  compressed[0] |= 0x40;
+  frameFilter(() => true, () => {}, () => failed++)(compressed);
+  assert.equal(failed, 4);
+});
+
+/** A raw WebSocket handshake through the gate; resolves with the socket after the 101. */
+function openWs(p, ip) {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(Number(new URL(base).port), "127.0.0.1", () => {
+      s.write(`GET ${p} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
+        + `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Forwarded-For: ${ip}\r\n`
+        + "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n");
+    });
+    sockets.add(s);
+    s.once("data", (d) => {
+      const status = Number(d.toString().split(" ")[1]);
+      if (status === 101) resolve(s);
+      else { s.destroy(); reject(new Error(String(status))); }
+    });
+    s.once("error", reject);
+  });
+}
+
+test("the API WebSocket: the UI's channels only, a few subscriptions and sockets per visitor", async () => {
+  upSeen = [];
+  const ip = "203.0.113.7";
+  const ws = await openWs("/demo/api/ws?channel=wallet&wallet=x", ip);
+  for (const m of [
+    { op: "subscribe", id: "1", channel: "prices" },
+    { op: "subscribe", id: "2", channel: "firehose" },
+    { op: "subscribe", id: "3", channel: "trades", chain: "sol", token: "t" },
+    { op: "subscribe", id: "4", channel: "token", chain: "sol", token: "t" },
+    { op: "unsubscribe", id: "1" },
+    { op: "subscribe", id: "5", channel: "candles", chain: "sol", token: "t" },
+  ]) ws.write(frame(JSON.stringify(m)));
+  ws.write(frame("not json"));
+  await new Promise((r) => setTimeout(r, 200));
+  const seen = [];
+  frameFilter((t) => { seen.push(JSON.parse(t)); return true; }, () => {}, () => assert.fail("bad frame"))(Buffer.concat(upSeen));
+  // firehose: not a channel of the UI; 4: over the cap of 2; the query's subscription is not passed on.
+  assert.deepEqual(seen.map((m) => `${m.op}:${m.id}`), ["subscribe:1", "subscribe:3", "unsubscribe:1", "subscribe:5"]);
+  // Browsers offer compression: the upstream is never asked for it, so frames stay readable.
+  assert.ok(upHeaders.length > 0 && upHeaders.every((h) => !("sec-websocket-extensions" in h)));
+  // Two sockets per visitor in this config: the third is refused, another visitor is not.
+  const second = await openWs("/demo/api/ws", ip);
+  await assert.rejects(openWs("/demo/api/ws", ip), /429/);
+  const other = await openWs("/demo/api/ws", "203.0.113.8");
+  // The RPC's socket is not in the demo.
+  await assert.rejects(openWs("/demo/api/solana/ws", "203.0.113.9"), /403/);
+  for (const s of [ws, second, other]) s.destroy();
+});
+
+test("parseDemoTracked: label:chain|chain:address, bad items skipped", () => {
+  assert.deepEqual(parseDemoTracked("a:sol:X, :base:Y,broken,Two words:eth|base:0x1").map((t) => [t.label, t.chains, t.address]),
+    [["a", ["sol"], "X"], [null, ["base"], "Y"], ["Two words", ["eth", "base"], "0x1"]]);
+});

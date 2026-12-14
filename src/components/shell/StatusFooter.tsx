@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "../../lib/basePath";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { queueBatchEnrich } from "../../lib/batchEnrichCoordinator";
@@ -232,7 +233,7 @@ function FooterMadeWithLove() {
           }}
         >
           <img
-            src="/logo/raze.svg"
+            src={withBasePath("/logo/raze.svg")}
             alt="Visit raze.bot"
             width={25}
             height={25}

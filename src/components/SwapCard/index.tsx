@@ -7,6 +7,7 @@
  * The quote on screen is the one that is built: the floor shown is the floor
  * the program enforces, and a quote older than 10 s is never built.
  */
+import { demoBlocked, isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { TokenIcon } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
@@ -252,7 +253,7 @@ export function SwapCard() {
   const ctaText = stage
     ? STAGE_LABEL[stage]
     : !signer
-      ? "Add a wallet to swap"
+      ? (isDemo() ? "Swap with your own Trade UI" : "Add a wallet to swap")
       : q.noRoute
         ? noRouteText
         : insufficient
@@ -421,13 +422,13 @@ export function SwapCard() {
 
       <button
         type="button"
-        disabled={!canSwap}
-        onClick={() => void doSwap()}
+        disabled={!canSwap && !isDemo()}
+        onClick={() => (isDemo() ? demoBlocked("To swap") : void doSwap())}
         style={{
           width: "100%", padding: "14px 16px", borderRadius: 999, border: 0,
           fontSize: 15, fontWeight: 700,
-          background: canSwap || stage ? "var(--buy)" : "var(--ink-2)",
-          color: canSwap || stage ? "var(--ink-0)" : "var(--paper-3)",
+          background: canSwap || stage || isDemo() ? "var(--buy)" : "var(--ink-2)",
+          color: canSwap || stage || isDemo() ? "var(--ink-0)" : "var(--paper-3)",
           cursor: canSwap ? "pointer" : "not-allowed",
           opacity: stage ? 0.7 : 1,
         }}

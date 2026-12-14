@@ -1,5 +1,6 @@
 "use client";
 
+import { withBasePath } from "../lib/basePath";
 import { CHAIN_CHANGED_EVENT, getActiveChain } from "../lib/chains";
 import { markStreamOpen } from "../lib/streamSettle";
 import { preloadTokenImage } from "../lib/tokenImages";
@@ -162,7 +163,7 @@ function sidOf(spec: Spec): string {
 function sameOriginWsUrl(): string | null {
   if (typeof window === "undefined") return null;
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/api/ws`;
+  return `${proto}//${window.location.host}${withBasePath("/api/ws")}`;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -486,7 +487,7 @@ export class RazeWebSocket {
     const headers: Record<string, string> = { accept: "text/event-stream" };
     while (!ac.signal.aborted) {
       try {
-        const res = await fetch(path, { headers, signal: ac.signal, cache: "no-store" });
+        const res = await fetch(withBasePath(path), { headers, signal: ac.signal, cache: "no-store" });
         if (!res.ok || !res.body) throw new Error("sse");
         const reader = res.body.getReader();
         const dec = new TextDecoder();

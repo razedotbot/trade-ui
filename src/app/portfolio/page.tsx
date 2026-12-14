@@ -18,6 +18,8 @@
  * scrolling on its own. Narrow: one scrolling page, wallets as a third tab.
  */
 
+import { DOWNLOAD_URL, KEY_URL, isDemo } from "../../lib/demo";
+import { withBasePath } from "../../lib/basePath";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientNav, useClientSearchParams } from "../../components/shell/ClientPages";
 import { lockNow } from "../../components/shell/LockGate";
@@ -307,7 +309,7 @@ export default function PortfolioPage() {
   useEffect(() => {
     if (params.get("security") == null) return;
     setSecurityOpen(true);
-    window.history.replaceState(window.history.state, "", "/portfolio");
+    window.history.replaceState(window.history.state, "", withBasePath("/portfolio"));
   }, [params]);
 
   // After creating or importing the first keys of this chain, trade with them.
@@ -417,7 +419,16 @@ export default function PortfolioPage() {
     <div ref={pageRef} style={pageStyle}>
       <LegacyBanner onMoved={adopt} />
 
-      {noWallets ? (
+      {noWallets && isDemo() ? (
+        <EmptyHero
+          title="Your wallets live in your own Trade UI."
+          body="The demo has no wallets. Get Trade UI for your computer or server, paste your Raze API key, choose a password, then create or import wallets: they stay encrypted there."
+          cta={<>
+            <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}><Btn tone="primary">Get Trade UI</Btn></a>
+            <a href={KEY_URL} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}><Btn tone="ghost">Get an API key</Btn></a>
+          </>}
+        />
+      ) : noWallets ? (
         <>
           <EmptyHero
             title="Set up your first wallet."

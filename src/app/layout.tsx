@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { withBasePath } from "../lib/basePath";
 import "../styles/globals.css";
 import { Shell } from "../components/shell/Shell";
 
@@ -6,9 +7,9 @@ export const metadata: Metadata = {
   title: "Trade UI",
   description: "Self-hosted trading terminal for Raze",
   icons: {
-    icon: [{ url: "/logo/raze.svg", type: "image/svg+xml" }],
-    shortcut: "/logo/raze.svg",
-    apple: "/logo/raze.svg",
+    icon: [{ url: withBasePath("/logo/raze.svg"), type: "image/svg+xml" }],
+    shortcut: withBasePath("/logo/raze.svg"),
+    apple: withBasePath("/logo/raze.svg"),
   },
   // Make the installed/standalone PWA-style view use the full screen and a
   // sensible title bar on phones.

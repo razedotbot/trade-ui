@@ -1,7 +1,8 @@
 "use client";
+import { withBasePath } from "../../lib/basePath";
 import React, { forwardRef, useImperativeHandle, useState } from "react";
 
-const RAZE_LOGO_SRC = "/logo/raze.svg";
+const RAZE_LOGO_SRC = withBasePath("/logo/raze.svg");
 
 export type BrandMarkHandle = { spin: () => void };
 

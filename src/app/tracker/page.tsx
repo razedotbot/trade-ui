@@ -7,6 +7,7 @@
  * click with the wallets selected for that chain. The list of wallets is
  * kept in the vault (server/tracked.mjs).
  */
+import { withBasePath } from "../../lib/basePath";
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { useChain } from "../../contexts/ChainContext";
@@ -89,7 +90,7 @@ const FeedRow = memo(function FeedRow({ r, label, buyText, onBuy, onSell, busy, 
         style={{ textDecoration: "none" }} title="Open the transaction">{r.side === "buy" ? "BUY" : "SELL"}</a>
       <span className={s.tokenCell}>
         <TokenIcon token={{ mint_address: r.token, symbol: r.symbol, image: r.image ?? undefined, chain: r.chain }} size={20} />
-        <a className={s.trunc} href={tokenHref(r.token, r.chain)} onClick={(e) => { e.preventDefault(); open(r); }} title={r.name || r.token}>
+        <a className={s.trunc} href={withBasePath(tokenHref(r.token, r.chain))} onClick={(e) => { e.preventDefault(); open(r); }} title={r.name || r.token}>
           {r.symbol}
         </a>
         <ChainIcon id={r.chain} size={12} />

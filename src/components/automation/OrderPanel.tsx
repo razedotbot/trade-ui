@@ -4,6 +4,7 @@
  * Trade UI's server (server/orders/), one order per active wallet, fired by
  * the API's live price or market cap.
  */
+import { demoBlocked, isDemo } from "../../lib/demo";
 import React, { useMemo, useState } from "react";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useTradeSettings } from "../../hooks/useWalletTrade";
@@ -84,6 +85,10 @@ export function OrderPanel({ mint, mode, side, symbol, priceUsd, marketCapUsd }:
 
   async function place() {
     setError(null);
+    if (isDemo()) {
+      demoBlocked("To place orders");
+      return;
+    }
     if (!activeWallets.length) {
       setError("Pick the wallets that trade in the top bar first");
       return;

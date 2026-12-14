@@ -19,6 +19,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ClientPageVisibilityProvider } from "../../contexts/ClientPageVisibility";
 import { useIsMobile } from "../../hooks/useMediaQuery";
 import { parseTokenPath } from "../../lib/tokenHref";
+import { currentPath, withBasePath } from "../../lib/basePath";
 import { TokenPageHost } from "./TokenPageHost";
 
 // ── lazy pages ──────────────────────────────────────────────────────────────
@@ -122,7 +123,7 @@ export function ClientNavProvider({ children }: { children: React.ReactNode }) {
   // Where the browser is: on the first load the same as Next's pathname; when
   // the shell remounts (a chain switch), Next's may still name the page it
   // last rendered, behind the pushState navigations it did not see.
-  const [startPath] = useState(() => (typeof window === "undefined" ? nextPathname : window.location.pathname));
+  const [startPath] = useState(() => (typeof window === "undefined" ? nextPathname : currentPath()));
   const [activePage, setActivePage] = useState<string | null>(() => resolvePageId(startPath));
   const [mounted, setMounted] = useState<Set<string>>(() => {
     const id = resolvePageId(startPath);
@@ -153,11 +154,11 @@ export function ClientNavProvider({ children }: { children: React.ReactNode }) {
     const pathname = path.split("?")[0].split("#")[0];
     const id = resolvePageId(pathname);
     if (id) {
-      window.history.pushState(null, "", path);
+      window.history.pushState(null, "", withBasePath(path));
       activate(id, pathname);
       window.dispatchEvent(new Event(SPOOL_NAV_EVENT));
     } else if (pathname.startsWith("/token/")) {
-      window.history.pushState(null, "", path);
+      window.history.pushState(null, "", withBasePath(path));
       setActivePage(null);
       setClientPath(pathname);
       window.dispatchEvent(new Event(SPOOL_NAV_EVENT));
@@ -178,12 +179,13 @@ export function ClientNavProvider({ children }: { children: React.ReactNode }) {
   // Browser back/forward.
   useEffect(() => {
     const onPop = () => {
-      const id = resolvePageId(window.location.pathname);
+      const here = currentPath();
+      const id = resolvePageId(here);
       if (id) {
-        activate(id, window.location.pathname);
+        activate(id, here);
       } else {
         setActivePage(null);
-        setClientPath(window.location.pathname);
+        setClientPath(here);
       }
     };
     window.addEventListener("popstate", onPop);

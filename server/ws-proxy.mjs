@@ -32,7 +32,7 @@ function forwardHeaders(req) {
  * receives the upstream socket once the upgrade succeeded (so a lock can
  * close it); `allowed` is asked again at that moment.
  */
-function connectUpgrade(socket, head, { secure, hostname, port, path, headers }, track, allowed = () => true) {
+function connectUpgrade(socket, head, { secure, hostname, port, path, headers }, track, allowed = () => true, clientFilter = null) {
   const upstream = (secure ? https : http).request({
     protocol: secure ? "https:" : "http:",
     hostname,
@@ -78,7 +78,7 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
     out += "\r\n";
     socket.write(out);
     if (upHead && upHead.length) socket.write(upHead);
-    if (head && head.length) upSocket.write(head);
+    if (head && head.length && !clientFilter) upSocket.write(head);
     upSocket.setNoDelay(true);
     if (typeof socket.setNoDelay === "function") socket.setNoDelay(true);
     upSocket.setTimeout(0);
@@ -94,13 +94,62 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
     upSocket.on("close", () => { try { socket.end(); } catch { /* ignore */ } });
     socket.on("close", () => { try { upSocket.end(); } catch { /* ignore */ } });
     upSocket.pipe(socket);
-    socket.pipe(upSocket);
+    if (clientFilter) {
+      const filter = frameFilter(clientFilter, (buf) => upSocket.write(buf), destroyBoth);
+      if (head && head.length) filter(head);
+      socket.on("data", filter);
+    } else socket.pipe(upSocket);
   });
   upstream.end();
 }
 
+/**
+ * The browser's WebSocket frames, checked one by one: a text message goes on
+ * only when `accept(text)` says so (it is dropped otherwise); control frames
+ * go on as they are. Browsers mask and do not fragment the small JSON messages
+ * the UI sends: a fragmented or oversized frame ends the connection.
+ */
+export function frameFilter(accept, forward, fail, maxFrame = 64 * 1024) {
+  let buf = Buffer.alloc(0);
+  return (chunk) => {
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    for (;;) {
+      if (buf.length < 2) return;
+      const fin = (buf[0] & 0x80) !== 0;
+      if (buf[0] & 0x70) return fail(); // RSV bits: an extension nobody agreed to
+      const opcode = buf[0] & 0x0f;
+      const masked = (buf[1] & 0x80) !== 0;
+      let len = buf[1] & 0x7f;
+      let at = 2;
+      if (len === 126) {
+        if (buf.length < 4) return;
+        len = buf.readUInt16BE(2);
+        at = 4;
+      } else if (len === 127) {
+        if (buf.length < 10) return;
+        const big = buf.readBigUInt64BE(2);
+        if (big > BigInt(maxFrame)) return fail();
+        len = Number(big);
+        at = 10;
+      }
+      if (!masked || len > maxFrame || !fin || opcode === 0x0 || opcode === 0x2) return fail();
+      const total = at + 4 + len;
+      if (buf.length < total) return;
+      const frame = buf.subarray(0, total);
+      buf = buf.subarray(total);
+      if (opcode === 0x1) {
+        const mask = frame.subarray(at, at + 4);
+        const payload = Buffer.from(frame.subarray(at + 4));
+        for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+        if (!accept(payload.toString("utf8"))) continue;
+      }
+      forward(Buffer.from(frame));
+    }
+  };
+}
+
 /** `/api/ws` → `${apiBase}/ws`: subscriptions in the query kept, the key added. */
-export function proxyApiWs(config, req, socket, head, track, allowed) {
+export function proxyApiWs(config, req, socket, head, track, allowed, clientFilter = null) {
   let base;
   try {
     base = new URL(config.apiBase);
@@ -109,7 +158,8 @@ export function proxyApiWs(config, req, socket, head, track, allowed) {
     return;
   }
   const params = new URLSearchParams();
-  try {
+  // Filtered (the demo): every subscription goes through the filter, none in the query.
+  if (!clientFilter) try {
     new URL(req.url || "/", "http://local").searchParams.forEach((v, k) => {
       if (k !== "api_key" && k !== "apiKey") params.set(k, v);
     });
@@ -118,13 +168,15 @@ export function proxyApiWs(config, req, socket, head, track, allowed) {
   const headers = forwardHeaders(req);
   headers.host = base.host;
   if (config.apiKey) headers["x-api-key"] = config.apiKey;
+  // Filtered frames must be readable: no compression (permessage-deflate).
+  if (clientFilter) delete headers["sec-websocket-extensions"];
   connectUpgrade(socket, head, {
     secure: base.protocol === "https:",
     hostname: base.hostname,
     port: base.port,
     path: `${base.pathname.replace(/\/+$/, "")}/ws${qs ? `?${qs}` : ""}`,
     headers,
-  }, track, allowed);
+  }, track, allowed, clientFilter);
 }
 
 /** `/api/solana/ws` → the RPC's WebSocket; its URL, and any key in it, stays here. */

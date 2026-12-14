@@ -8,6 +8,7 @@
  *
  * Exact-in only, like the router: you set what you pay.
  */
+import { demoBlocked, isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
@@ -182,7 +183,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const ctaText = stage
     ? STAGE_LABEL[stage]
     : !chosen
-      ? "Add an EVM wallet to swap"
+      ? (isDemo() ? "Swap with your own Trade UI" : "Add an EVM wallet to swap")
       : !tokenIn || !tokenOut
         ? "Pick both tokens"
         : same
@@ -274,12 +275,12 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
 
       <button
         type="button"
-        onClick={doSwap}
-        disabled={!canSwap}
+        onClick={isDemo() ? () => demoBlocked("To swap") : doSwap}
+        disabled={!canSwap && !isDemo()}
         style={{
           width: "100%", padding: "14px 16px", fontSize: 15, fontWeight: 700,
-          color: "var(--ink-0)", background: canSwap ? "var(--buy)" : "var(--ink-3, #2a2a2a)",
-          border: 0, borderRadius: 999, cursor: canSwap ? "pointer" : "not-allowed",
+          color: "var(--ink-0)", background: canSwap || isDemo() ? "var(--buy)" : "var(--ink-3, #2a2a2a)",
+          border: 0, borderRadius: 999, cursor: canSwap || isDemo() ? "pointer" : "not-allowed",
         }}
       >
         {ctaText}

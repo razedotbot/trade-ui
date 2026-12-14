@@ -1,4 +1,5 @@
 "use client";
+import { isDemo } from "../../lib/demo";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { BrandMark, ChainIcon, Icon, QuoteAssetIcon, Tooltip } from "../atoms";
@@ -304,6 +305,8 @@ function HeaderSearchButton({ onOpen }: { onOpen: () => void }) {
 /** Lock the vault now, for every browser: the page goes back to the lock screen. */
 function LockButton() {
   const [busy, setBusy] = useState(false);
+  // The demo has no vault to lock.
+  if (isDemo()) return null;
   return (
     <Tooltip content="Lock" placement="bottom">
       <button
@@ -391,13 +394,17 @@ function SettingsButton() {
             label="Wallets & security"
             onClick={() => { setOpen(false); navigate("/portfolio?security=1"); }}
           />
-          <div style={{ height: 1, background: "var(--line-soft)", margin: "4px 6px" }} />
-          <SettingsMenuItem
-            danger
-            icon={Icon.lock(14)}
-            label="Lock now"
-            onClick={() => { setOpen(false); void lockNow(); }}
-          />
+          {!isDemo() && (
+            <>
+              <div style={{ height: 1, background: "var(--line-soft)", margin: "4px 6px" }} />
+              <SettingsMenuItem
+                danger
+                icon={Icon.lock(14)}
+                label="Lock now"
+                onClick={() => { setOpen(false); void lockNow(); }}
+              />
+            </>
+          )}
         </div>
       )}
     </div>

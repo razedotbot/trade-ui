@@ -1,4 +1,5 @@
 import React from "react";
+import { withBasePath } from "../../lib/basePath";
 import {
   PLATFORM_FAMILY,
   PLATFORM_ICONS,
@@ -15,6 +16,11 @@ function normalizeBrand(platform?: string | null): string {
 }
 
 function platformLogoSrc(platform?: string | null): string | null {
+  const src = platformLogoPath(platform);
+  return src ? withBasePath(src) : null;
+}
+
+function platformLogoPath(platform?: string | null): string | null {
   const raw = normalizeBrand(platform);
   if (!raw) return null;
 

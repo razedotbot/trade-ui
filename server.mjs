@@ -35,6 +35,7 @@ import { createTracked } from "./server/tracked.mjs";
 import { createAutomationRoutes } from "./server/automation.mjs";
 import { EVM_CHAINS } from "./server/evm.mjs";
 import { lockDataDir } from "./server/datadir-lock.mjs";
+import { createDemo } from "./server/demo.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 let config;
@@ -73,7 +74,7 @@ const quotes = createQuotes(config);
 const evm = createEvm(config);
 // The order engine reads a pinned nonce in one JSON-RPC batch: say at once
 // which EVM RPC cannot answer one (also shown under Settings → Connection).
-void evm.checkBatches().then((checks) => {
+if (!config.demo) void evm.checkBatches().then((checks) => {
   for (const [chain, c] of Object.entries(checks)) {
     if (c.state === "no_batches") console.warn(`[trade-ui] ${c.message}`);
   }
@@ -103,7 +104,9 @@ const auth = new Auth({
 });
 auth.startIdleTimer();
 
-const api = createApi({
+// The public demo answers these routes itself: no vault, nothing that trades.
+const demo = config.demo ? createDemo({ config, version: VERSION, launch, quotes, evm }) : null;
+const api = demo ? demo.api : createApi({
   vault, auth, solana, quotes, evm, launch, media, config, automation,
   setupToken: () => config.setupToken,
   version: VERSION,
@@ -126,9 +129,15 @@ if (!config.dev) {
     process.exit(1);
   }
 }
+// Next.js takes the base path at build time: the build must match the config.
+const builtBase = conf ? String(conf.basePath || "") : config.basePath;
+if (builtBase !== config.basePath) {
+  console.error(`[trade-ui] this build serves under "${builtBase || "/"}" but TRADE_UI_BASE_PATH is "${config.basePath || "/"}": build again with the same TRADE_UI_BASE_PATH`);
+  process.exit(1);
+}
 const app = next({ dev: config.dev, dir: root, hostname: config.host, port: config.port, ...(conf ? { conf } : {}) });
 const handle = app.getRequestHandler();
-gate = createGate({ config, auth, api, next: handle, secret: gateSecret, media });
+gate = createGate({ config, auth, api, next: handle, secret: gateSecret, media, demo });
 
 await app.prepare();
 const server = http.createServer((req, res) => {
@@ -146,7 +155,7 @@ server.on("error", (e) => {
 server.listen(config.port, config.host, async () => {
   const shown = config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
   const local = `http://${shown.includes(":") ? `[${shown}]` : shown}:${config.port}`;
-  const url = config.publicUrl || local;
+  const url = `${config.publicUrl || local}${config.publicUrl ? "" : config.basePath}`;
   const lines = [`> trade-ui ${VERSION} on ${local}${config.dev ? " (dev)" : ""}`, `  data: ${config.dataDir}`];
   if (!config.apiKey) lines.push("  ! RAZE_API_KEY is not set: market data and swaps will be refused");
   if (!config.loopbackOnly && !config.publicUrl) {
@@ -158,7 +167,9 @@ server.listen(config.port, config.host, async () => {
       lines.push(`  ! ${name} is plain http on a remote host: the API key would cross the network readable`);
     }
   }
-  if (!(await vault.initialized())) {
+  if (config.demo) {
+    lines.push(`  demo mode: no vault, trading off, at ${url}`);
+  } else if (!(await vault.initialized())) {
     lines.push("", "  First run: choose your password at", `    ${url}/?setup=${config.setupToken}`, `  (setup code: ${config.setupToken})`, "");
   }
   console.log(lines.join("\n"));

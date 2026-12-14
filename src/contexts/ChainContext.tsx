@@ -1,4 +1,5 @@
 "use client";
+import { currentPath, withBasePath } from "../lib/basePath";
 import React, {
   createContext,
   useCallback,
@@ -97,8 +98,8 @@ export function ChainProvider({ children }: { children: React.ReactNode }) {
     const remount = opts?.reload !== false;
     // A token page names its chain in the URL and would switch straight back:
     // a switch from there lands on the new chain's Trenches.
-    if (remount && typeof window !== "undefined" && window.location.pathname.startsWith("/token/")) {
-      window.history.replaceState(null, "", "/trenches");
+    if (remount && typeof window !== "undefined" && currentPath().startsWith("/token/")) {
+      window.history.replaceState(null, "", withBasePath("/trenches"));
     }
     setActiveChain(id);
     writeStoredChain(id);

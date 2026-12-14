@@ -133,6 +133,46 @@ journalctl -u trade-ui                       # the first-run link
 The [unit](deploy/trade-ui.service) runs it as its own user, listening on
 127.0.0.1, with the vault in `/var/lib/trade-ui`.
 
+### A public demo
+
+`TRADE_UI_DEMO=1` turns a server into a demo anyone can open: every screen with
+live data, no lock screen, no password, no vault. Everything that would trade,
+sign, hold a wallet, place an order, set an alert, follow a wallet or launch is
+switched off, in the page and on the server (a `403 demo`), and the page
+invites people to get Trade UI and a key instead. Raze runs one at
+[raze.bot/demo](https://raze.bot/demo).
+
+The API key stays on the server as always, and the proxies carry only what the
+UI reads: `GET` on the API paths it uses, the WebSocket channels it subscribes
+to, quotes, and no RPC. Each visitor address (the reverse proxy's
+`X-Forwarded-For`) gets a limit, so the demo is not a free API:
+
+| Variable | Default | |
+|---|---|---|
+| `TRADE_UI_DEMO` | — | `1`: demo mode |
+| `TRADE_UI_DEMO_TRACKED` | — | the tracker's wallets, `label:chain[\|chain]:address`, comma-separated |
+| `TRADE_UI_DEMO_RPS`, `TRADE_UI_DEMO_BURST` | 10, 120 | requests a second per visitor, and the burst |
+| `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 4, 8 | WebSockets and event streams open per visitor |
+| `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 400, 800 | the same, all visitors together |
+| `TRADE_UI_DEMO_SUBSCRIPTIONS` | 120 | channels per WebSocket |
+
+Under a path of another site (`https://example.com/demo`), build and run with
+the same `TRADE_UI_BASE_PATH`:
+
+```bash
+TRADE_UI_BASE_PATH=/demo npm run build && npm run bundle
+TRADE_UI_DEMO=1 TRADE_UI_BASE_PATH=/demo TRADE_UI_PUBLIC_URL=https://example.com/demo node dist/server/server.mjs
+```
+
+and route `/demo` and `/demo/*` (WebSockets included) to it, before the site:
+
+```
+@demo path /demo /demo/*
+handle @demo {
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
 ### Checklist
 
 - HTTPS in front, and `TRADE_UI_PUBLIC_URL` set to its address: Trade UI

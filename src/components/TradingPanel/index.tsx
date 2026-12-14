@@ -8,6 +8,7 @@
  * Preferences (presets, slippage, fee, the Instant Trade card's place)
  * persist in this browser through useUserPreference.
  */
+import { isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
@@ -650,7 +651,7 @@ export function TradingPanel({ mint }: Props) {
           onClick={onSubmit}
           disabled={
             busy ||
-            effectiveKind === "none" ||
+            (effectiveKind === "none" && !isDemo()) ||
             !(side === "buy" ? buyAmount : sellAmount)
           }
           style={{

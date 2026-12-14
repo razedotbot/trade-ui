@@ -3,6 +3,7 @@
  * One trade sent from several wallets at once (one trade each), with the
  * toasts that report it: the trading panel, quick-buy and quick-sell.
  */
+import { demoBlocked, isDemo } from "../lib/demo";
 import React, { useCallback, useMemo, useState } from "react";
 import { executeLocalTrade, type TradeBody } from "../api/localTrade";
 import { useApp } from "../contexts/AppContext";
@@ -33,6 +34,10 @@ export function useWalletTrade() {
    *  top bar, on `chain` (the open one by default; another chain trades with
    *  the wallets selected for it). Resolves once every wallet's trade settled. */
   const trade = useCallback(async (body: Omit<TradeBody, "walletId">, walletId?: string, chain: ChainId = getActiveChain()) => {
+    if (isDemo()) {
+      demoBlocked(body.side === "buy" ? "To buy" : "To sell");
+      return;
+    }
     const elsewhere = chain !== getActiveChain();
     const wallets: Array<{ id: string; displayLabel: string }> = elsewhere
       ? cachedWallets()

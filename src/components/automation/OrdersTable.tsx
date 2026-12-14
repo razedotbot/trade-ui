@@ -1,5 +1,6 @@
 "use client";
 /** The orders of this Trade UI, live from its server, with their actions. */
+import { withBasePath } from "../../lib/basePath";
 import React, { useEffect, useMemo, useState } from "react";
 import { useClientNav } from "../shell/ClientPages";
 import { ChainIcon } from "../atoms";
@@ -91,7 +92,7 @@ export function OrdersTable({ orders, view, chain }: { orders: Order[]; view: "o
                 <td data-th="Token">
                   <span className={s.tokenCell}>
                     <ChainIcon id={o.chain} size={14} />
-                    <a href={tokenHref(o.token, o.chain)} onClick={(e) => { e.preventDefault(); navigate(tokenHref(o.token, o.chain)); }}>
+                    <a href={withBasePath(tokenHref(o.token, o.chain))} onClick={(e) => { e.preventDefault(); navigate(tokenHref(o.token, o.chain)); }}>
                       {o.symbol || shortAddr(o.token)}
                     </a>
                   </span>

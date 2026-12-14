@@ -10,10 +10,13 @@
  * the vault locks — by hand, after the idle delay, from another tab, on a
  * restart — the page reloads to this screen: nothing stays in memory behind it.
  */
+import { withBasePath } from "../../lib/basePath";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../atoms";
 import { ApiError, LOCKED_EVENT, announceLocked, auth, type AuthStatus } from "../../lib/vault/client";
 import { RecoveryKeyView } from "../vault/RecoveryKey";
+import { setDemo } from "../../lib/demo";
+import { DemoFrame } from "./Demo";
 
 /** Fired with the new delay (minutes) when the auto-lock setting changes. */
 export const AUTO_LOCK_EVENT = "trade-ui:auto-lock";
@@ -33,6 +36,7 @@ export function LockGate({ children }: { children: React.ReactNode }) {
   const load = useCallback(async () => {
     try {
       const status = await auth.status();
+      setDemo(Boolean(status.demo));
       if (!status.initialized) setPhase({ kind: "setup", status });
       else if (!status.unlocked) setPhase({ kind: "locked", status });
       else setPhase({ kind: "unlocked", status });
@@ -45,6 +49,10 @@ export function LockGate({ children }: { children: React.ReactNode }) {
     void load();
   }, [load]);
 
+  if (phase.kind === "unlocked" && phase.status.demo) {
+    // The public demo: no lock, no vault (server/demo.mjs).
+    return <DemoFrame>{children}</DemoFrame>;
+  }
   if (phase.kind === "unlocked") {
     return (
       <>
@@ -292,7 +300,7 @@ function Card({ eyebrow, title, children }: { eyebrow: string; title: string; ch
       boxShadow: "0 24px 60px rgba(0,0,0,0.35)",
     }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <img src="/logo/raze.svg" alt="" width={34} height={34} draggable={false} />
+        <img src={withBasePath("/logo/raze.svg")} alt="" width={34} height={34} draggable={false} />
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <span className="eyebrow" style={{ color: "var(--accent)" }}>{eyebrow}</span>
           <span className="ser" style={{ fontSize: 24, fontStyle: "italic", lineHeight: 1.1, letterSpacing: "-0.02em" }}>{title}</span>

@@ -105,6 +105,15 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
     }
   }
 
+  // Served under a path (e.g. /demo behind a site's proxy): Next.js takes it
+  // at build time (next.config.ts), so the server checks the build's against it.
+  const basePath = String(env.TRADE_UI_BASE_PATH || "").trim().replace(/\/+$/, "");
+  if (basePath && !/^\/[a-z0-9][a-z0-9/_-]*$/i.test(basePath)) throw new Error(`TRADE_UI_BASE_PATH must be a path like /demo, got "${basePath}"`);
+  const int = (v, d) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 ? n : d;
+  };
+
   const priorityMax = Number(env.SWAP_PRIORITY_MAX_LAMPORTS || 500_000);
   const slipCap = Number(env.SWAP_MAX_SLIPPAGE_BPS || 5000);
 
@@ -129,6 +138,19 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
     loopbackOnly: isLoopback(host),
     setupToken: String(env.TRADE_UI_SETUP_TOKEN || "").trim() || crypto.randomBytes(12).toString("base64url"),
     desktop: env.TRADE_UI_DESKTOP === "1",
+    basePath,
+    // The public demo (server/demo.mjs): no vault, nothing that trades.
+    demo: env.TRADE_UI_DEMO === "1",
+    demoTracked: String(env.TRADE_UI_DEMO_TRACKED || ""),
+    demoLimits: {
+      rps: int(env.TRADE_UI_DEMO_RPS, 10),
+      burst: int(env.TRADE_UI_DEMO_BURST, 120),
+      sockets: int(env.TRADE_UI_DEMO_SOCKETS, 4),
+      socketsTotal: int(env.TRADE_UI_DEMO_SOCKETS_TOTAL, 400),
+      streams: int(env.TRADE_UI_DEMO_STREAMS, 8),
+      streamsTotal: int(env.TRADE_UI_DEMO_STREAMS_TOTAL, 800),
+      subscriptions: int(env.TRADE_UI_DEMO_SUBSCRIPTIONS, 120),
+    },
   };
 }
 
