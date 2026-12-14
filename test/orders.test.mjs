@@ -182,9 +182,10 @@ function fakeEvm({ balance = 1000n } = {}) {
     block: 100,
     mined: "0",
     states: {},
+    blocks: {},
     async nonceSnapshot(chain, address, hashes) {
       e.block += 1;
-      return { batch: true, block: e.block, mined: e.mined, sends: hashes.map((hash) => ({ hash, state: e.states[hash] ?? "pending", block: null })) };
+      return { batch: true, block: e.block, mined: e.mined, sends: hashes.map((hash) => ({ hash, state: e.states[hash] ?? "pending", block: e.blocks[hash] ?? null })) };
     },
   };
   return e;
@@ -524,6 +525,10 @@ describe("EVM chains", () => {
   test("a limit sell on Base: hashes saved before sending, revert arms it again, no receipt ends unknown", async () => {
     const evm = fakeEvm({ balance: 1000n });
     evm.confirms = [Object.assign(new Error("reverted"), { code: "reverted" }), Object.assign(new Error("Not confirmed yet"), { code: "timeout" })];
+    // The first swap's receipt: reverted in block 101; it counts once the node is 5 blocks past it.
+    const first = `0x${"1".padStart(64, "0")}`;
+    evm.states[first] = "reverted";
+    evm.blocks[first] = 101;
     const s = await setup({ evm });
     const [o] = await s.engine.create({ chain: "base", token: EVM_TOKEN.toUpperCase().replace("0X", "0x"), walletIds: [s.ev.id], slippageBps: 300, legs: [{ kind: "limit_sell", metric: "price", value: 0.01, share: 25 }] });
     assert.equal(o.token, EVM_TOKEN);

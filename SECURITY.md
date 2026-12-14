@@ -189,9 +189,9 @@ closing the tab does not stop them.
   so it replaces a swap still in the pool; so at most one of them can be
   mined. When the approvals no longer fit before the pinned nonce (an
   earlier approval was mined and the router asks for one again), only the
-  approvals are sent, from the pinned nonce on: once the first is mined it
-  has used that nonce, so no earlier swap can land, and the order trades
-  afresh. Whether one of its swaps landed, or another transaction took the
+  approvals are sent, from the pinned nonce on: once the first is mined and
+  five blocks deep it has used that nonce, so no earlier swap can land, and
+  the order trades afresh. Whether one of its swaps landed, or another transaction took the
   nonce, is decided by one rule wherever it comes up (a send that answered
   an error, a swap without a receipt, a retry, an order armed again by hand,
   a restart): the server reads the block number, the wallet's mined count,
@@ -200,7 +200,9 @@ closing the tab does not stop them.
   finds the block where the wallet's nonce count passes the pinned nonce
   and reads that block's own transaction on it. One of the order's swaps:
   its receipt decides. Another transaction: the nonce counts as taken once
-  the node is five blocks past that block. Anything less certain (a block or
+  the node is five blocks past that block. A receipt that frees the nonce
+  (a reverted swap, the order's own approval) waits for the same five
+  blocks: a shallower reorg could drop it and land an older swap there. Anything less certain (a block or
   count the node cannot serve, a receipt not readable yet) leaves the order
   *check tx* with its pin, never armed again without it.
 - **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell

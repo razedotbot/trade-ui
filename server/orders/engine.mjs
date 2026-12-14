@@ -412,7 +412,9 @@ export function createOrderEngine(deps) {
       const o = mirror.get(id);
       const pin = pinOf(o);
       if (!pin) return { verdict: "unsure", why: "its nonce is not known" };
-      const hashes = pin.sends.map((s) => s.hash);
+      // An approval the order sent alone on the pinned nonce: read with its swaps.
+      const own = o.tx?.approvalsOnly && o.tx.id && String(o.tx.nonce) === String(pin.nonce) ? [o.tx.id] : [];
+      const hashes = [...pin.sends.map((s) => s.hash), ...own];
       let v;
       try {
         const snap = await evm.nonceSnapshot(o.chain, address, hashes);
@@ -423,13 +425,13 @@ export function createOrderEngine(deps) {
             x.pin = { ...pinOf(x), freeAt: snap.block };
           }).catch((e) => log(`${id}: could not save the pin: ${textOf(e)}`));
         }
-        v = nonceVerdict(pin, snap);
+        v = nonceVerdict(pin, snap, null, undefined, own);
         if (v.verdict === "prove") {
           try {
             // Read again on every pass: a reorg may have moved it.
             const lo = lastProof ? lastProof.block - 1 : pin.freeAt ?? null;
             lastProof = await evm.nonceProof(o.chain, address, pin.nonce, { lo, hi: snap.block, hashes });
-            v = nonceVerdict(pin, snap, lastProof);
+            v = nonceVerdict(pin, snap, lastProof, undefined, own);
           } catch (e) {
             lastProof = null;
             v = { verdict: "wait", why: `its nonce was used, and the block that used it could not be read (${textOf(e)})` };
@@ -624,20 +626,17 @@ export function createOrderEngine(deps) {
     }
     let late = null;
     if (o.tx.approvalsOnly) {
-      // Only approvals went, the first on the pinned nonce: mined (reverted
-      // or not), it used that nonce, so none of the order's earlier swaps
-      // can land. No receipt in time: the rule decides, as for a swap.
+      // Only approvals went, the first on the pinned nonce. Its receipt
+      // (reverted or not) is not enough: until it is NONCE_CONFIRM_BLOCKS
+      // deep, a reorg could drop it and land an earlier swap of the order on
+      // that nonce. The rule decides: "taken" (by the approval) only that deep.
       try {
         await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
-        if (!alive()) return;
-        return notFilled(id, isSending, new NotFilled("Its pinned nonce went to its own approval, so its earlier swap can no longer land: it trades afresh"), { pin: null });
       } catch (e) {
         if (!alive() || e?.code === "gone") return;
-        if (e?.code === "reverted") {
-          return notFilled(id, isSending, new NotFilled("Its pinned nonce went to its own approval (reverted), so its earlier swap can no longer land: it trades afresh"), { pin: null });
-        }
-        late = e;
+        late = e?.code === "reverted" ? null : e;
       }
+      if (!alive()) return;
     } else {
       try {
         const r = await evm.confirm(o.chain, txId, { timeoutMs: evmConfirmTimeoutMs, signal: stop.signal });
@@ -645,7 +644,7 @@ export function createOrderEngine(deps) {
         return;
       } catch (e) {
         if (!alive() || e?.code === "gone") return;
-        if (e?.code === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
+        // Reverted: the rule decides too, once the receipt is deep enough.
         late = e;
       }
     }
@@ -655,7 +654,12 @@ export function createOrderEngine(deps) {
     if (!alive()) return;
     if (v.verdict === "landed") return filledByPin(id, isSending, v);
     if (v.verdict === "reverted") return notFilled(id, isSending, new NotFilled("Reverted on chain (slippage or price moved)"), { pin: null });
-    if (v.verdict === "taken") return notFilled(id, isSending, new NotFilled("Its nonce went to another transaction: none of its swaps can land"), { pin: null });
+    if (v.verdict === "taken") {
+      const why = o.tx.approvalsOnly
+        ? "Its pinned nonce went to its own approval, so its earlier swap can no longer land: it trades afresh"
+        : "Its nonce went to another transaction: none of its swaps can land";
+      return notFilled(id, isSending, new NotFilled(why), { pin: null });
+    }
     // Dropped from the pool, nonce still free: try again, on that nonce.
     if (v.verdict === "open") return notFilled(id, isSending, new NotFilled("Dropped from the pool before it was mined"));
     // Still in the pool, or not certain: it may land. Arming it again (asked

@@ -229,8 +229,10 @@ export function pinOf(o) {
  *
  * → `{ verdict }`:
  *   - landed (`send`, `block`): one of its swaps is mined: the order filled.
- *   - reverted (`send`): one of its swaps is mined and reverted: it used
- *     the nonce, so none can land; proven unfilled.
+ *   - reverted (`send`): one of its swaps is mined and reverted, and the
+ *     node is NONCE_CONFIRM_BLOCKS past its block: it used the nonce, so
+ *     none can land; proven unfilled. Less deep: wait (a reorg could drop
+ *     it and land another swap of the pin there).
  *   - pending / open: the nonce is still free; one of its swaps is in the
  *     pool (pending) or none is known (open). A retry replaces it on the same
  *     nonce, with a higher fee.
@@ -238,33 +240,58 @@ export function pinOf(o) {
  *     caller reads the block that used it (evm.nonceProof) and asks again.
  *   - taken: that block holds another transaction on the nonce, and the
  *     node is NONCE_CONFIRM_BLOCKS past it. Only this proves no swap of it
- *     can land.
+ *     can land. `own`: the order's approval sent alone on the pinned nonce
+ *     (approvals-only), whose receipt names that block directly.
  *   - wait: anything less certain (a swap not looked up, the receipt of the
  *     swap the block holds not readable yet, the other transaction not deep
  *     enough). The caller reads again later; if it must stop, the order is
  *     `unknown` and keeps its pin. Never armed without it.
  */
-export function nonceVerdict(pin, snap, proof = null, confirmBlocks = NONCE_CONFIRM_BLOCKS) {
+export function nonceVerdict(pin, snap, proof = null, confirmBlocks = NONCE_CONFIRM_BLOCKS, own = []) {
   const nonce = BigInt(pin.nonce);
   const states = new Map((snap?.sends ?? []).map((s) => [s.hash, s]));
   for (const s of pin.sends) {
     const st = states.get(s.hash);
     if (st?.state === "confirmed") return { verdict: "landed", send: s, block: st.block ?? null };
   }
-  for (const s of pin.sends) if (states.get(s.hash)?.state === "reverted") return { verdict: "reverted", send: s };
+  for (const s of pin.sends) {
+    // A reverted receipt with fewer than confirmBlocks on top of it: a reorg
+    // could still drop it and land another swap of the pin on that nonce.
+    const st = states.get(s.hash);
+    if (st?.state !== "reverted") continue;
+    if (deep(snap, st.block, confirmBlocks)) return { verdict: "reverted", send: s };
+    return { verdict: "wait", why: `one of its swaps reverted in block ${st.block ?? "?"}: waiting ${confirmBlocks} blocks on top of it` };
+  }
   if (pin.sends.some((s) => !states.has(s.hash)) || snap?.mined == null) return { verdict: "wait" };
   if (BigInt(snap.mined) <= nonce) {
     return { verdict: pin.sends.some((s) => states.get(s.hash).state === "pending") ? "pending" : "open" };
+  }
+  // The order's own approval, sent alone on the pinned nonce: its receipt
+  // shows the block that used the nonce, no search needed; taken by it once
+  // that deep.
+  for (const h of own) {
+    const st = states.get(h);
+    if (st?.state !== "confirmed" && st?.state !== "reverted") continue;
+    if (deep(snap, st.block, confirmBlocks)) return { verdict: "taken", by: h, block: st.block };
+    return { verdict: "wait", why: `its own approval used its nonce in block ${st.block ?? "?"}: waiting ${confirmBlocks} blocks on top of it` };
   }
   if (!proof || !Number.isInteger(proof.block) || typeof proof.hash !== "string") return { verdict: "prove" };
   const ours = pin.sends.find((s) => s.hash.toLowerCase() === proof.hash.toLowerCase());
   if (ours) {
     if (proof.status === "0x1") return { verdict: "landed", send: ours, block: proof.block };
-    if (proof.status === "0x0") return { verdict: "reverted", send: ours };
+    if (proof.status === "0x0") {
+      if (deep(snap, proof.block, confirmBlocks)) return { verdict: "reverted", send: ours };
+      return { verdict: "wait", why: `one of its swaps reverted in block ${proof.block}: waiting ${confirmBlocks} blocks on top of it` };
+    }
     return { verdict: "wait", why: "one of its swaps used its nonce, and its receipt is not readable yet" };
   }
-  if (Number.isInteger(snap.block) && snap.block >= proof.block + confirmBlocks) return { verdict: "taken", by: proof.hash, block: proof.block };
+  if (deep(snap, proof.block, confirmBlocks)) return { verdict: "taken", by: proof.hash, block: proof.block };
   return { verdict: "wait", why: `another transaction used its nonce in block ${proof.block}: waiting ${confirmBlocks} blocks on top of it` };
+}
+
+/** The node is `blocks` past `block` (both known). */
+function deep(snap, block, blocks) {
+  return Number.isInteger(block) && Number.isInteger(snap?.block) && snap.block >= block + blocks;
 }
 
 /** The swap of an order: what it pays with and what it receives. */

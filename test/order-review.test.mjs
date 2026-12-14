@@ -956,6 +956,51 @@ describe("S1: a dropped sell whose new build needs its approval again still sell
   });
 });
 
+describe("R4: a receipt counts once it is NONCE_CONFIRM_BLOCKS deep", () => {
+  test("approval-only on nonce 1 mined, then a 1-block reorg puts the old swap@1 there instead: the order is filled by it, one sell only", async () => {
+    const isApprove = (t) => t.data.startsWith("0x095ea7b3");
+    const st = { swaps: false };
+    // swap@1: the pool takes it, the RPC times out; our node then drops it, a builder still holds it.
+    const n = evmNode({ sell: true, answer: (t, i) => (i === 2 ? "request timed out" : "ok"), mineIf: (t) => isApprove(t) || st.swaps });
+    const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 100, nonceWaitMs: 2000 });
+    n.walletAddr = s.ev.address;
+    const USDC = n.QUOTE.inputMint.toLowerCase();
+    await s.engine.create({ chain: "base", token: USDC, walletIds: [s.ev.id], slippageBps: 500,
+      legs: [{ kind: "take_profit", metric: "price", value: 0.95, share: 50 }] });
+    s.feed.tick("base", USDC, 1.01);
+    for (let i = 0; i < 300 && n.sends.length < 2; i++) await sleep(2);
+    let old = null;
+    for (const [h, t] of n.pool) if (t.nonce === 1n) { old = [h, t]; n.pool.delete(h); }
+    assert.ok(old && !isApprove(old[1]), "swap@1 was sent");
+    // A depth-1 reorg: the block holding approval@1 is replaced by one holding the old swap@1.
+    let reorged = false;
+    const reorg = () => {
+      const a = [...n.mined].find(([, t]) => isApprove(t) && t.nonce === 1n);
+      if (!a || reorged) return;
+      reorged = true;
+      n.mined.delete(a[0]);
+      n.mined.set(old[0], { ...old[1], minedAt: a[1].minedAt });
+    };
+    const realMineIf = n.mineIf;
+    n.mineIf = (t) => {
+      const yes = realMineIf(t);
+      // Once approval@1 is mined, the reorg comes at the next read of the wallet's count.
+      if (yes && isApprove(t) && t.nonce === 1n) n.onLatest = reorg;
+      return yes;
+    };
+    n.needApprove = true; st.swaps = true;
+    await idle(s.engine);
+    if (!reorged) { reorg(); await idle(s.engine); }
+    for (let i = 0; i < 4 && s.engine.list()[0].status !== "filled"; i++) { s.feed.tick("base", USDC, 1.0); await idle(s.engine); }
+    const swaps = [...n.mined.values()].filter((t) => t.to && !isApprove(t)).map((t) => t.nonce);
+    assert.ok(reorged);
+    assert.deepEqual(swaps, [1n], "one sell for one order");
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "filled");
+    assert.equal(o.fill.id, old[0]);
+  });
+});
+
 describe("R3: 'another transaction took the nonce' is proven from the block that used it", () => {
   test("S2 replaces S1 and is mined; the node never shows its receipt or hash (an index that lags or no longer covers it): no third swap, `unknown`; once readable, filled by S2", async () => {
     const { n, s, o, USDC } = await stuckBuy({ answer: (t, i) => (i === 1 ? "request timed out" : i === 2 ? "mined" : "ok"), nonceWaitMs: 300 });
@@ -1271,7 +1316,11 @@ describe("R: the nonce rule, as one table", () => {
     // One of them on chain: that one decides, whatever the count.
     assert.equal(v(pin, snap(8, "gone", "confirmed")), "landed");
     assert.equal(nonceVerdict(pin, snap(8, "confirmed", "gone")).send.hash, "0xa", "the oldest counts too");
-    assert.equal(v(pin, snap(8, "reverted", "gone")), "reverted");
+    // Reverted: only once the node is K blocks past its block (a reorg could still drop it).
+    const rev = (at) => ({ block: 100, mined: "8", sends: [{ hash: "0xa", state: "reverted", block: at }, { hash: "0xb", state: "gone" }] });
+    assert.equal(v(pin, rev(100 - K)), "reverted");
+    assert.equal(v(pin, rev(100 - K + 1)), "wait");
+    assert.equal(v(pin, rev(null)), "wait", "no block in its receipt: not sure how deep");
     // The nonce still free: in the pool, or not known.
     assert.equal(v(pin, snap(7, "gone", "pending")), "pending");
     assert.equal(v(pin, snap(7, "gone", "gone")), "open");
@@ -1281,11 +1330,17 @@ describe("R: the nonce rule, as one table", () => {
     // That block holds one of its swaps: its receipt decides; none readable yet, wait.
     assert.equal(nonceVerdict(pin, snap(8, "gone", "gone"), { block: 90, hash: "0xB", status: "0x1" }).send.hash, "0xb");
     assert.equal(v(pin, snap(8, "gone", "gone"), { block: 90, hash: "0xb", status: "0x0" }), "reverted");
+    assert.equal(v(pin, snap(8, "gone", "gone"), { block: 100 - K + 1, hash: "0xb", status: "0x0" }), "wait");
     assert.equal(v(pin, snap(8, "gone", "gone"), { block: 90, hash: "0xb", status: null }), "wait");
     // Another transaction: taken once the node is K blocks past that block.
     const other = { block: 100, hash: `0x${"c".repeat(64)}`, status: null };
     assert.equal(v(pin, snap(8, "gone", "gone", { block: 100 + K - 1 }), other), "wait");
     assert.equal(v(pin, snap(8, "gone", "gone", { block: 100 + K }), other), "taken");
+    // Its own approval, sent alone on the pinned nonce: its receipt names the block, taken once K deep.
+    const ownSnap = (at) => ({ block: 100, mined: "8", sends: [{ hash: "0xa", state: "gone" }, { hash: "0xb", state: "gone" }, { hash: "0xap", state: "confirmed", block: at }] });
+    assert.equal(nonceVerdict(pin, ownSnap(100 - K), null, K, ["0xap"]).verdict, "taken");
+    assert.equal(nonceVerdict(pin, ownSnap(100 - K + 1), null, K, ["0xap"]).verdict, "wait");
+    assert.equal(nonceVerdict(pin, ownSnap(100 - K), null, K, []).verdict, "prove", "not ours: the block that used it decides");
     // A swap of the pin not looked up: never sure.
     assert.equal(v(pin, { block: 200, mined: "8", sends: [{ hash: "0xa", state: "gone" }] }, other), "wait");
     // Pins of 0.4.1 and 0.4.2 read into the one shape, the swap's own nonce.
