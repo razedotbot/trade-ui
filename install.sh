@@ -17,6 +17,7 @@
 # Options: --key KEY (instead of the prompt), --version vX.Y.Z (instead of
 # the latest release). Linux with systemd, x86_64 or arm64, run as root.
 set -euo pipefail
+umask 022
 
 REPO="razedotbot/trade-ui"
 PREFIX=/opt/trade-ui
@@ -102,7 +103,7 @@ else
   fetch "https://nodejs.org/dist/latest-v24.x/$NODE_FILE" "$TMP/$NODE_FILE"
   (cd "$TMP" && grep " $NODE_FILE\$" node.sums | sha256sum -c --quiet) || die "Node.js download does not match its checksum"
   rm -rf "$PREFIX/node.new" && mkdir -p "$PREFIX/node.new"
-  tar -xzf "$TMP/$NODE_FILE" -C "$PREFIX/node.new" --strip-components=1
+  tar --no-same-owner --no-same-permissions -xzf "$TMP/$NODE_FILE" -C "$PREFIX/node.new" --strip-components=1
   rm -rf "$PREFIX/node" && mv "$PREFIX/node.new" "$PREFIX/node"
   echo "  $NODE_VER"
 fi
@@ -113,7 +114,7 @@ fetch "$DOWNLOAD/SHA256SUMS.txt" "$TMP/sums"
 fetch "$DOWNLOAD/raze-trade-ui-server.tar.gz" "$TMP/raze-trade-ui-server.tar.gz"
 (cd "$TMP" && grep ' raze-trade-ui-server.tar.gz$' sums | sha256sum -c --quiet) || die "Trade UI download does not match its checksum"
 rm -rf "$PREFIX/app.new" && mkdir -p "$PREFIX/app.new"
-tar -xzf "$TMP/raze-trade-ui-server.tar.gz" -C "$PREFIX/app.new"
+tar --no-same-owner --no-same-permissions -xzf "$TMP/raze-trade-ui-server.tar.gz" -C "$PREFIX/app.new"
 APP_VER="$("$PREFIX/node/bin/node" -p 'require(process.argv[1]).version' "$PREFIX/app.new/package.json" 2>/dev/null || echo "?")"
 id tradeui >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin tradeui
 mkdir -p "$ETC" && chmod 755 "$ETC"
@@ -182,6 +183,9 @@ EOF
 systemctl stop trade-ui 2>/dev/null || true
 rm -rf "$PREFIX/app.old"; [ -d "$PREFIX/app" ] && mv "$PREFIX/app" "$PREFIX/app.old"
 mv "$PREFIX/app.new" "$PREFIX/app"
+# The code and Node.js the service runs belong to root, whatever the archives
+# said and whatever an older install left: no other account may change them.
+chown -R root:root "$PREFIX" && chmod -R go-w "$PREFIX"
 systemctl daemon-reload
 systemctl enable --now trade-ui >/dev/null 2>&1 || true
 for _ in $(seq 1 60); do

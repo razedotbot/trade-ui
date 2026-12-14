@@ -31,7 +31,7 @@ jobs:
       - run: npm run bundle
       - name: Server bundle
         run: |
-          tar -C dist/server -czf raze-trade-ui-server.tar.gz .
+          tar --owner=0 --group=0 --numeric-owner -C dist/server -czf raze-trade-ui-server.tar.gz .
           bash -n install.sh
       - uses: actions/upload-artifact@v4
         with:
