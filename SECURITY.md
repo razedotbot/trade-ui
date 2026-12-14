@@ -281,8 +281,8 @@ free API, a call through it is no better than browsing:
 - it must come from that page (`Sec-Fetch-Site` and `Origin`, when sent,
   name the demo's own origin);
 - each visitor gets about what one person clicking around needs: 2 requests
-  a second with a burst of 60 (quotes count 3), 2 WebSockets and 2 event
-  streams. An IPv6 visitor is its /64, so rotating addresses inside it does
+  a second with a burst of 60 (quotes count 3), 3 WebSockets (a page uses
+  one) and 2 of the API's event streams. An IPv6 visitor is its /64, so rotating addresses inside it does
   not help;
 - all visitors together get a ceiling (50 requests a second, bursts of 200),
   and the table of visitors is capped (20,000), so address rotation cannot

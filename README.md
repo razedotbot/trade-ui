@@ -230,7 +230,7 @@ counts against a limit per visitor (an address from the reverse proxy's
 | `TRADE_UI_DEMO_GLOBAL_RPS`, `TRADE_UI_DEMO_GLOBAL_BURST` | 50, 200 | the same, all visitors together |
 | `TRADE_UI_DEMO_VISITORS` | 20000 | visitors tracked at once |
 | `TRADE_UI_DEMO_SESSION_MINUTES` | 15 | life of the page's session cookie (the page renews it) |
-| `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 2, 2 | WebSockets and event streams open per visitor |
+| `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 3, 2 | WebSockets and event streams of the API open per visitor |
 | `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 200, 12 | the same, all visitors together |
 | `TRADE_UI_DEMO_SUBSCRIPTIONS` | 120 | channels per WebSocket |
 

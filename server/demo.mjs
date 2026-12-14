@@ -204,7 +204,9 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
   const everyone = buckets(limits.globalRps, limits.globalBurst, { max: 1, now });
   const sockets = counters(limits.sockets, limits.socketsTotal);
   const streams = counters(limits.streams, limits.streamsTotal);
-  const eventStreams = counters(2, limits.socketsTotal);
+  // The demo's own empty event stream (nothing upstream): room for a few tabs
+  // and for the stream of the page before, which can take a moment to close.
+  const eventStreams = counters(6, limits.socketsTotal);
   const session = sessions({
     apiKey: config.apiKey, basePath: config.basePath, secure: String(config.publicUrl || "").startsWith("https:"),
     ttlMs: limits.sessionMinutes * 60_000, now,

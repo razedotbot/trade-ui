@@ -157,7 +157,8 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
       // Visitors tracked at once (an IPv6 /64 is one).
       visitors: int(env.TRADE_UI_DEMO_VISITORS, 20_000),
       sessionMinutes: int(env.TRADE_UI_DEMO_SESSION_MINUTES, 15),
-      sockets: int(env.TRADE_UI_DEMO_SOCKETS, 2),
+      // A page uses one socket; the one of the page before can take a moment to close.
+      sockets: int(env.TRADE_UI_DEMO_SOCKETS, 3),
       socketsTotal: int(env.TRADE_UI_DEMO_SOCKETS_TOTAL, 200),
       // SSE fallback streams: the UI opens at most 2, and the proxy shares 12.
       streams: int(env.TRADE_UI_DEMO_STREAMS, 2),

@@ -292,6 +292,8 @@ function bareDemo(limits) {
     const r = { status: 0, headers: {}, closers: [], body: "" };
     r.writeHead = (st, h) => { r.status = st; Object.assign(r.headers, h); return r; };
     r.end = (b) => { r.body = String(b ?? ""); };
+    r.write = () => true;
+    r.destroyed = false;
     r.appendHeader = (k, v) => { r.headers[k] = v; };
     r.setHeader = r.appendHeader;
     r.once = (ev, fn) => { if (ev === "close") r.closers.push(fn); };
@@ -341,6 +343,19 @@ test("two SSE streams per visitor by default (the proxy shares 12 upstream)", ()
     codes.push(r.status || 200);
   }
   assert.deepEqual(codes, [200, 200, 429]);
+  // The demo's own event stream costs nothing upstream: a page change (the old
+  // one not closed yet) or a few tabs are not refused.
+  const ev = [];
+  const open = [];
+  for (let i = 0; i < 4; i++) {
+    const r = d.res();
+    void d.demo.api(ask(), r, "/api/automation/events");
+    ev.push(r.status);
+    open.push(r);
+  }
+  for (const r of open) for (const fn of r.closers) fn();
+  assert.deepEqual(ev, [200, 200, 200, 200]);
+  assert.equal(config.demoLimits.sockets, 3, "one page's socket, and the page before's while it closes");
 });
 
 test("parseDemoTracked: label:chain|chain:address, bad items skipped", () => {
