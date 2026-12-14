@@ -10,6 +10,10 @@
     $("eyebrow").textContent = "First run";
     $("title").textContent = "Connect to Raze";
     $("cancel").textContent = "Quit";
+    $("lead").textContent = "Paste your Raze API key to start. Next you choose the password that locks your wallets. The key stays on this computer and is never shown to the page.";
+    // One field on the first run; the RPC is in Trade UI → Settings… later.
+    $("rpcField").hidden = true;
+    $("save").textContent = "Continue";
   } else {
     $("save").textContent = "Save and restart";
     $("lead").textContent = "Changes restart Trade UI's server, which locks the vault: you will enter your password again.";

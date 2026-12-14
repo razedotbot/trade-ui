@@ -1,22 +1,58 @@
 # Raze Trade UI
 
-A self-hosted trading terminal for [Raze](https://raze.bot): live launchpads,
-token pages with charts, trades and holders, a portfolio, swaps on the Raze
-routers, limit orders, take-profit and stop-loss run by your own server, a
-wallet tracker and price alerts (Solana; Ethereum, BNB Chain, Base, Robinhood, Arc, X Layer,
-Monad and Elysium) — signed by
-wallets that live encrypted on **your** machine or server, behind a password,
-like a hardware wallet.
+A trading terminal for [Raze](https://raze.bot) that runs on your own computer
+or server: launchpads, charts, swaps, limit orders, take-profit and stop-loss,
+a wallet tracker and price alerts, on Solana and eight EVM chains. Your wallets
+stay encrypted on your machine, behind your password.
+
+## Start in a few minutes
+
+Try it first, with live data and trading off: [raze.bot/demo](https://raze.bot/demo).
+
+**1. Get your Raze API key** at [raze.bot/keys](https://raze.bot/keys): sign
+up, pick a plan and copy the key.
+
+**2a. On your computer:** download the app, open it, paste the key, choose a
+password. Nothing to edit.
+
+| Windows | macOS | Linux |
+| --- | --- | --- |
+| [Installer (.exe)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-setup.exe) | [Apple Silicon (.dmg)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-mac-arm64.dmg) · [Intel (.dmg)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-mac-x64.dmg) | [AppImage](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-linux-x86_64.AppImage) · [.deb](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-linux-amd64.deb) |
+
+The installers are not signed yet. On Windows, click **More info → Run anyway**.
+On macOS, open the app once, then go to **System Settings → Privacy & Security →
+Open Anyway**. On Linux, make the AppImage executable (`chmod +x`) and run it.
+
+**2b. On a server, in the browser over HTTPS:** point a domain at the server
+(a DNS A record, e.g. `trade.example.com`), then run this on the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/razedotbot/trade-ui/main/install.sh | sudo bash -s -- trade.example.com
+```
+
+It asks for the key, installs Trade UI with a certificate for the domain, and
+prints the link where you choose your password:
+
+```
+Trade UI 0.5.0 is ready. Open this link to choose your password:
+
+    https://trade.example.com/?setup=Xq3…
+```
+
+Run the same command again to update. Any Linux server with systemd works
+(Debian, Ubuntu…; x86_64 or arm64), with ports 80 and 443 open.
+
+**3. Trade:** after the password, Trade UI shows your recovery key once. Write
+it down. Then add a wallet (create a new one, or import a key) and fund it.
+
+---
 
 [Raze](https://raze.bot) is a developer API for crypto apps: multi-chain market
 data over REST and WebSocket, quotes and unsigned swap transactions on Solana
 and EVM chains, and a token-launch API ([API docs](https://docs.raze.bot)).
 This terminal is an open-source client of it: you can read its code to see how
-the API is used, or fork it for your own product.
-
-Run it in the browser from a server you own (a VPS), or as a desktop app on
-Windows, macOS and Linux. There is no account and no third-party login: one
-Raze API key in the server's configuration, and one password for the vault.
+the API is used, or fork it for your own product. There is no account and no
+third-party login: one Raze API key, and one password for the vault.
 
 | Lock screen | Trenches |
 | --- | --- |
@@ -24,8 +60,9 @@ Raze API key in the server's configuration, and one password for the vault.
 
 ## Contents
 
+- [Start in a few minutes](#start-in-a-few-minutes)
 - [How it works](#how-it-works)
-- [Run it on your computer](#run-it-on-your-computer)
+- [Run it from the source](#run-it-from-the-source)
 - [Host it on a server](#host-it-on-a-server)
 - [Desktop app](#desktop-app)
 - [Configuration](#configuration)
@@ -62,7 +99,7 @@ Raze API key in the server's configuration, and one password for the vault.
 The full security model, and what it does not cover, is in
 [SECURITY.md](SECURITY.md).
 
-## Run it on your computer
+## Run it from the source
 
 Requirements: Node.js 22.18 or newer (24 recommended), and a Raze API key from
 [raze.bot](https://raze.bot).
@@ -79,7 +116,7 @@ npm start
 The server prints a link on its first start:
 
 ```
-> trade-ui 0.4.4 on http://127.0.0.1:3000
+> trade-ui 0.5.0 on http://127.0.0.1:3000
   First run: choose your password at
     http://127.0.0.1:3000/?setup=Xq3…
 ```
@@ -90,12 +127,42 @@ forget the password, it sets a new one and your wallets stay. From then on
 every visit asks for the password. The setup code in the link proves you run
 the server; without it nobody can set the first password.
 
-Prefer a window of its own? See [Desktop app](#desktop-app).
+Prefer a window of its own? See [Desktop app](#desktop-app). On a server, use
+[the install script](#one-command) instead.
 
 ## Host it on a server
 
 Trade UI on a VPS is the same server, reached through **HTTPS**: over plain
 HTTP your password would cross the network readable.
+
+### One command
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/razedotbot/trade-ui/main/install.sh | sudo bash -s -- trade.example.com
+```
+
+[install.sh](install.sh) needs a Linux server with systemd (x86_64 or arm64),
+the domain's DNS pointing at it, and ports 80 and 443 open. It asks for your
+Raze API key (or takes `--key KEY`, or `RAZE_API_KEY` from the environment),
+checks it with the API, and installs everything in `/opt/trade-ui`: Node.js 24,
+the server of the latest release (`raze-trade-ui-server.tar.gz` on the release
+page, checked against `SHA256SUMS.txt`), and [Caddy](https://caddyserver.com),
+which gets the Let's Encrypt certificate. Trade UI runs as the `trade-ui`
+service on 127.0.0.1, Caddy as `trade-ui-caddy`. At the end the script prints
+the setup link.
+
+- Settings: `/etc/trade-ui/trade-ui.env` (`RAZE_API_KEY`, `TRADE_UI_PUBLIC_URL`,
+  and any other variable from [Configuration](#configuration)), then
+  `systemctl restart trade-ui`.
+- Wallets: `/var/lib/trade-ui`. Back it up.
+- Update: run the command again (`--version v0.5.0` pins a release). Settings
+  and wallets stay.
+- A web server already on ports 80/443: the script leaves it alone, installs
+  Trade UI without its own HTTPS, and prints the `reverse_proxy` block to add.
+- Logs: `journalctl -u trade-ui`, `journalctl -u trade-ui-caddy`.
+- Remove: `systemctl disable --now trade-ui trade-ui-caddy`, then delete
+  `/opt/trade-ui`, `/etc/trade-ui` and the two units in `/etc/systemd/system`
+  (and `/var/lib/trade-ui` only once its wallets are backed up or empty).
 
 ### With Docker
 
@@ -191,12 +258,16 @@ handle @demo {
 
 ## Desktop app
 
-Installers are attached to each [release](../../releases): `.exe` (installer
-or portable) for Windows, `.dmg` for macOS (Intel and Apple Silicon),
-`.AppImage`, `.deb` and `.tar.gz` for Linux.
+Installers are attached to each [release](../../releases), under names without
+the version, so `releases/latest/download/<name>` always gives the latest:
+`raze-trade-ui-setup.exe` (and `raze-trade-ui-portable.exe`) for Windows,
+`raze-trade-ui-mac-arm64.dmg` and `raze-trade-ui-mac-x64.dmg` for macOS,
+`raze-trade-ui-linux-x86_64.AppImage`, `raze-trade-ui-linux-arm64.AppImage`,
+`raze-trade-ui-linux-amd64.deb` and `raze-trade-ui-linux-x64.tar.gz` for Linux.
 
-On first launch the app asks for your Raze API key (and, optionally, your own
-Solana RPC), then for the vault password. It runs the same server inside,
+On first launch the app asks for your Raze API key, with a link to
+[raze.bot/keys](https://raze.bot/keys), then for the vault password. Your own
+Solana RPC can be set later in Settings. It runs the same server inside,
 listening on 127.0.0.1 only.
 
 - Settings: menu **Trade UI → Settings…** (API key, RPC). **Lock** is

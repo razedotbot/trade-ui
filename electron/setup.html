@@ -22,11 +22,13 @@
     <form id="form" autocomplete="off">
       <label for="apiKey">Raze API key</label>
       <input id="apiKey" type="password" spellcheck="false" placeholder="Paste your key" />
-      <p class="hint" id="keyHint">No key yet? <a href="#" data-href="https://raze.bot/pricing">Get one at raze.bot</a>.</p>
+      <p class="hint" id="keyHint">No key yet? <a href="#" data-href="https://raze.bot/keys">Get one at raze.bot</a>: sign up, pick a plan, then copy the key here.</p>
 
-      <label for="rpcUrl">Solana RPC <span class="optional">optional</span></label>
-      <input id="rpcUrl" type="url" spellcheck="false" placeholder="https://api.mainnet-beta.solana.com" />
-      <p class="hint">Sends and confirms your swaps. The public endpoint is rate-limited: use your own for real volume.</p>
+      <div id="rpcField">
+        <label for="rpcUrl">Solana RPC <span class="optional">optional</span></label>
+        <input id="rpcUrl" type="url" spellcheck="false" placeholder="https://api.mainnet-beta.solana.com" />
+        <p class="hint">Sends and confirms your swaps. The public endpoint is rate-limited: use your own for real volume.</p>
+      </div>
 
       <p class="error" id="error" role="alert"></p>
       <div class="actions">

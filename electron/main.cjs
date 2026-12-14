@@ -32,6 +32,8 @@ let serverUrl = "";
 let mainWindow = null;
 let setupWindow = null;
 let quitting = false;
+/** True until the first main window opens (the first-run window comes and goes before it). */
+let starting = true;
 
 app.setName("Raze Trade UI");
 
@@ -269,7 +271,7 @@ function openSettings({ firstRun }) {
   return new Promise((resolve) => {
     const win = new BrowserWindow({
       width: 520,
-      height: firstRun ? 560 : 520,
+      height: firstRun ? 420 : 520,
       resizable: false,
       minimizable: false,
       maximizable: false,
@@ -329,7 +331,7 @@ ipcMain.handle("settings:save", async (event, input) => {
     const base = (process.env.RAZE_API_BASE || cfg.RAZE_API_BASE || "https://api.raze.bot").replace(/\/+$/, "");
     try {
       const r = await fetch(`${base}/prices`, { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(8_000) });
-      if (r.status === 401 || r.status === 403) return { ok: false, error: "The API refused this key." };
+      if (r.status === 401 || r.status === 403) return { ok: false, error: "The API refused this key: copy it again from raze.bot/keys." };
     } catch {
       /* offline: keep it, the app says so later */
     }
@@ -346,7 +348,7 @@ ipcMain.handle("settings:cancel", (event) => {
 });
 
 ipcMain.handle("settings:open-external", (_event, url) => {
-  if (url === "https://raze.bot" || url === "https://raze.bot/pricing" || url === "https://docs.raze.bot") {
+  if (["https://raze.bot", "https://raze.bot/keys", "https://raze.bot/pricing", "https://docs.raze.bot"].includes(url)) {
     void shell.openExternal(url);
   }
 });
@@ -427,6 +429,8 @@ if (!app.requestSingleInstanceLock()) {
     } catch (e) {
       dialog.showErrorBox("Trade UI cannot start", `${e.message}\n\n${tailLog()}`);
       app.quit();
+    } finally {
+      starting = false;
     }
   });
 
@@ -445,6 +449,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
+    // The first-run window closes before the main one opens: not a quit.
+    if (starting) return;
     if (process.platform !== "darwin") app.quit();
   });
 }

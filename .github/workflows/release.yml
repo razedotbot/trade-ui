@@ -26,6 +26,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The server for install.sh (and anyone without Docker or the source):
+      # plain JavaScript, the same file for every OS and CPU.
+      - run: npm run bundle
+      - name: Server bundle
+        run: |
+          tar -C dist/server -czf raze-trade-ui-server.tar.gz .
+          bash -n install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: |
+            raze-trade-ui-server.tar.gz
+            install.sh
+          if-no-files-found: error
 
   desktop:
     needs: test
