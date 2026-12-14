@@ -120,6 +120,31 @@ fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fetch() { curl -fsSL --retry 3 -o "$2" "$1" || die "could not download $1"; }
 
+# ── an install exposed by 0.5.0 ─────────────────────────────────────────
+# Trade UI 0.5.0's script left node/ and app/ owned by the archives' uids
+# (1000, 1001): whoever has one of those accounts could have changed the code
+# that holds the vault. Then nothing under PREFIX is run, not even to read a
+# version: it is all installed again from verified downloads.
+EXPOSED=""
+if [ -d "$PREFIX" ]; then
+  EXPOSED="$(find "$PREFIX" \( ! -user root -o ! -group root -o \( -perm /022 ! -type l \) \) -printf '%u:%g %M %p\n' 2>/dev/null | head -n 5 || true)"
+fi
+if [ -n "$EXPOSED" ]; then
+  OWNERS="$(find "$PREFIX" \( ! -user root -o ! -group root \) -printf '%u (uid %U)\n' 2>/dev/null | sort -u | paste -sd, - | sed 's/,/, /g' || true)"
+  say "This install was exposed"
+  echo "  Files under $PREFIX were not only root's, for example:"
+  printf '%s\n' "$EXPOSED" | sed 's/^/    /'
+  echo "  Their owners (${OWNERS:-none: group or world writable}) could have changed the code"
+  echo "  that holds your vault. Nothing from it is run: Node.js, Trade UI and Caddy are"
+  echo "  installed again from verified downloads. Trade UI stops now: its vault locks,"
+  echo "  and automatic orders pause until you unlock it again."
+  echo "  If one of those accounts exists on this server and is not yours alone, treat the"
+  echo "  vault as exposed: move your funds to new wallets."
+  systemctl stop trade-ui trade-ui-caddy 2>/dev/null || true
+  rm -rf "$PREFIX/node" "$PREFIX/node.new" "$PREFIX/app" "$PREFIX/app.new" "$PREFIX/app.old" "$PREFIX/app.failed" "$PREFIX/bin"
+  chown root:root "$PREFIX" && chmod 755 "$PREFIX"
+fi
+
 # ── Node.js ─────────────────────────────────────────────────────────────
 say "1/4 Node.js"
 fetch https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt "$TMP/node.sums"

@@ -161,6 +161,12 @@ the setup link.
   before v0.5.0). Settings and wallets stay. The restart locks the vault, so
   automatic orders pause until you unlock it again. If the new version does
   not start, the script puts the previous one back and starts it.
+- Installed with the 0.5.0 script: before updating, run
+  `sudo find /opt/trade-ui ! -user root | head`. If it prints anything, its
+  files belonged to uid 1000 or 1001, and whoever has such an account
+  (`getent passwd 1000 1001`) could have changed the code that holds your
+  vault: if that is not you alone, move your funds to new wallets. The script
+  then runs nothing from `/opt/trade-ui` and installs it all again.
 - Caddy runs without its admin API (no local account can reconfigure it): after
   a change to `/etc/trade-ui/Caddyfile`, `systemctl restart trade-ui-caddy`.
 - A web server already on ports 80/443: the script leaves it alone, installs
