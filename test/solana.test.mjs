@@ -12,6 +12,7 @@ import {
   createSolana,
   describeBuildError,
   EXPIRY_MARGIN_BLOCKS,
+  STATUS_WINDOW_SLOTS,
   signFor,
   swapRequestBody,
   transferMessage,
@@ -154,7 +155,9 @@ describe("a SOL transfer", () => {
         seen.router = { url, headers: init.headers, body: JSON.parse(init.body) };
         return new Response(JSON.stringify({ ...build, swapTransaction: buildFor(from) }));
       }
-      seen.rpc = JSON.parse(init.body);
+      const body = JSON.parse(init.body);
+      if (body.method === "getSlot") return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 5000 }));
+      seen.rpc = body;
       return new Response(JSON.stringify({
         jsonrpc: "2.0", id: 1,
         error: { message: "Transaction simulation failed", data: { err: "AccountNotFound" } },
@@ -192,7 +195,9 @@ describe("a SOL transfer", () => {
     const calls = [];
     const fakeFetch = async (url, init) => {
       if (String(url).startsWith("http://router")) return new Response(JSON.stringify({ ...build, swapTransaction: buildFor(from) }));
-      calls.push(JSON.parse(init.body));
+      const body = JSON.parse(init.body);
+      if (body.method === "getSlot") return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 5000 }));
+      calls.push(body);
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "sig" }));
     };
     const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: fakeFetch });
@@ -205,6 +210,7 @@ describe("a SOL transfer", () => {
     let seen = null;
     await sol.swap(w, { quote }, { beforeSend: async (s) => { seen = { ...s, rpcCallsSoFar: calls.length }; } });
     assert.equal(seen.rpcCallsSoFar, 0);
+    assert.equal(seen.sentSlot, 5000, "the slot read before the send");
     assert.equal(calls.length, 1);
     const tx = getTransactionDecoder().decode(Buffer.from(calls[0].params[0], "base64"));
     assert.equal(toBase58(tx.signatures[from.address]), seen.signature);
@@ -234,6 +240,10 @@ describe("a SOL transfer", () => {
     height = 151;
     assert.equal((await sol.signatureState("s", 150)).state, "pending");
     height = 150 + EXPIRY_MARGIN_BLOCKS + 1;
-    assert.equal((await sol.signatureState("s", 150)).state, "expired");
+    // Expired on an empty status only while the status cache still covers
+    // every slot since the send (this fake keeps no history to show).
+    assert.equal((await sol.signatureState("s", 150, 5000 + height - STATUS_WINDOW_SLOTS)).state, "expired");
+    assert.equal((await sol.signatureState("s", 150, 5000 + height - STATUS_WINDOW_SLOTS - 1)).state, "unknown");
+    assert.equal((await sol.signatureState("s", 150)).state, "unknown", "the slot it was sent at not known");
   });
 });

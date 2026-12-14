@@ -20,6 +20,15 @@ const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PREFLIGHT_FAILURE = -32002;
 /** Blocks past a blockhash's last valid height before a send counts as expired. */
 export const EXPIRY_MARGIN_BLOCKS = 150;
+/**
+ * Slots after a send for which a node's status cache still answers for a
+ * transaction that landed: the cache keeps the last 300 rooted blocks, and
+ * roots trail the slot a status read reports by about 32. Counted in slots,
+ * which run ahead of blocks, so the window errs short.
+ */
+export const STATUS_WINDOW_SLOTS = 250;
+/** Slots after a send searched for a block to probe the node's history with. */
+const HISTORY_PROBE_SLOTS = 100;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
@@ -297,8 +306,12 @@ export function createSolana(config, deps = {}) {
     async swap(wallet, { quote, priorityFeeLamports }, { stillUnlocked = () => true, beforeSend } = {}) {
       const build = await this.build(wallet.address, quote, priorityFeeLamports);
       if (!stillUnlocked()) throw new SolanaError("locked", "Locked: enter your password", 401);
+      // Before the send: the transaction cannot land in a slot before this one
+      // (signatureState: how long an empty status proves anything).
+      const sentSlot = await rpc("getSlot", [{ commitment: "confirmed" }]);
+      if (!Number.isInteger(sentSlot)) throw new SolanaError("rpc", "The RPC did not return a slot");
       const { signed, signature } = signFor(build.swapTransaction, wallet.address, wallet.secret);
-      if (beforeSend) await beforeSend({ signature, lastValidBlockHeight: build.lastValidBlockHeight ?? null });
+      if (beforeSend) await beforeSend({ signature, lastValidBlockHeight: build.lastValidBlockHeight ?? null, sentSlot });
       const sent = await send(signed);
       return {
         signature: sent || signature,
@@ -327,20 +340,25 @@ export function createSolana(config, deps = {}) {
     /**
      * Where a sent transaction stands: `confirmed` (ok), `failed` (landed with
      * an error: nothing was swapped), `expired` (not found and its blockhash
-     * can no longer land) or `pending`.
+     * can no longer land), `pending`, or `unknown` (its blockhash can no
+     * longer land, but the node cannot show whether it did: `why`).
      * @param {string} signature
      * @param {number | null} lastValidBlockHeight
+     * @param {number | null} [sentSlot] a confirmed slot read right before
+     *   the send: it cannot have landed before it
      */
-    async signatureState(signature, lastValidBlockHeight) {
+    async signatureState(signature, lastValidBlockHeight, sentSlot = null) {
+      const judge = (s) => {
+        // Only a confirmed status decides: a processed one can still be dropped.
+        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return { state: "pending" };
+        return s.err == null ? { state: "confirmed", slot: s.slot ?? null } : { state: "failed", err: s.err };
+      };
       /** → [the status or null, the slot the answering node had reached]. */
       const look = async () => {
         const r = await rpc("getSignatureStatuses", [[signature], { searchTransactionHistory: true }]);
         const seen = Number.isInteger(r?.context?.slot) ? r.context.slot : null;
         const s = Array.isArray(r?.value) ? r.value[0] : undefined;
-        if (!s) return [null, seen];
-        // Only a confirmed status decides: a processed one can still be dropped.
-        if (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized") return [{ state: "pending" }, seen];
-        return [s.err == null ? { state: "confirmed", slot: s.slot ?? null } : { state: "failed", err: s.err }, seen];
+        return [s ? judge(s) : null, seen];
       };
       const [first] = await look();
       if (first) return first;
@@ -357,6 +375,40 @@ export function createSolana(config, deps = {}) {
       const [last, seen] = await look();
       if (last) return last;
       if (seen == null || seen < slot) return { state: "pending" };
+      // An empty status proves it never landed only while the node's status
+      // cache still covers every slot it could have landed in...
+      const sent = Number.isInteger(sentSlot) && sentSlot >= 0 ? sentSlot : null;
+      if (sent != null && seen <= sent + STATUS_WINDOW_SLOTS) return { state: "expired" };
+      // ...or once the node shows it keeps the history of those slots.
+      if (sent == null) return { state: "unknown", why: "the slot it was sent at is not known, so an empty status from the RPC proves nothing" };
+      try {
+        return await this.historyProof(signature, sent, judge);
+      } catch (e) {
+        return { state: "unknown", why: `the RPC did not show it keeps the transaction history of that slot (${e instanceof Error ? e.message : String(e)})` };
+      }
+    },
+
+    /**
+     * Past the status cache: does this RPC keep the transaction history from
+     * `sentSlot` on? Its ledger must reach back that far, and one status
+     * call must find a transaction of the first block at or after `sentSlot`
+     * while it does not find `signature`. Both looked up in one call, so one
+     * node answers both. → expired, the status found, or throws.
+     */
+    async historyProof(signature, sentSlot, judge) {
+      const low = await rpc("minimumLedgerSlot", []);
+      if (!Number.isInteger(low) || low > sentSlot) throw new SolanaError("rpc", `its ledger starts after slot ${sentSlot}`);
+      const blocks = await rpc("getBlocks", [sentSlot, sentSlot + HISTORY_PROBE_SLOTS, { commitment: "confirmed" }]);
+      if (!Array.isArray(blocks) || !Number.isInteger(blocks[0])) throw new SolanaError("rpc", `no block after slot ${sentSlot}`);
+      const block = await rpc("getBlock", [blocks[0], {
+        commitment: "confirmed", encoding: "json", transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: 0,
+      }]);
+      const probe = Array.isArray(block?.signatures) ? block.signatures[0] : null;
+      if (typeof probe !== "string" || probe === signature) throw new SolanaError("rpc", `block ${blocks[0]} has no transaction to probe with`);
+      const r = await rpc("getSignatureStatuses", [[signature, probe], { searchTransactionHistory: true }]);
+      const [mine, known] = Array.isArray(r?.value) ? r.value : [];
+      if (mine) return judge(mine);
+      if (!known) throw new SolanaError("rpc", `it does not find a transaction of block ${blocks[0]}`);
       return { state: "expired" };
     },
 

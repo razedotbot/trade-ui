@@ -118,7 +118,7 @@ function fakeSolana({ balance = 1000n } = {}) {
       if (s.gate) await s.gate;
       if (!stillUnlocked()) throw Object.assign(new Error("Locked"), { code: "locked", status: 401 });
       const signature = `sig${n}`;
-      await beforeSend({ signature, lastValidBlockHeight: 1000 });
+      await beforeSend({ signature, lastValidBlockHeight: 1000, sentSlot: s.sentSlot ?? null });
       // The transaction reaches the leader and lands...
       s.sent.push({ signature, quote });
       if (quote.inputMint === TOKEN) s.balance -= BigInt(quote.inAmount);
@@ -687,7 +687,7 @@ describe("F10: Solana expiry on a load-balanced RPC", () => {
 
   test("well past it, on a node that has caught up: expired (the control; held on 0.4.0 too)", async () => {
     const sol = lbSolana({ height: 1500, statusSlot: 9000, headSlot: 9000 });
-    assert.equal((await sol.signatureState("s", 1000)).state, "expired");
+    assert.equal((await sol.signatureState("s", 1000, 8900)).state, "expired");
   });
 });
 
@@ -1007,6 +1007,62 @@ describe("R3: 'another transaction took the nonce' is proven from the block that
     await idle(s.engine);
     assert.equal(s.engine.list()[0].status, "unknown");
     assert.equal(n.sends.length, 1);
+  });
+});
+
+describe("X: an empty Solana status is proof of expiry only where the node can know", () => {
+  const LVBH = 300_000_000;
+  const SIG = "5".repeat(87);
+  /** A node past the blockhash and the slot; `history`: what it keeps. */
+  function lateNode({ history = null } = {}) {
+    const fetch = async (_url, init) => {
+      const { method, params } = JSON.parse(init.body);
+      const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+      const no = (message) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32011, message } }));
+      if (method === "getEpochInfo") return ok({ blockHeight: LVBH + 2000, absoluteSlot: 330_000_400 });
+      if (method === "getSignatureStatuses") {
+        return ok({ context: { slot: 330_000_500 }, value: params[0].map((x) => (history && x === "probe" ? { slot: history.block, confirmationStatus: "finalized", err: null } : null)) });
+      }
+      if (!history) return no("Transaction history is not available from this node");
+      if (method === "minimumLedgerSlot") return ok(history.low);
+      if (method === "getBlocks") return ok([history.block]);
+      if (method === "getBlock") return ok({ signatures: ["probe"] });
+      return no("unexpected");
+    };
+    return createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch });
+  }
+
+  test("read 2000 blocks late from a node with no history: `unknown`, not expired", async () => {
+    const st = await lateNode().signatureState(SIG, LVBH, 329_998_000);
+    assert.equal(st.state, "unknown");
+    assert.match(st.why, /history/);
+  });
+
+  test("the same read inside the status window (250 slots from the send): expired (the other side; held on 0.4.3 too)", async () => {
+    assert.equal((await lateNode().signatureState(SIG, LVBH, 330_000_500 - 250)).state, "expired");
+  });
+
+  test("past the window, a node that shows it keeps the history of those slots: expired; one whose ledger starts later: `unknown`", async () => {
+    assert.equal((await lateNode({ history: { low: 329_000_000, block: 329_998_001 } }).signatureState(SIG, LVBH, 329_998_000)).state, "expired");
+    assert.equal((await lateNode({ history: { low: 329_999_000, block: 329_999_001 } }).signatureState(SIG, LVBH, 329_998_000)).state, "unknown");
+  });
+
+  test("in the engine: a buy settled late on such a node is left `unknown`, never bought again", async () => {
+    const s = await setup();
+    s.solana.autoConfirm = false;
+    s.solana.sentSlot = 329_998_000;
+    const node = lateNode();
+    s.solana.signatureState = (sig, lvbh, sent) => node.signatureState(sig, LVBH, sent);
+    await s.engine.create({ chain: "sol", token: TOKEN, walletIds: [s.sol.id], slippageBps: 500,
+      legs: [{ kind: "limit_buy", metric: "price", value: 1, amountRaw: "100000000" }] });
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    s.feed.tick("sol", TOKEN, 0.9);
+    await idle(s.engine);
+    assert.equal(s.solana.sent.length, 1, "one buy");
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "unknown");
+    assert.equal(o.tx.sentSlot, 329_998_000, "the slot read before the send is kept");
   });
 });
 

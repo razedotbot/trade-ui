@@ -349,6 +349,7 @@ export function createOrderEngine(deps) {
             id: signed.signature ?? signed.hashes[signed.hashes.length - 1],
             approvals: signed.hashes ? signed.hashes.slice(0, -1) : [],
             lastValidBlockHeight: signed.lastValidBlockHeight ?? null,
+            sentSlot: signed.sentSlot ?? null,
             nonce: signed.nonce ?? null,
             fee: signed.fee ?? null,
             sentAt: now(),
@@ -596,7 +597,7 @@ export function createOrderEngine(deps) {
       while (alive()) {
         let st;
         try {
-          st = await solana.signatureState(txId, o.tx.lastValidBlockHeight);
+          st = await solana.signatureState(txId, o.tx.lastValidBlockHeight, o.tx.sentSlot ?? null);
         } catch {
           st = { state: "pending" };
         }
@@ -604,6 +605,13 @@ export function createOrderEngine(deps) {
         if (st.state === "confirmed") return filled(id, txId);
         if (st.state === "failed") return notFilled(id, isSending, new NotFilled(`Failed on chain: ${JSON.stringify(st.err)}`));
         if (st.state === "expired") return notFilled(id, isSending, new NotFilled("Did not land before its blockhash expired"));
+        if (st.state === "unknown") {
+          // Its blockhash expired, but the RPC cannot show it did not land.
+          return move(id, isSending, (x) => {
+            x.status = "unknown";
+            x.error = `Sent, outcome not certain (${st.why}): check the explorer before placing it again`;
+          });
+        }
         if (o.tx.lastValidBlockHeight == null && now() - o.tx.sentAt > unknownAfterMs) {
           return move(id, isSending, (x) => {
             x.status = "unknown";
