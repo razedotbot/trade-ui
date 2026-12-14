@@ -34,7 +34,7 @@ It asks for the key, installs Trade UI with a certificate for the domain, and
 prints the link where you choose your password:
 
 ```
-Trade UI 0.5.0 is ready. Open this link to choose your password:
+Trade UI 0.5.1 is ready. Open this link to choose your password:
 
     https://trade.example.com/?setup=Xq3…
 ```
@@ -117,7 +117,7 @@ npm start
 The server prints a link on its first start:
 
 ```
-> trade-ui 0.5.0 on http://127.0.0.1:3000
+> trade-ui 0.5.1 on http://127.0.0.1:3000
   First run: choose your password at
     http://127.0.0.1:3000/?setup=Xq3…
 ```
