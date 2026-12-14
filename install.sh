@@ -14,8 +14,13 @@
 # Settings: /etc/trade-ui/trade-ui.env. Wallets (the encrypted vault):
 # /var/lib/trade-ui, back it up.
 #
-# Options: --key KEY (instead of the prompt), --version vX.Y.Z (instead of
-# the latest release). Linux with systemd, x86_64 or arm64, run as root.
+# Options: --version vX.Y.Z (instead of the latest release; v0.5.0 or
+# later), --key-file FILE (the key in a file, instead of the prompt; or
+# RAZE_API_KEY in the environment). Never on the command line: ps shows it.
+# Linux with systemd, x86_64 or arm64, run as root.
+#
+# Everything runs from main, called on the last line: a download cut off
+# half way runs nothing.
 set -euo pipefail
 umask 022
 
@@ -37,20 +42,44 @@ tty_read() { # prompt, variable, [silent]
 }
 env_get() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 || true; }
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+# Releases older than this are refused: before 0.4.4 an order could fill
+# twice, and before 0.5.0 a release has no server bundle to install.
+MIN_VERSION=0.5.0
+version_ok() { [ "$(printf '%s\n%s\n' "$MIN_VERSION" "${1#v}" | sort -V | head -n1)" = "$MIN_VERSION" ]; }
+# GET with the API key as a header read from stdin, never in curl's arguments.
+api_get() { printf 'x-api-key: %s\n' "$KEY" | curl -s -o /dev/null -w '%{http_code}' -m 15 -H @- "$1" || true; }
+
+# Start the service and wait until it answers (PORT is set by main).
+start_and_wait() {
+  systemctl restart trade-ui >/dev/null 2>&1 || true
+  for _ in $(seq 1 60); do
+    curl -fs -o /dev/null -m 2 "http://127.0.0.1:$PORT/api/auth/status" && return 0
+    sleep 1
+  done
+  return 1
+}
+
+main() {
 
 DOMAIN="" KEY="${RAZE_API_KEY:-}" VERSION=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --key) KEY="${2:-}"; shift 2 ;;
-    --key=*) KEY="${1#*=}"; shift ;;
+    --key|--key=*) die "a key on the command line shows in ps: paste it at the prompt, or use --key-file FILE or RAZE_API_KEY" ;;
+    --key-file) [ -r "${2:-}" ] || die "cannot read the key file ${2:-}"; KEY="$(cat "$2")"; shift 2 ;;
+    --key-file=*) [ -r "${1#*=}" ] || die "cannot read the key file ${1#*=}"; KEY="$(cat "${1#*=}")"; shift ;;
     --version) VERSION="${2:-}"; shift 2 ;;
     --version=*) VERSION="${1#*=}"; shift ;;
-    -h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" 2>/dev/null || true; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) DOMAIN="$1"; shift ;;
   esac
 done
 
+if [ -n "$VERSION" ]; then
+  printf '%s' "$VERSION" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+$' || die "--version takes a release like v$MIN_VERSION"
+  case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac
+  version_ok "$VERSION" || die "Trade UI $VERSION is too old for this script: before 0.4.4 an order could fill twice, and only v$MIN_VERSION or later has a server bundle. Pick v$MIN_VERSION or later."
+fi
 [ "$(id -u)" = 0 ] || die "run it as root (sudo bash -s -- $DOMAIN)"
 command -v systemctl >/dev/null && [ -d /run/systemd/system ] || die "this needs a Linux server with systemd"
 for c in curl tar gzip sha256sum sha512sum getent; do command -v "$c" >/dev/null || die "$c is missing (apt install curl tar gzip coreutils)"; done
@@ -72,11 +101,11 @@ getent ahosts "$DOMAIN" >/dev/null || die "$DOMAIN does not resolve yet. Add a D
 [ -n "$KEY" ] || KEY="$(env_get RAZE_API_KEY)"
 if [ -z "$KEY" ]; then
   echo "Your Raze API key: get one at https://raze.bot/keys"
-  tty_read "Paste it here (hidden): " KEY silent "--key KEY or RAZE_API_KEY=…"
+  tty_read "Paste it here (hidden): " KEY silent "--key-file FILE or RAZE_API_KEY"
 fi
 KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"
 [ -n "$KEY" ] || die "no API key"
-code="$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H "x-api-key: $KEY" https://api.raze.bot/prices || true)"
+code="$(api_get https://api.raze.bot/prices)"
 case "$code" in
   401|403) die "api.raze.bot refused this key. Copy it again from https://raze.bot/keys" ;;
   2*) ;;
@@ -116,6 +145,7 @@ fetch "$DOWNLOAD/raze-trade-ui-server.tar.gz" "$TMP/raze-trade-ui-server.tar.gz"
 rm -rf "$PREFIX/app.new" && mkdir -p "$PREFIX/app.new"
 tar --no-same-owner --no-same-permissions -xzf "$TMP/raze-trade-ui-server.tar.gz" -C "$PREFIX/app.new"
 APP_VER="$("$PREFIX/node/bin/node" -p 'require(process.argv[1]).version' "$PREFIX/app.new/package.json" 2>/dev/null || echo "?")"
+version_ok "$APP_VER" || die "the downloaded Trade UI is $APP_VER: this script installs $MIN_VERSION or later"
 id tradeui >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin tradeui
 mkdir -p "$ETC" && chmod 755 "$ETC"
 
@@ -180,6 +210,13 @@ LimitCORE=0
 WantedBy=multi-user.target
 EOF
 
+WAS_RUNNING=0 OLD_VER="the version before"
+if systemctl is-active --quiet trade-ui; then
+  WAS_RUNNING=1
+  OLD_VER="$("$PREFIX/node/bin/node" -p 'require(process.argv[1]).version' "$PREFIX/app/package.json" 2>/dev/null || echo "?")"
+  echo "  Trade UI $OLD_VER is running: updating restarts it. Its vault locks, and"
+  echo "  automatic orders (limit, take-profit, stop-loss) pause until you unlock it again."
+fi
 systemctl stop trade-ui 2>/dev/null || true
 rm -rf "$PREFIX/app.old"; [ -d "$PREFIX/app" ] && mv "$PREFIX/app" "$PREFIX/app.old"
 mv "$PREFIX/app.new" "$PREFIX/app"
@@ -187,12 +224,16 @@ mv "$PREFIX/app.new" "$PREFIX/app"
 # said and whatever an older install left: no other account may change them.
 chown -R root:root "$PREFIX" && chmod -R go-w "$PREFIX"
 systemctl daemon-reload
-systemctl enable --now trade-ui >/dev/null 2>&1 || true
-for _ in $(seq 1 60); do
-  curl -fs -o /dev/null -m 2 "http://127.0.0.1:$PORT/api/auth/status" && break
-  sleep 1
-done
-curl -fsS -o /dev/null -m 2 "http://127.0.0.1:$PORT/api/auth/status" || { journalctl -u trade-ui -n 30 --no-pager; die "Trade UI did not start (its log is above)"; }
+systemctl enable trade-ui >/dev/null 2>&1 || true
+if ! start_and_wait; then
+  journalctl -u trade-ui -n 30 --no-pager || true
+  [ -d "$PREFIX/app.old" ] || die "Trade UI $APP_VER did not start (its log is above)"
+  # Back to the version that ran before, as it was.
+  systemctl stop trade-ui 2>/dev/null || true
+  rm -rf "$PREFIX/app.failed" && mv "$PREFIX/app" "$PREFIX/app.failed" && mv "$PREFIX/app.old" "$PREFIX/app"
+  start_and_wait || die "Trade UI $APP_VER did not start, and neither did the version before it (its log is above)"
+  die "Trade UI $APP_VER did not start (its log is above): back on the version before it ($OLD_VER), which is running. Unlock it to resume your orders."
+fi
 echo "  Trade UI $APP_VER on 127.0.0.1:$PORT"
 
 # ── HTTPS ───────────────────────────────────────────────────────────────
@@ -217,12 +258,14 @@ if [ "$OWN_CADDY" = 1 ]; then
     echo "  Caddy $CADDY_VER"
   fi
   {
+    # No admin API: any local account could reconfigure Caddy through it.
+    # A change of this file takes a restart: systemctl restart trade-ui-caddy.
+    printf '{\n\tadmin off\n'
     if [ -n "$ACME_CA" ]; then
-      printf '{\n\tacme_ca %s\n' "$ACME_CA"
+      printf '\tacme_ca %s\n' "$ACME_CA"
       [ -n "$ACME_CA_ROOT" ] && printf '\tacme_ca_root %s\n' "$ACME_CA_ROOT"
-      printf '}\n\n'
     fi
-    printf '%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT"
+    printf '}\n\n%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$DOMAIN" "$PORT"
   } >"$ETC/Caddyfile"
   cat >/etc/systemd/system/trade-ui-caddy.service <<EOF
 [Unit]
@@ -235,7 +278,6 @@ DynamicUser=yes
 StateDirectory=trade-ui-caddy
 Environment=XDG_DATA_HOME=/var/lib/trade-ui-caddy XDG_CONFIG_HOME=/var/lib/trade-ui-caddy HOME=/var/lib/trade-ui-caddy
 ExecStart=$PREFIX/bin/caddy run --config $ETC/Caddyfile --adapter caddyfile
-ExecReload=$PREFIX/bin/caddy reload --config $ETC/Caddyfile --adapter caddyfile --force
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 Restart=on-failure
@@ -292,5 +334,9 @@ if printf '%s' "$INIT" | grep -q '"initialized":false'; then
   echo "The link works once, for the first password. Keep the recovery key it shows offline."
 else
   say "Trade UI $APP_VER is running at $URL"
+  [ "$WAS_RUNNING" = 1 ] && echo "Its vault is locked after the update: unlock it there to resume your orders."
 fi
 echo "Settings: $ENV_FILE · wallets: $DATA (back it up) · logs: journalctl -u trade-ui"
+}
+
+main "$@"

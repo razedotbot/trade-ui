@@ -39,7 +39,8 @@ Trade UI 0.5.0 is ready. Open this link to choose your password:
     https://trade.example.com/?setup=Xq3…
 ```
 
-Run the same command again to update. Any Linux server with systemd works
+Run the same command again to update (the restart locks the vault: unlock it to
+resume your orders). Any Linux server with systemd works
 (Debian, Ubuntu…; x86_64 or arm64), with ports 80 and 443 open.
 
 **3. Trade:** after the password, Trade UI shows your recovery key once. Write
@@ -143,7 +144,8 @@ curl -fsSL https://raw.githubusercontent.com/razedotbot/trade-ui/main/install.sh
 
 [install.sh](install.sh) needs a Linux server with systemd (x86_64 or arm64),
 the domain's DNS pointing at it, and ports 80 and 443 open. It asks for your
-Raze API key (or takes `--key KEY`, or `RAZE_API_KEY` from the environment),
+Raze API key (or reads it from `--key-file FILE` or `RAZE_API_KEY`: never on
+the command line, where `ps` would show it),
 checks it with the API, and installs everything in `/opt/trade-ui`: Node.js 24,
 the server of the latest release (`raze-trade-ui-server.tar.gz` on the release
 page, checked against `SHA256SUMS.txt`), and [Caddy](https://caddyserver.com),
@@ -155,8 +157,12 @@ the setup link.
   and any other variable from [Configuration](#configuration)), then
   `systemctl restart trade-ui`.
 - Wallets: `/var/lib/trade-ui`. Back it up.
-- Update: run the command again (`--version v0.5.0` pins a release). Settings
-  and wallets stay.
+- Update: run the command again (`--version v0.5.1` pins a release; nothing
+  before v0.5.0). Settings and wallets stay. The restart locks the vault, so
+  automatic orders pause until you unlock it again. If the new version does
+  not start, the script puts the previous one back and starts it.
+- Caddy runs without its admin API (no local account can reconfigure it): after
+  a change to `/etc/trade-ui/Caddyfile`, `systemctl restart trade-ui-caddy`.
 - A web server already on ports 80/443: the script leaves it alone, installs
   Trade UI without its own HTTPS, and prints the `reverse_proxy` block to add.
 - Logs: `journalctl -u trade-ui`, `journalctl -u trade-ui-caddy`.
