@@ -16,7 +16,11 @@
  *     page sets (signed, bound to the visitor's address), comes from the
  *     page's own origin, and counts against a limit per visitor (an IPv6
  *     /64 is one visitor) sized for one person clicking around, and against
- *     a ceiling for all visitors together.
+ *     a ceiling for all visitors together. Only the page sets the cookie;
+ *     the page's calls renew it. A WebSocket closes when its session ends,
+ *     carries at most what the busiest page subscribes to (for all of the
+ *     visitor's sockets together), and the `wallet` channel only for the
+ *     tracker's wallets.
  */
 import crypto from "node:crypto";
 import net from "node:net";
@@ -96,7 +100,7 @@ export function visitorKey(address) {
  * the expiry and the visitor key, with a secret derived from the server's API
  * key (stable across restarts, never sent anywhere).
  */
-function sessions({ apiKey, basePath, secure, ttlMs, now }) {
+function sessions({ apiKey, basePath, secure, ttlMs, now, onIssue }) {
   const secret = crypto.createHash("sha256").update(`trade-ui demo session\0${apiKey || crypto.randomBytes(32).toString("hex")}`).digest();
   const sign = (exp, key) => crypto.createHmac("sha256", secret).update(`${exp}.${key}`).digest("base64url");
   const read = (req) => {
@@ -123,14 +127,15 @@ function sessions({ apiKey, basePath, secure, ttlMs, now }) {
     const cookie = `${COOKIE}=${exp}.${sign(exp, key)}; Path=${basePath || "/"}; Max-Age=${Math.floor(ttlMs / 1000)}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
     if (typeof res.appendHeader === "function") res.appendHeader("set-cookie", cookie);
     else res.setHeader("set-cookie", cookie);
+    onIssue(key, exp);
   };
   return {
-    /** Valid for this visitor (renewed once past half its life). */
+    /** Valid for this visitor (renewed once past half its life): its expiry, else 0. */
     check(req, res, key) {
       const exp = expiry(req, key);
-      if (!exp) return false;
+      if (!exp) return 0;
       if (res && exp - now() < ttlMs / 2) issue(res, key);
-      return true;
+      return exp;
     },
     issue,
   };
@@ -207,11 +212,19 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
   // The demo's own empty event stream (nothing upstream): room for a few tabs
   // and for the stream of the page before, which can take a moment to close.
   const eventStreams = counters(6, limits.socketsTotal);
+  // Each visitor's open WebSockets ({ exp, end }) and its subscriptions on them all.
+  const live = new Map();
+  const subscribed = new Map();
+  // Per visitor, the sockets with subscriptions waiting for room.
+  const waiting = new Map();
   const session = sessions({
     apiKey: config.apiKey, basePath: config.basePath, secure: String(config.publicUrl || "").startsWith("https:"),
     ttlMs: limits.sessionMinutes * 60_000, now,
+    // A renewed session (a valid cookie, renewed by the page's calls) keeps the visitor's sockets open.
+    onIssue: (key, exp) => { for (const s of live.get(key) ?? []) s.exp = Math.max(s.exp, exp); },
   });
   const tracked = parseDemoTracked(config.demoTracked);
+  const trackedAddresses = new Set(tracked.map((t) => t.address));
   const catalogs = new Map();
 
   let refusedLogged = 0;
@@ -249,6 +262,11 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       sendError(res, 403, "demo_session", "Open the demo page first (its session ended)");
       return true;
     }
+    return refuseRate(res, key, cost);
+  }
+
+  /** The visitor's limit, then everyone's. Answers and returns true when refused. */
+  function refuseRate(res, key, cost = 1) {
     if (!perVisitor(key, cost)) {
       sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
       return true;
@@ -261,8 +279,8 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
   }
 
   /**
-   * A page of the demo (a navigation, not a call): it sets the session
-   * cookie the calls need.
+   * A page of the demo (a navigation, not a call): the only place a session
+   * starts. The page's calls renew it while they come.
    */
   function page(req, res) {
     const dest = req.headers["sec-fetch-dest"];
@@ -311,11 +329,15 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     if (!ours) return false;
     const get = method === "GET" || method === "HEAD";
     if (get && pathname === "/api/auth/status") {
-      // What the page asks first, and every few minutes: it renews the session.
+      // What the page asks first, and every few minutes: it renews a session
+      // the page started, and never starts one (\`session\` says which).
       if (!sameOrigin(req)) return sendError(res, 403, "cross_site", "The demo answers its own page only"), true;
-      if (!perVisitor(who(req))) return sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little."), true;
-      session.issue(res, who(req));
+      const key = who(req);
+      if (refuseRate(res, key)) return true;
+      const exp = session.check(req, null, key);
+      if (exp) session.issue(res, key);
       sendJson(res, 200, {
+        session: Boolean(exp),
         initialized: true, unlocked: true, recovery: false, apiKeyConfigured: Boolean(config.apiKey),
         retryAfterMs: 0, autoLockMinutes: null, desktop: false, demo: true, version,
       });
@@ -333,7 +355,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     // Quotes, so the swap and trade panels show live routes and prices; they
     // count three times against the visitor's limit, and nothing can build them.
     if (get && (pathname === "/api/swap/quote" || pathname === "/api/evm/quote")) {
-      if (!perVisitor(who(req), 2) || !everyone("all", 2)) return sendError(res, 429, "rate_limited", "Too many quotes: slow down a little."), true;
+      if (refuseRate(res, who(req), 2)) return true;
       const params = new URL(req.url || "/", "http://local").searchParams;
       const quoter = pathname === "/api/swap/quote" ? quotes : evm;
       if (!quoter) return sendError(res, 403, "demo", DEMO_MESSAGE), true;
@@ -416,22 +438,89 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
 
   /**
    * A WebSocket to the API: from the demo's page, with its cookie, one more
-   * for this visitor. → its release, or the status to refuse it with.
+   * for this visitor. It is closed when the visitor's session ends (the page
+   * renews it while it is open, and reconnects with the renewed cookie,
+   * checked again at that upgrade). → its release, or the status to refuse
+   * it with.
+   * @param {import("node:http").IncomingMessage} req
+   * @param {{ end: (data?: any) => void, destroy: () => void }} socket
    */
-  function takeSocket(req) {
+  function takeSocket(req, socket) {
     const key = who(req);
-    if (!sameOrigin(req) || !session.check(req, null, key)) return 403;
+    const exp = sameOrigin(req) ? session.check(req, null, key) : 0;
+    if (!exp) return 403;
     if (!perVisitor(key) || !everyone("all")) return 429;
-    return sockets.take(key) ?? 429;
+    const release = sockets.take(key);
+    if (!release) return 429;
+    const entry = { exp, timer: /** @type {any} */ (null) };
+    const set = live.get(key) ?? new Set();
+    live.set(key, set.add(entry));
+    const due = () => {
+      const left = entry.exp - now();
+      if (left > 0) {
+        entry.timer = setTimeout(due, Math.min(left, 60_000));
+        entry.timer.unref?.();
+        return;
+      }
+      // A close frame (1008, the session ended), then the connection.
+      try { socket.end(Buffer.from([0x88, 0x02, 0x03, 0xf0])); } catch { /* gone */ }
+      setTimeout(() => socket.destroy(), 2000).unref();
+    };
+    due();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      clearTimeout(entry.timer);
+      set.delete(entry);
+      if (!set.size) live.delete(key);
+      release();
+    };
+  }
+
+  /** Whether a `wallet` subscription is one of the tracker's wallets. */
+  function trackedWallet(msg) {
+    const w = String(msg.wallet ?? "");
+    return trackedAddresses.has(/^0x[0-9a-fA-F]{40}$/.test(w) ? w.toLowerCase() : w);
   }
 
   /**
    * Whether a message the browser sends on the API WebSocket may go on: the
-   * channels the UI uses, and at most `limits.subscriptions` at a time.
+   * channels the UI uses (\`wallet\` for the tracker's wallets only), and at
+   * most \`limits.subscriptions\` at a time on all of the visitor's sockets
+   * together. A subscription over that waits (it is sent upstream once the
+   * visitor's other subscriptions make room: a reloaded page's new socket
+   * while the old one is still closing). Its \`attach\` takes the way to send
+   * a waiting frame upstream, its \`release\` gives the socket's back.
+   * @param {import("node:http").IncomingMessage} req
    */
-  function messageFilter() {
+  function messageFilter(req) {
+    const key = who(req);
     const subs = new Set();
-    return (text) => {
+    /** @type {{ id: string, frame: Buffer }[]} */
+    const queue = [];
+    /** @type {((frame: Buffer) => void) | null} */
+    let forward = null;
+    const room = () => (subscribed.get(key) || 0) < limits.subscriptions;
+    const count = (/** @type {number} */ d) => {
+      const n = (subscribed.get(key) || 0) + d;
+      if (n > 0) subscribed.set(key, n); else subscribed.delete(key);
+      // Room again: the waiting ones go once the frame that made it has gone on.
+      if (d < 0 && waiting.has(key)) setImmediate(() => { for (const f of [...(waiting.get(key) ?? [])]) f(); });
+    };
+    const drain = () => {
+      while (queue.length && forward && room()) {
+        const q = /** @type {{ id: string, frame: Buffer }} */ (queue.shift());
+        if (!subs.has(q.id)) { subs.add(q.id); count(1); }
+        forward(q.frame);
+      }
+      if (!queue.length) unwait();
+    };
+    const unwait = () => {
+      const w = waiting.get(key);
+      if (w && w.delete(drain) && !w.size) waiting.delete(key);
+    };
+    const filter = (/** @type {string} */ text, /** @type {Buffer | undefined} */ frame) => {
       let msg;
       try { msg = JSON.parse(text); } catch { return false; }
       if (!msg || typeof msg !== "object" || !WS_OPS.has(msg.op)) return false;
@@ -440,14 +529,44 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
           logRefused(`ws channel ${String(msg.channel).slice(0, 40)}`);
           return false;
         }
+        if (msg.channel === "wallet" && !trackedWallet(msg)) {
+          logRefused("ws wallet outside the tracker");
+          return false;
+        }
         const id = String(msg.id ?? "");
-        if (!subs.has(id) && subs.size >= limits.subscriptions) return false;
-        subs.add(id);
+        if (!subs.has(id)) {
+          if (queue.length || !room()) {
+            if (frame && queue.length < limits.subscriptions && !queue.some((q) => q.id === id)) {
+              queue.push({ id, frame });
+              waiting.set(key, (waiting.get(key) ?? new Set()).add(drain));
+            }
+            return false;
+          }
+          subs.add(id);
+          count(1);
+        }
       } else if (msg.op === "unsubscribe") {
-        subs.delete(String(msg.id ?? ""));
+        const id = String(msg.id ?? "");
+        const at = queue.findIndex((q) => q.id === id);
+        if (at >= 0) {
+          queue.splice(at, 1);
+          if (!queue.length) unwait();
+          return false;
+        }
+        if (subs.delete(id)) count(-1);
       }
       return true;
     };
+    filter.attach = (/** @type {(frame: Buffer) => void} */ send) => { forward = send; drain(); };
+    filter.release = () => {
+      forward = null;
+      queue.length = 0;
+      unwait();
+      const n = subs.size;
+      subs.clear();
+      if (n) count(-n);
+    };
+    return filter;
   }
 
   return { api, page, refuseProxy, takeSocket, messageFilter, get sockets() { return sockets.total; }, get visitors() { return perVisitor.size; } };

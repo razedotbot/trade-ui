@@ -156,14 +156,16 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
       globalBurst: int(env.TRADE_UI_DEMO_GLOBAL_BURST, 200),
       // Visitors tracked at once (an IPv6 /64 is one).
       visitors: int(env.TRADE_UI_DEMO_VISITORS, 20_000),
-      sessionMinutes: int(env.TRADE_UI_DEMO_SESSION_MINUTES, 15),
+      sessionMinutes: num(env.TRADE_UI_DEMO_SESSION_MINUTES, 15),
       // A page uses one socket; the one of the page before can take a moment to close.
       sockets: int(env.TRADE_UI_DEMO_SOCKETS, 3),
       socketsTotal: int(env.TRADE_UI_DEMO_SOCKETS_TOTAL, 200),
       // SSE fallback streams: the UI opens at most 2, and the proxy shares 12.
       streams: int(env.TRADE_UI_DEMO_STREAMS, 2),
       streamsTotal: int(env.TRADE_UI_DEMO_STREAMS_TOTAL, 12),
-      subscriptions: int(env.TRADE_UI_DEMO_SUBSCRIPTIONS, 120),
+      // WebSocket subscriptions per visitor, on all its sockets together: the
+      // busiest page (the trenches, the home page) opens 67 at most, at any size.
+      subscriptions: int(env.TRADE_UI_DEMO_SUBSCRIPTIONS, 80),
     },
   };
 }

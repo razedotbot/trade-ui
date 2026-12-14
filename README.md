@@ -224,9 +224,11 @@ invites people to get Trade UI and a key instead. Raze runs one at
 The API key stays on the server as always, and the proxies carry only what the
 UI reads: `GET` on the API paths it uses, the WebSocket channels it subscribes
 to, quotes, and no RPC. So that the demo is not a free API, every call needs
-the short-lived cookie the demo's page sets, must come from that page, and
-counts against a limit per visitor (an address from the reverse proxy's
-`X-Forwarded-For`; an IPv6 /64 is one visitor) and one for all visitors:
+the short-lived cookie the demo's page sets (only the page starts a session;
+its calls renew it), must come from that page, and counts against a limit per
+visitor (an address from the reverse proxy's `X-Forwarded-For`; an IPv6 /64 is
+one visitor) and one for all visitors. A WebSocket closes when its session
+ends, and carries the `wallet` channel only for the tracker's wallets:
 
 | Variable | Default | |
 |---|---|---|
@@ -238,7 +240,7 @@ counts against a limit per visitor (an address from the reverse proxy's
 | `TRADE_UI_DEMO_SESSION_MINUTES` | 15 | life of the page's session cookie (the page renews it) |
 | `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 3, 2 | WebSockets and event streams of the API open per visitor |
 | `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 200, 12 | the same, all visitors together |
-| `TRADE_UI_DEMO_SUBSCRIPTIONS` | 120 | channels per WebSocket |
+| `TRADE_UI_DEMO_SUBSCRIPTIONS` | 80 | WebSocket subscriptions per visitor, on all its sockets (the busiest page opens 67) |
 
 Under a path of another site (`https://example.com/demo`), build and run with
 the same `TRADE_UI_BASE_PATH`:

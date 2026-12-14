@@ -207,7 +207,7 @@ async function openWs(p, ip, { cookie } = {}) {
   });
 }
 
-test("the API WebSocket: the UI's channels only, a few subscriptions and sockets per visitor", async () => {
+test("the API WebSocket: the UI's channels only, a few subscriptions per visitor on all its sockets, a few sockets", async () => {
   upSeen = [];
   const ip = "203.0.113.7";
   const ws = await openWs("/demo/api/ws?channel=wallet&wallet=x", ip);
@@ -223,14 +223,30 @@ test("the API WebSocket: the UI's channels only, a few subscriptions and sockets
   await new Promise((r) => setTimeout(r, 200));
   const seen = [];
   frameFilter((t) => { seen.push(JSON.parse(t)); return true; }, () => {}, () => assert.fail("bad frame"))(Buffer.concat(upSeen));
-  // firehose: not a channel of the UI; 4: over the cap of 2; the query's subscription is not passed on.
-  assert.deepEqual(seen.map((m) => `${m.op}:${m.id}`), ["subscribe:1", "subscribe:3", "unsubscribe:1", "subscribe:5"]);
+  // firehose: not a channel of the UI; 4: over the cap of 2, it waits for room, which
+  // the unsubscription of 1 makes; 5 waits behind it. The query's subscription is not passed on.
+  assert.deepEqual(seen.map((m) => `${m.op}:${m.id}`), ["subscribe:1", "subscribe:3", "unsubscribe:1", "subscribe:4"]);
   // Browsers offer compression: the upstream is never asked for it, so frames stay readable.
   assert.ok(upHeaders.length > 0 && upHeaders.every((h) => !("sec-websocket-extensions" in h)));
   // Two sockets per visitor in this config: the third is refused, another visitor is not.
   const second = await openWs("/demo/api/ws", ip);
   await assert.rejects(openWs("/demo/api/ws", ip), /429/);
   const other = await openWs("/demo/api/ws", "203.0.113.8");
+  // The cap is the visitor's, not the socket's: the second socket gets no more
+  // until the first one closes (a reloaded page's socket while the old one closes).
+  upSeen = [];
+  second.write(frame(JSON.stringify({ op: "subscribe", id: "6", channel: "prices" })));
+  other.write(frame(JSON.stringify({ op: "subscribe", id: "7", channel: "prices" })));
+  await new Promise((r) => setTimeout(r, 150));
+  const ids = () => {
+    const out = [];
+    frameFilter((t) => { out.push(JSON.parse(t).id); return true; }, () => {}, () => assert.fail("bad frame"))(Buffer.concat(upSeen));
+    return out;
+  };
+  assert.deepEqual(ids(), ["7"], "the visitor's two are on its first socket");
+  ws.destroy();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(ids().sort(), ["6", "7"], "the first socket closed: the second's subscription goes on");
   // The RPC's socket is not in the demo.
   await assert.rejects(openWs("/demo/api/solana/ws", "203.0.113.9"), /403/);
   for (const s of [ws, second, other]) s.destroy();
@@ -250,11 +266,18 @@ test("a script without the page's cookie gets nothing: no proxy, no API route, n
   const [name, value] = theirs.split("=");
   const [, sig] = value.split(".");
   assert.equal((await call("/demo/api/raze/prices", { ip: "203.0.113.21", cookie: `${name}=${Date.now() + 864e5}.${sig}` })).status, 403);
-  // The page sets it, and so does the auth status the page asks for (which needs none).
+  // Only the page starts a session: the auth status answers without a cookie
+  // (\`session: false\`, so the page loads again) and sets none.
   const st = await call("/demo/api/auth/status", { ip: "203.0.113.22", cookie: null });
   assert.equal(st.status, 200);
-  const fresh = (st.headers.get("set-cookie") || "").split(";")[0];
-  assert.match(st.headers.get("set-cookie") || "", /HttpOnly; SameSite=Strict/);
+  assert.equal((await st.json()).session, false);
+  assert.equal(st.headers.get("set-cookie"), null, "no cookie from a bare GET of the auth status");
+  // With the page's cookie it renews it.
+  const own = await pageCookie("203.0.113.22");
+  const renewed = await call("/demo/api/auth/status", { ip: "203.0.113.22", cookie: own });
+  assert.equal((await renewed.json()).session, true);
+  assert.match(renewed.headers.get("set-cookie") || "", /HttpOnly; SameSite=Strict/);
+  const fresh = (renewed.headers.get("set-cookie") || "").split(";")[0];
   assert.equal(await (await call("/demo/api/raze/prices", { ip: "203.0.113.22", cookie: fresh })).text(), "next gated");
   // Static files and the like get no cookie: only pages do.
   const asset = await fetch(`${base}/demo/_next/static/x.js`, { headers: { "x-forwarded-for": ip, "sec-fetch-dest": "script" } });
@@ -285,8 +308,8 @@ test("an IPv6 /64 is one visitor: rotating addresses inside it does not raise th
 });
 
 /** createDemo alone, with its own limits; fake requests and responses. */
-function bareDemo(limits) {
-  const config = loadConfig({ root: dir, argv: [], env: { RAZE_API_KEY: "k", TRADE_UI_DATA_DIR: dir, TRADE_UI_DEMO: "1", TRADE_UI_BASE_PATH: "/demo" } });
+function bareDemo(limits, { tracked = "" } = {}) {
+  const config = loadConfig({ root: dir, argv: [], env: { RAZE_API_KEY: "k", TRADE_UI_DATA_DIR: dir, TRADE_UI_DEMO: "1", TRADE_UI_BASE_PATH: "/demo", TRADE_UI_DEMO_TRACKED: tracked } });
   const demo = createDemo({ config: { ...config, demoLimits: { ...config.demoLimits, ...limits } }, version: "t", launch: { catalog: async () => ({}) } });
   const res = () => {
     const r = { status: 0, headers: {}, closers: [], body: "" };
@@ -327,6 +350,56 @@ test("a ceiling for every visitor together, and a cap on how many visitors are t
   }
   assert.deepEqual(seen, [200, 200, 200, 429, 429], "a fourth visitor while three are in use");
   assert.equal(v.demo.visitors, 3);
+});
+
+test("the API WebSocket: \`wallet\` only for the tracker's wallets, every subscription counted for the visitor", () => {
+  const d = bareDemo({ subscriptions: 3 }, { tracked: "Big:sol:So1aAddr,Bot:base:0xABC0000000000000000000000000000000000001" });
+  const ask = d.visitor("198.51.100.60");
+  const f1 = d.demo.messageFilter(ask());
+  const f2 = d.demo.messageFilter(ask());
+  const sub = (f, id, extra) => f(JSON.stringify({ op: "subscribe", id, ...extra }), Buffer.from(id));
+  assert.equal(sub(f1, "w1", { channel: "wallet", chain: "sol", wallet: "So1aAddr" }), true);
+  assert.equal(sub(f1, "w2", { channel: "wallet", chain: "base", wallet: "0xabc0000000000000000000000000000000000001", balances: true }), true);
+  assert.equal(sub(f1, "w3", { channel: "wallet", chain: "sol", wallet: "SomeoneElse111" }), false, "a wallet the tracker does not show");
+  assert.equal(sub(f1, "w4", { channel: "wallet", chain: "sol" }), false);
+  assert.equal(sub(f2, "p1", { channel: "prices" }), true);
+  assert.equal(sub(f2, "p2", { channel: "trending", chain: "sol" }), false, "3 for the visitor, on its two sockets");
+  assert.equal(sub(f1, "t1", { channel: "trades", chain: "sol", token: "x" }), false);
+  // Another visitor is not affected.
+  assert.equal(sub(d.demo.messageFilter(d.visitor("198.51.100.61")()), "p1", { channel: "prices" }), true);
+});
+
+test("a demo WebSocket closes when its session ends; a renewed session keeps it open", async () => {
+  // A session of 0.3 s.
+  const d = bareDemo({ sessionMinutes: 0.005 });
+  const sock = () => {
+    const s = { ended: null, destroyed: false };
+    s.end = (b) => { s.ended = b; };
+    s.destroy = () => { s.destroyed = true; };
+    return s;
+  };
+  const ask = d.visitor("198.51.100.70");
+  const a = sock();
+  const release = d.demo.takeSocket(ask(), a);
+  assert.equal(typeof release, "function");
+  const b = sock();
+  const ask2 = d.visitor("198.51.100.71");
+  const release2 = d.demo.takeSocket(ask2(), b);
+  // Visitor 2's page renews its session (its auth status, every few minutes).
+  await new Promise((r) => setTimeout(r, 200));
+  const st = d.res();
+  await d.demo.api(ask2(), st, "/api/auth/status");
+  assert.equal(JSON.parse(st.body).session, true);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(a.ended, "the session ended: the socket got a close frame");
+  assert.equal(a.ended.readUInt16BE(2), 1008);
+  assert.equal(b.ended, null, "renewed: still open");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(b.ended, "and closed once the renewed session ended too");
+  release();
+  release2();
+  // The cookie is checked again at the reconnection: an ended one gets no socket.
+  assert.equal(d.demo.takeSocket(ask(), sock()), 403);
 });
 
 test("two SSE streams per visitor by default (the proxy shares 12 upstream)", () => {

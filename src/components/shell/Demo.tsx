@@ -23,17 +23,40 @@ function isOurApi(input: RequestInfo | URL): boolean {
 /** How often the page renews its demo session (the server's lasts 15 minutes). */
 const RENEW_MS = 4 * 60_000;
 
+/** How soon after a reload for an ended session another may come. */
+const RELOAD_GAP_MS = 60_000;
+
+/**
+ * A new session, which only the page can start: load it again (at most once
+ * a minute, so a browser that keeps no cookie does not reload forever).
+ */
+function reloadForSession(): void {
+  try {
+    const last = Number(sessionStorage.getItem("raze.demoReload") || 0);
+    if (Date.now() - last < RELOAD_GAP_MS) return;
+    sessionStorage.setItem("raze.demoReload", String(Date.now()));
+  } catch {
+    return;
+  }
+  window.location.reload();
+}
+
 /**
  * Any `demo` refusal from the server, whoever made the call, opens the
- * invitation. A call refused for an ended session (`demo_session`: the tab
- * slept, the server restarted) renews it and goes again, once.
+ * invitation. The session renews every few minutes while the page is open;
+ * a call refused because it ended anyway (`demo_session`: the tab slept, the
+ * computer was off) loads the page again, which starts a new one.
  */
 function useDemoRefusals() {
   useEffect(() => {
     type Wrapped = typeof fetch & { __tradeUiDemo?: true };
     const current = window.fetch as Wrapped & { __original?: typeof fetch };
     const original = current.__original ?? current;
-    const renew = () => original(withBasePath("/api/auth/status"), { cache: "no-store" }).catch(() => null);
+    // Renews the session the page started; one that ended takes the page again.
+    const renew = () => original(withBasePath("/api/auth/status"), { cache: "no-store" })
+      .then((r) => r.json())
+      .then((s: { session?: boolean }) => { if (s?.session === false) reloadForSession(); })
+      .catch(() => null);
     const wrapped: Wrapped & { __original?: typeof fetch } = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const res = await original(input, init);
@@ -41,10 +64,7 @@ function useDemoRefusals() {
         const code = await res.clone().json()
           .then((j: { error?: { code?: string } }) => j?.error?.code ?? null)
           .catch(() => null);
-        if (code === "demo_session" && !(input instanceof Request)) {
-          await renew();
-          return original(input, init);
-        }
+        if (code === "demo_session") reloadForSession();
         if (code === "demo" && (init?.method ?? "GET").toUpperCase() !== "GET") demoBlocked();
         return res;
       },

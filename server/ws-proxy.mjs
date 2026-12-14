@@ -93,9 +93,14 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
     socket.on("error", destroyBoth);
     upSocket.on("close", () => { try { socket.end(); } catch { /* ignore */ } });
     socket.on("close", () => { try { upSocket.end(); } catch { /* ignore */ } });
+    // The browser's side gone (the server's sockets stay half open): end ours,
+    // so the socket closes now and not when the upstream next writes or pings.
+    socket.on("end", () => { try { socket.end(); } catch { /* ignore */ } });
     upSocket.pipe(socket);
     if (clientFilter) {
       const filter = frameFilter(clientFilter, (buf) => upSocket.write(buf), destroyBoth);
+      // A filter that holds frames back (the demo's) sends them through here later.
+      clientFilter.attach?.((buf) => { if (!upSocket.destroyed) upSocket.write(buf); });
       if (head && head.length) filter(head);
       socket.on("data", filter);
     } else socket.pipe(upSocket);
@@ -105,7 +110,7 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
 
 /**
  * The browser's WebSocket frames, checked one by one: a text message goes on
- * only when `accept(text)` says so (it is dropped otherwise); control frames
+ * only when `accept(text, frame)` says so (it is dropped otherwise); control frames
  * go on as they are. Browsers mask and do not fragment the small JSON messages
  * the UI sends: a fragmented or oversized frame ends the connection.
  */
@@ -141,7 +146,7 @@ export function frameFilter(accept, forward, fail, maxFrame = 64 * 1024) {
         const mask = frame.subarray(at, at + 4);
         const payload = Buffer.from(frame.subarray(at + 4));
         for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
-        if (!accept(payload.toString("utf8"))) continue;
+        if (!accept(payload.toString("utf8"), Buffer.from(frame))) continue;
       }
       forward(Buffer.from(frame));
     }

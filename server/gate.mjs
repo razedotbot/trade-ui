@@ -119,13 +119,15 @@ export function createGate({ config, auth, api, next, secret, media, demo = null
     if (pathname === "/api/ws" || pathname === "/api/solana/ws") {
       if (!hostAllowed(config, req.headers.host) || !originOk(req)) return rejectUpgrade(socket, 403, "Forbidden");
       if (demo) {
-        // The market data only, a few sockets per visitor, the UI's channels.
+        // The market data only, a few sockets per visitor, the UI's channels,
+        // until the visitor's session ends.
         if (pathname !== "/api/ws") return rejectUpgrade(socket, 403, "Forbidden");
-        const release = demo.takeSocket(req);
+        const release = demo.takeSocket(req, socket);
         if (typeof release !== "function") return rejectUpgrade(socket, release, release === 403 ? "Forbidden" : "Too Many Requests");
-        socket.once("close", release);
+        const filter = demo.messageFilter(req);
+        socket.once("close", () => { release(); filter.release(); });
         track(socket);
-        proxyApiWs(config, req, socket, head, track, () => true, demo.messageFilter());
+        proxyApiWs(config, req, socket, head, track, () => true, filter);
         return;
       }
       const token = auth.sessionOf(req);

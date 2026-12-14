@@ -276,14 +276,20 @@ UI's channels, a capped number of subscriptions, no subscriptions in the URL),
 quotes and token decimals; never the RPC proxies. So that the demo is no
 free API, a call through it is no better than browsing:
 - it needs the session cookie the demo's own page sets: HttpOnly, SameSite
-  Strict, 15 minutes (the page renews it), signed with a secret derived from
-  the API key and bound to the visitor;
+  Strict, 15 minutes, signed with a secret derived from the API key and bound
+  to the visitor. Only loading the page starts a session: the auth status the
+  page asks for every few minutes renews a valid one and starts none;
 - it must come from that page (`Sec-Fetch-Site` and `Origin`, when sent,
   name the demo's own origin);
 - each visitor gets about what one person clicking around needs: 2 requests
   a second with a burst of 60 (quotes count 3), 3 WebSockets (a page uses
   one) and 2 of the API's event streams. An IPv6 visitor is its /64, so rotating addresses inside it does
   not help;
+- the API WebSocket is checked at each upgrade and closed when the visitor's
+  session ends (the page renews the session while it is open, and reconnects
+  with the renewed cookie). Its subscriptions are capped per visitor, on all
+  its sockets together, at about what the busiest page opens (80), and the
+  `wallet` channel carries only the tracker's wallets;
 - all visitors together get a ceiling (50 requests a second, bursts of 200),
   and the table of visitors is capped (20,000), so address rotation cannot
   grow it.
