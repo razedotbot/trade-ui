@@ -173,7 +173,12 @@ closing the tab does not stop them.
   unfilled (refused, failed on chain, expired) count: after three the order
   is marked failed. A Solana transaction counts as expired only 150 blocks
   past its last valid block height, as seen by a node that has reached that
-  height. An EVM transaction with no receipt after two minutes, or a Solana
+  height, and only where an empty status proves it never landed: within 250
+  slots of a slot read just before it was sent (the node's status cache
+  still covers it), or once the RPC shows it keeps the history of those
+  slots (its ledger reaches back to the send, and one status call finds a
+  transaction of the first block after it but not ours). Otherwise it is
+  marked *check tx*. An EVM transaction with no receipt after two minutes, or a Solana
   one without a known expiry and not seen after three, is marked *check tx*:
   it may still land, so it is never retried by itself; arming it again asks
   you to check the explorer first.
@@ -182,16 +187,22 @@ closing the tab does not stop them.
   on it. A retry signs the new swap on that nonce (approvals the new build
   still needs go just before it) or not at all, raising the fee by a quarter
   so it replaces a swap still in the pool; so at most one of them can be
-  mined. Whether one of them landed, or another transaction took the nonce,
-  is decided by one rule wherever it comes up (a send that answered an
-  error, a swap without a receipt, a retry, an order armed again by hand, a
-  restart): the server reads, in one batch from one node, the block number,
-  the wallet's mined count, then the receipt of every swap in the pin. One
-  of them mined fills the order. The nonce counts as taken by someone else
-  only when it is used and none of them is on chain on a read at least five
-  blocks after the nonce was first seen used. Anything less certain (fewer
-  blocks, an RPC that cannot answer one batch) leaves the order *check tx*
-  with its pin, never armed again without it.
+  mined. When the approvals no longer fit before the pinned nonce (an
+  earlier approval was mined and the router asks for one again), only the
+  approvals are sent, from the pinned nonce on: once the first is mined it
+  has used that nonce, so no earlier swap can land, and the order trades
+  afresh. Whether one of its swaps landed, or another transaction took the
+  nonce, is decided by one rule wherever it comes up (a send that answered
+  an error, a swap without a receipt, a retry, an order armed again by hand,
+  a restart): the server reads the block number, the wallet's mined count,
+  then the receipt of every swap in the pin. One of them mined fills the
+  order. A used nonce with no receipt is never read as taken: the server
+  finds the block where the wallet's nonce count passes the pinned nonce
+  and reads that block's own transaction on it. One of the order's swaps:
+  its receipt decides. Another transaction: the nonce counts as taken once
+  the node is five blocks past that block. Anything less certain (a block or
+  count the node cannot serve, a receipt not readable yet) leaves the order
+  *check tx* with its pin, never armed again without it.
 - **Sizes.** A limit buy spends a fixed amount of the chain's coin. A sell
   sells a share of the position, read from the chain when it fires: the
   levels placed together for a wallet share one position, so 50% then 50%
@@ -212,6 +223,19 @@ closing the tab does not stop them.
 - Placing, cancelling and reading orders, alerts and tracked wallets needs a
   session like every other route; the server checks every field (chain,
   token, wallets of the chain's family, amounts, shares, slippage).
+
+- **What the order engine trusts.** Two things it does not check:
+  - *The router's last valid block height for Solana.* Expiry is counted
+    from the `lastValidBlockHeight` the router returns with the build, not
+    read from the transaction's blockhash. The 150-block margin covers a
+    small error; a router that returned one far too low could make a
+    transaction that can still land count as expired.
+  - *A JSON-RPC batch is answered by one node.* The nonce count and the
+    receipts are read in one batch so that they agree. If a load balancer
+    splits it, the reads can disagree: then a swap may be read late, but
+    never as beaten by another transaction, which is proven only from the
+    block that used the nonce. EVM orders need an RPC that answers batches;
+    the server checks each one when it starts (Settings → Connection).
 
 ## What protects the server
 
