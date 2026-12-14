@@ -148,6 +148,9 @@ function sessions({ apiKey, basePath, secure, ttlMs, now, onIssue }) {
 }
 const COOKIE = "tui_demo";
 
+/** A subscription's id as the UI sends it: a string, not empty, not long. */
+const validId = (id) => typeof id === "string" && id.length > 0 && id.length <= 256;
+
 /** Open things per key (sockets, streams), with a ceiling each and in all. */
 function counters(perKey, total) {
   const map = new Map();
@@ -544,7 +547,10 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
           logRefused("ws wallet outside the tracker");
           return false;
         }
-        const id = String(msg.id ?? "");
+        // The UI always names its subscription; one without a string id gets
+        // an id of the API's own, which this count could not tell apart.
+        if (!validId(msg.id)) return false;
+        const id = msg.id;
         if (!subs.has(id)) {
           if (queue.length || !room()) {
             if (frame && queue.length < limits.subscriptions && !queue.some((q) => q.id === id)) {
@@ -557,7 +563,8 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
           count(1);
         }
       } else if (msg.op === "unsubscribe") {
-        const id = String(msg.id ?? "");
+        if (!validId(msg.id)) return false;
+        const id = msg.id;
         const at = queue.findIndex((q) => q.id === id);
         if (at >= 0) {
           queue.splice(at, 1);

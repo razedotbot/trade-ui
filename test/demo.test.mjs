@@ -384,6 +384,24 @@ test("the API WebSocket: \`wallet\` only for the tracker's wallets, every subscr
   assert.equal(sub(d.demo.messageFilter(d.visitor("198.51.100.61")()), "p1", { channel: "prices" }), true);
 });
 
+test("the API WebSocket: a subscription needs a string id, so each one is counted", () => {
+  const d = bareDemo({ subscriptions: 3 });
+  const ask = d.visitor("198.51.100.65");
+  for (const extra of [{}, { id: null }, { id: true }, { id: {} }, { id: [] }, { id: 7 }, { id: "" }, { id: "x".repeat(257) }]) {
+    const f = d.demo.messageFilter(ask());
+    let passed = 0;
+    for (let i = 0; i < 10; i++) if (f(JSON.stringify({ op: "subscribe", channel: "prices", ...extra }), Buffer.from("x"))) passed++;
+    assert.equal(passed, 0, JSON.stringify(extra));
+    f.release();
+  }
+  const f = d.demo.messageFilter(ask());
+  let passed = 0;
+  for (let i = 0; i < 10; i++) if (f(JSON.stringify({ op: "subscribe", id: `p${i}`, channel: "prices" }), Buffer.from("x"))) passed++;
+  assert.equal(passed, 3, "distinct string ids stop at the cap");
+  assert.equal(f(JSON.stringify({ op: "unsubscribe" })), false);
+  assert.equal(f(JSON.stringify({ op: "unsubscribe", id: "p0" })), true);
+});
+
 test("a demo WebSocket closes when its session ends; a renewed session keeps it open", async () => {
   // A session of 0.3 s.
   const d = bareDemo({ sessionMinutes: 0.005 });
