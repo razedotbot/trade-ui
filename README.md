@@ -211,16 +211,21 @@ invites people to get Trade UI and a key instead. Raze runs one at
 
 The API key stays on the server as always, and the proxies carry only what the
 UI reads: `GET` on the API paths it uses, the WebSocket channels it subscribes
-to, quotes, and no RPC. Each visitor address (the reverse proxy's
-`X-Forwarded-For`) gets a limit, so the demo is not a free API:
+to, quotes, and no RPC. So that the demo is not a free API, every call needs
+the short-lived cookie the demo's page sets, must come from that page, and
+counts against a limit per visitor (an address from the reverse proxy's
+`X-Forwarded-For`; an IPv6 /64 is one visitor) and one for all visitors:
 
 | Variable | Default | |
 |---|---|---|
 | `TRADE_UI_DEMO` | — | `1`: demo mode |
 | `TRADE_UI_DEMO_TRACKED` | — | the tracker's wallets, `label:chain[\|chain]:address`, comma-separated |
-| `TRADE_UI_DEMO_RPS`, `TRADE_UI_DEMO_BURST` | 10, 120 | requests a second per visitor, and the burst |
-| `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 4, 8 | WebSockets and event streams open per visitor |
-| `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 400, 800 | the same, all visitors together |
+| `TRADE_UI_DEMO_RPS`, `TRADE_UI_DEMO_BURST` | 2, 60 | requests a second per visitor, and the burst (one person browsing) |
+| `TRADE_UI_DEMO_GLOBAL_RPS`, `TRADE_UI_DEMO_GLOBAL_BURST` | 50, 200 | the same, all visitors together |
+| `TRADE_UI_DEMO_VISITORS` | 20000 | visitors tracked at once |
+| `TRADE_UI_DEMO_SESSION_MINUTES` | 15 | life of the page's session cookie (the page renews it) |
+| `TRADE_UI_DEMO_SOCKETS`, `TRADE_UI_DEMO_STREAMS` | 2, 2 | WebSockets and event streams open per visitor |
+| `TRADE_UI_DEMO_SOCKETS_TOTAL`, `TRADE_UI_DEMO_STREAMS_TOTAL` | 200, 12 | the same, all visitors together |
 | `TRADE_UI_DEMO_SUBSCRIPTIONS` | 120 | channels per WebSocket |
 
 Under a path of another site (`https://example.com/demo`), build and run with

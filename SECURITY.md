@@ -273,14 +273,28 @@ keys, place orders, set alerts, follow wallets or launch answer `403 demo`
 carry `GET` on the API paths the UI reads, the API WebSocket with the browser's
 frames checked one by one (only `subscribe`, `unsubscribe` and `ping` on the
 UI's channels, a capped number of subscriptions, no subscriptions in the URL),
-quotes and token decimals; never the RPC proxies. Each visitor address gets a
-request rate and a number of open sockets and streams, and all visitors
-together a ceiling. The address is the last `X-Forwarded-For` entry from a
-reverse proxy on the same machine: a client cannot forge it, so it is only as
-good as that proxy (behind Cloudflare, the proxy must take the visitor's
-address from `CF-Connecting-IP` only for Cloudflare's ranges, as Caddy's
-`trusted_proxies` does). The key itself never reaches the browser; what a
-visitor can do with the demo is read market data at a limited rate.
+quotes and token decimals; never the RPC proxies. So that the demo is no
+free API, a call through it is no better than browsing:
+- it needs the session cookie the demo's own page sets: HttpOnly, SameSite
+  Strict, 15 minutes (the page renews it), signed with a secret derived from
+  the API key and bound to the visitor;
+- it must come from that page (`Sec-Fetch-Site` and `Origin`, when sent,
+  name the demo's own origin);
+- each visitor gets about what one person clicking around needs: 2 requests
+  a second with a burst of 60 (quotes count 3), 2 WebSockets and 2 event
+  streams. An IPv6 visitor is its /64, so rotating addresses inside it does
+  not help;
+- all visitors together get a ceiling (50 requests a second, bursts of 200),
+  and the table of visitors is capped (20,000), so address rotation cannot
+  grow it.
+
+The visitor's address is the last `X-Forwarded-For` entry from a reverse
+proxy on the same machine: a client cannot forge it, so it is only as good
+as that proxy (behind Cloudflare, the proxy must take the visitor's address
+from `CF-Connecting-IP` only for Cloudflare's ranges, as Caddy's
+`trusted_proxies` does). The key itself never reaches the browser. A script
+can still read market data, as slowly as a person browsing, and the demo
+key's own limit at the API stays the last ceiling.
 
 ## What you are responsible for
 

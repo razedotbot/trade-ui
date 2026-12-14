@@ -113,6 +113,10 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
     const n = Number(v);
     return Number.isInteger(n) && n > 0 ? n : d;
   };
+  const num = (v, d) => {
+    const n = Number(v);
+    return v != null && v !== "" && Number.isFinite(n) && n > 0 ? n : d;
+  };
 
   const priorityMax = Number(env.SWAP_PRIORITY_MAX_LAMPORTS || 500_000);
   const slipCap = Number(env.SWAP_MAX_SLIPPAGE_BPS || 5000);
@@ -143,12 +147,21 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
     demo: env.TRADE_UI_DEMO === "1",
     demoTracked: String(env.TRADE_UI_DEMO_TRACKED || ""),
     demoLimits: {
-      rps: int(env.TRADE_UI_DEMO_RPS, 10),
-      burst: int(env.TRADE_UI_DEMO_BURST, 120),
-      sockets: int(env.TRADE_UI_DEMO_SOCKETS, 4),
-      socketsTotal: int(env.TRADE_UI_DEMO_SOCKETS_TOTAL, 400),
-      streams: int(env.TRADE_UI_DEMO_STREAMS, 8),
-      streamsTotal: int(env.TRADE_UI_DEMO_STREAMS_TOTAL, 800),
+      // One person clicking around makes at most ~8 calls a second, ~32 in
+      // ten seconds, ~100 a minute (measured); a script gets no more.
+      rps: num(env.TRADE_UI_DEMO_RPS, 2),
+      burst: int(env.TRADE_UI_DEMO_BURST, 60),
+      // Every visitor together (the demo key has its own ceiling above this).
+      globalRps: num(env.TRADE_UI_DEMO_GLOBAL_RPS, 50),
+      globalBurst: int(env.TRADE_UI_DEMO_GLOBAL_BURST, 200),
+      // Visitors tracked at once (an IPv6 /64 is one).
+      visitors: int(env.TRADE_UI_DEMO_VISITORS, 20_000),
+      sessionMinutes: int(env.TRADE_UI_DEMO_SESSION_MINUTES, 15),
+      sockets: int(env.TRADE_UI_DEMO_SOCKETS, 2),
+      socketsTotal: int(env.TRADE_UI_DEMO_SOCKETS_TOTAL, 200),
+      // SSE fallback streams: the UI opens at most 2, and the proxy shares 12.
+      streams: int(env.TRADE_UI_DEMO_STREAMS, 2),
+      streamsTotal: int(env.TRADE_UI_DEMO_STREAMS_TOTAL, 12),
       subscriptions: int(env.TRADE_UI_DEMO_SUBSCRIPTIONS, 120),
     },
   };

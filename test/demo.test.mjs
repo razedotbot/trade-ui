@@ -16,7 +16,7 @@ import { loadConfig } from "../server/config.mjs";
 import { createGate, GATE_HEADER } from "../server/gate.mjs";
 import { Auth } from "../server/auth.mjs";
 import { Vault } from "../server/vault.mjs";
-import { createDemo, parseDemoTracked } from "../server/demo.mjs";
+import { createDemo, parseDemoTracked, visitorKey } from "../server/demo.mjs";
 import { frameFilter } from "../server/ws-proxy.mjs";
 
 const SECRET = "gate-secret-for-tests";
@@ -74,9 +74,24 @@ after(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-/** A request from its own visitor address (the proxy's X-Forwarded-For). */
-function call(p, { method = "GET", ip = "203.0.113.1", body } = {}) {
-  const headers = { "x-forwarded-for": ip };
+/** The session cookie a visitor gets by opening a page of the demo. */
+const cookies = new Map();
+async function pageCookie(ip) {
+  if (cookies.has(ip)) return cookies.get(ip);
+  const r = await fetch(`${base}/demo/trenches`, { headers: { "x-forwarded-for": ip, "sec-fetch-dest": "document", accept: "text/html" } });
+  const c = (r.headers.get("set-cookie") || "").split(";")[0];
+  cookies.set(ip, c);
+  return c;
+}
+
+/**
+ * A request from its own visitor address (the proxy's X-Forwarded-For), with
+ * the cookie its page gave it (`cookie: null`: none), from the page's origin.
+ */
+async function call(p, { method = "GET", ip = "203.0.113.1", body, cookie, headers: extra = {} } = {}) {
+  const headers = { "x-forwarded-for": ip, "sec-fetch-site": "same-origin", ...extra };
+  const c = cookie === undefined ? await pageCookie(ip) : cookie;
+  if (c) headers.cookie = c;
   if (method !== "GET") Object.assign(headers, { "x-trade-ui": "1", "content-type": "application/json" });
   return fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
 }
@@ -173,11 +188,13 @@ test("frameFilter: accepted messages pass byte for byte, others are dropped, odd
 });
 
 /** A raw WebSocket handshake through the gate; resolves with the socket after the 101. */
-function openWs(p, ip) {
+async function openWs(p, ip, { cookie } = {}) {
+  const c = cookie === undefined ? await pageCookie(ip) : cookie;
   return new Promise((resolve, reject) => {
     const s = net.connect(Number(new URL(base).port), "127.0.0.1", () => {
       s.write(`GET ${p} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n`
         + `Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Forwarded-For: ${ip}\r\n`
+        + (c ? `Cookie: ${c}\r\n` : "")
         + "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n");
     });
     sockets.add(s);
@@ -217,6 +234,113 @@ test("the API WebSocket: the UI's channels only, a few subscriptions and sockets
   // The RPC's socket is not in the demo.
   await assert.rejects(openWs("/demo/api/solana/ws", "203.0.113.9"), /403/);
   for (const s of [ws, second, other]) s.destroy();
+});
+
+test("a script without the page's cookie gets nothing: no proxy, no API route, no socket", async () => {
+  const ip = "203.0.113.20";
+  for (const p of ["/demo/api/raze/prices", "/demo/api/raze/tokens/sol/abc", "/demo/api/swap/venues", "/demo/api/swap/quote?amount=1", "/demo/api/launch?chain=sol", "/demo/api/tracked"]) {
+    const r = await call(p, { ip, cookie: null });
+    assert.equal(r.status, 403, p);
+    assert.equal((await r.json()).error.code, "demo_session", p);
+  }
+  await assert.rejects(openWs("/demo/api/ws", ip, { cookie: null }), /403/);
+  // Another visitor's cookie, or one with its expiry pushed out, is no use either.
+  const theirs = await pageCookie("203.0.113.21");
+  assert.equal((await call("/demo/api/raze/prices", { ip, cookie: theirs })).status, 403);
+  const [name, value] = theirs.split("=");
+  const [, sig] = value.split(".");
+  assert.equal((await call("/demo/api/raze/prices", { ip: "203.0.113.21", cookie: `${name}=${Date.now() + 864e5}.${sig}` })).status, 403);
+  // The page sets it, and so does the auth status the page asks for (which needs none).
+  const st = await call("/demo/api/auth/status", { ip: "203.0.113.22", cookie: null });
+  assert.equal(st.status, 200);
+  const fresh = (st.headers.get("set-cookie") || "").split(";")[0];
+  assert.match(st.headers.get("set-cookie") || "", /HttpOnly; SameSite=Strict/);
+  assert.equal(await (await call("/demo/api/raze/prices", { ip: "203.0.113.22", cookie: fresh })).text(), "next gated");
+  // Static files and the like get no cookie: only pages do.
+  const asset = await fetch(`${base}/demo/_next/static/x.js`, { headers: { "x-forwarded-for": ip, "sec-fetch-dest": "script" } });
+  assert.equal(asset.headers.get("set-cookie"), null);
+});
+
+test("calls come from the demo's own page only (Sec-Fetch-Site, Origin)", async () => {
+  const ip = "203.0.113.23";
+  for (const headers of [{ "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "none" }, { origin: "https://elsewhere.example" }]) {
+    const r = await call("/demo/api/raze/prices", { ip, headers });
+    assert.equal(r.status, 403, JSON.stringify(headers));
+    assert.equal((await r.json()).error.code, "cross_site");
+  }
+  assert.equal((await call("/demo/api/raze/prices", { ip })).status, 200);
+});
+
+test("an IPv6 /64 is one visitor: rotating addresses inside it does not raise the limit", async () => {
+  let limited = 0;
+  for (let i = 0; i < 40; i++) {
+    if ((await call("/demo/api/raze/prices", { ip: `2001:db8:5:6::${(i + 1).toString(16)}` })).status === 429) limited++;
+  }
+  assert.ok(limited >= 9, `limited ${limited}`);
+  assert.equal((await call("/demo/api/raze/prices", { ip: "2001:db8:5:7::1" })).status, 200, "the next /64 is another visitor");
+  assert.equal(visitorKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5:6::/64");
+  assert.equal(visitorKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(visitorKey("::ffff:198.51.100.7"), "198.51.100.7");
+  assert.equal(visitorKey("198.51.100.7"), "198.51.100.7");
+});
+
+/** createDemo alone, with its own limits; fake requests and responses. */
+function bareDemo(limits) {
+  const config = loadConfig({ root: dir, argv: [], env: { RAZE_API_KEY: "k", TRADE_UI_DATA_DIR: dir, TRADE_UI_DEMO: "1", TRADE_UI_BASE_PATH: "/demo" } });
+  const demo = createDemo({ config: { ...config, demoLimits: { ...config.demoLimits, ...limits } }, version: "t", launch: { catalog: async () => ({}) } });
+  const res = () => {
+    const r = { status: 0, headers: {}, closers: [], body: "" };
+    r.writeHead = (st, h) => { r.status = st; Object.assign(r.headers, h); return r; };
+    r.end = (b) => { r.body = String(b ?? ""); };
+    r.appendHeader = (k, v) => { r.headers[k] = v; };
+    r.setHeader = r.appendHeader;
+    r.once = (ev, fn) => { if (ev === "close") r.closers.push(fn); };
+    return r;
+  };
+  const req = (ip, extra = {}) => ({ socket: { remoteAddress: ip }, headers: { "sec-fetch-site": "same-origin", ...extra }, method: "GET" });
+  const visitor = (ip) => {
+    const p = res();
+    demo.page({ ...req(ip), headers: { "sec-fetch-dest": "document" } }, p);
+    const cookie = String(p.headers["set-cookie"]).split(";")[0];
+    return () => req(ip, { cookie });
+  };
+  return { demo, res, visitor };
+}
+
+test("a ceiling for every visitor together, and a cap on how many visitors are tracked", () => {
+  const g = bareDemo({ rps: 100, burst: 100, globalRps: 0.001, globalBurst: 5 });
+  const codes = [];
+  for (let i = 0; i < 8; i++) {
+    const r = g.res();
+    g.demo.refuseProxy(g.visitor(`198.51.100.${i + 1}`)(), r, "/api/raze/prices");
+    codes.push(r.status || 200);
+  }
+  assert.deepEqual(codes, [200, 200, 200, 200, 200, 503, 503, 503]);
+  const v = bareDemo({ visitors: 3 });
+  const seen = [];
+  for (let i = 0; i < 5; i++) {
+    const r = v.res();
+    v.demo.refuseProxy(v.visitor(`192.0.2.${i + 1}`)(), r, "/api/raze/prices");
+    seen.push(r.status || 200);
+  }
+  assert.deepEqual(seen, [200, 200, 200, 429, 429], "a fourth visitor while three are in use");
+  assert.equal(v.demo.visitors, 3);
+});
+
+test("two SSE streams per visitor by default (the proxy shares 12 upstream)", () => {
+  const config = loadConfig({ root: dir, argv: [], env: { RAZE_API_KEY: "k", TRADE_UI_DATA_DIR: dir, TRADE_UI_DEMO: "1" } });
+  assert.equal(config.demoLimits.streams, 2);
+  assert.equal(config.demoLimits.streamsTotal, 12);
+  assert.ok(config.demoLimits.rps <= 2 && config.demoLimits.burst <= 60, "about what one person browsing needs");
+  const d = bareDemo({});
+  const ask = d.visitor("198.51.100.50");
+  const codes = [];
+  for (let i = 0; i < 3; i++) {
+    const r = d.res();
+    d.demo.refuseProxy(ask(), r, "/api/raze/stream/prices");
+    codes.push(r.status || 200);
+  }
+  assert.deepEqual(codes, [200, 200, 429]);
 });
 
 test("parseDemoTracked: label:chain|chain:address, bad items skipped", () => {

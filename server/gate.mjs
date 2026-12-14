@@ -14,8 +14,8 @@
  *   - A lock ends every stream and socket a session opened, finished or not.
  *   - Under a base path (TRADE_UI_BASE_PATH), only that path is served; the
  *     routes here see it without the prefix, Next.js with it.
- *   - Demo mode (server/demo.mjs): no session; the demo's own limits and
- *     allowlists instead.
+ *   - Demo mode (server/demo.mjs): no session; the demo's own cookie (set
+ *     by its pages), limits and allowlists instead.
  */
 import { hostAllowed } from "./config.mjs";
 import { sendError } from "./api.mjs";
@@ -107,6 +107,9 @@ export function createGate({ config, auth, api, next, secret, media, demo = null
         if (demo.refuseProxy(req, res, pathname)) return;
       } else if (!auth.sessionOf(req)) return sendError(res, 401, "locked", "Locked: enter your password");
       req.headers[GATE_HEADER] = secret;
+    } else if (demo) {
+      // A page of the demo: the session cookie its calls need.
+      demo.page(req, res);
     }
     return next(req, res);
   }
@@ -119,7 +122,7 @@ export function createGate({ config, auth, api, next, secret, media, demo = null
         // The market data only, a few sockets per visitor, the UI's channels.
         if (pathname !== "/api/ws") return rejectUpgrade(socket, 403, "Forbidden");
         const release = demo.takeSocket(req);
-        if (!release) return rejectUpgrade(socket, 429, "Too Many Requests");
+        if (typeof release !== "function") return rejectUpgrade(socket, release, release === 403 ? "Forbidden" : "Too Many Requests");
         socket.once("close", release);
         track(socket);
         proxyApiWs(config, req, socket, head, track, () => true, demo.messageFilter());

@@ -7,6 +7,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { DEMO_EVENT, DOWNLOAD_URL, KEY_URL, demoBlocked } from "../../lib/demo";
+import { withBasePath } from "../../lib/basePath";
 import { Icon, Modal, ModalHeader } from "../atoms";
 
 function isOurApi(input: RequestInfo | URL): boolean {
@@ -19,25 +20,48 @@ function isOurApi(input: RequestInfo | URL): boolean {
   }
 }
 
-/** Any `demo` refusal from the server, whoever made the call, opens the invitation. */
+/** How often the page renews its demo session (the server's lasts 15 minutes). */
+const RENEW_MS = 4 * 60_000;
+
+/**
+ * Any `demo` refusal from the server, whoever made the call, opens the
+ * invitation. A call refused for an ended session (`demo_session`: the tab
+ * slept, the server restarted) renews it and goes again, once.
+ */
 function useDemoRefusals() {
   useEffect(() => {
     type Wrapped = typeof fetch & { __tradeUiDemo?: true };
-    const original = window.fetch as Wrapped;
-    if (original.__tradeUiDemo) return;
-    const wrapped: Wrapped = Object.assign(
+    const current = window.fetch as Wrapped & { __original?: typeof fetch };
+    const original = current.__original ?? current;
+    const renew = () => original(withBasePath("/api/auth/status"), { cache: "no-store" }).catch(() => null);
+    const wrapped: Wrapped & { __original?: typeof fetch } = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const res = await original(input, init);
-        if (res.status === 403 && isOurApi(input) && (init?.method ?? "GET").toUpperCase() !== "GET") {
-          res.clone().json()
-            .then((j: { error?: { code?: string } }) => { if (j?.error?.code === "demo") demoBlocked(); })
-            .catch(() => {});
+        if (res.status !== 403 || !isOurApi(input)) return res;
+        const code = await res.clone().json()
+          .then((j: { error?: { code?: string } }) => j?.error?.code ?? null)
+          .catch(() => null);
+        if (code === "demo_session" && !(input instanceof Request)) {
+          await renew();
+          return original(input, init);
         }
+        if (code === "demo" && (init?.method ?? "GET").toUpperCase() !== "GET") demoBlocked();
         return res;
       },
-      { __tradeUiDemo: true as const },
+      { __tradeUiDemo: true as const, __original: original },
     );
-    window.fetch = wrapped;
+    if (!current.__tradeUiDemo) window.fetch = wrapped;
+    const timer = window.setInterval(() => void renew(), RENEW_MS);
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - last > RENEW_MS) void renew();
+      last = Date.now();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 }
 

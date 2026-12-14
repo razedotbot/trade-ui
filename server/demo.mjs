@@ -11,9 +11,15 @@
  *     launches, the RPC proxies.
  *   - The Raze API key stays on this server, as always, and the proxies carry
  *     only what the UI reads: GET on the API paths it uses, the WebSocket
- *     channels it subscribes to, with a limit per visitor address, so the demo
- *     is no free API.
+ *     channels it subscribes to. So that the demo is no free API, a call is
+ *     no better than browsing: it needs the short-lived cookie the demo's
+ *     page sets (signed, bound to the visitor's address), comes from the
+ *     page's own origin, and counts against a limit per visitor (an IPv6
+ *     /64 is one visitor) sized for one person clicking around, and against
+ *     a ceiling for all visitors together.
  */
+import crypto from "node:crypto";
+import net from "node:net";
 import { clientAddress } from "./auth.mjs";
 import { sendError, sendJson } from "./api.mjs";
 
@@ -27,24 +33,109 @@ const API_PATHS = new Set([
 const WS_CHANNELS = new Set(["trades", "candles", "token", "launchpad", "prices", "wallet", "holders", "traders", "trending"]);
 const WS_OPS = new Set(["subscribe", "unsubscribe", "ping", "pong"]);
 
-/** A token bucket per key: `rate` a second, up to `burst`. */
-function buckets(rate, burst, now = Date.now) {
+/**
+ * A token bucket per key: `rate` a second, up to `burst`. At most `max`
+ * keys: a full bucket is the same as none, so those go first; when every
+ * key is in use, a new one is refused.
+ */
+export function buckets(rate, burst, { max = 50_000, now = Date.now } = {}) {
   const map = new Map();
-  setInterval(() => {
-    const t = now();
-    for (const [k, b] of map) if (t - b.at > 120_000) map.delete(k);
-  }, 60_000).unref();
-  return (key, cost = 1) => {
+  const fullAfterMs = (burst / rate) * 1000;
+  let swept = 0;
+  const sweep = (t) => {
+    for (const [k, b] of map) if (t - b.at >= fullAfterMs) map.delete(k);
+  };
+  setInterval(() => sweep(now()), 60_000).unref();
+  const take = (key, cost = 1) => {
     const t = now();
     let b = map.get(key);
-    if (!b) { b = { tokens: burst, at: t }; map.set(key, b); }
+    if (!b) {
+      if (map.size >= max && t - swept >= 1000) {
+        swept = t;
+        sweep(t);
+      }
+      if (map.size >= max) return false;
+      b = { tokens: burst, at: t };
+      map.set(key, b);
+    }
     b.tokens = Math.min(burst, b.tokens + ((t - b.at) / 1000) * rate);
     b.at = t;
     if (b.tokens < cost) return false;
     b.tokens -= cost;
     return true;
   };
+  return Object.defineProperty(take, "size", { get: () => map.size });
 }
+
+/**
+ * Who counts as one visitor: an IPv4 address, or an IPv6 /64 (one
+ * subscriber's network: rotating addresses inside it does not help).
+ */
+export function visitorKey(address) {
+  let a = String(address || "").trim();
+  if (a.startsWith("::ffff:") && net.isIPv4(a.slice(7))) a = a.slice(7);
+  if (net.isIPv4(a)) return a;
+  if (!net.isIPv6(a)) return a || "unknown";
+  a = a.split("%")[0];
+  let groups;
+  if (a.includes("::")) {
+    const [head, tail] = a.split("::");
+    const h = head ? head.split(":") : [];
+    const t = tail ? tail.split(":") : [];
+    // An IPv4 tail (::1.2.3.4) is two groups; only the first four matter.
+    const tn = t.length && t[t.length - 1].includes(".") ? t.length + 1 : t.length;
+    groups = [...h, ...Array(8 - h.length - tn).fill("0"), ...t];
+  } else {
+    groups = a.split(":");
+  }
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+/**
+ * The demo's session cookie: `<expiry>.<signature>`, the signature an HMAC of
+ * the expiry and the visitor key, with a secret derived from the server's API
+ * key (stable across restarts, never sent anywhere).
+ */
+function sessions({ apiKey, basePath, secure, ttlMs, now }) {
+  const secret = crypto.createHash("sha256").update(`trade-ui demo session\0${apiKey || crypto.randomBytes(32).toString("hex")}`).digest();
+  const sign = (exp, key) => crypto.createHmac("sha256", secret).update(`${exp}.${key}`).digest("base64url");
+  const read = (req) => {
+    const raw = String(req.headers.cookie || "");
+    for (const part of raw.split(";")) {
+      const [k, ...v] = part.trim().split("=");
+      if (k === COOKIE) return v.join("=");
+    }
+    return null;
+  };
+  /** The cookie's expiry when it is valid for this visitor, else 0. */
+  const expiry = (req, key) => {
+    const c = read(req);
+    if (!c) return 0;
+    const [e, sig] = c.split(".");
+    const exp = Number(e);
+    if (!Number.isInteger(exp) || exp <= now() || !sig) return 0;
+    const want = Buffer.from(sign(exp, key));
+    const got = Buffer.from(sig);
+    return want.length === got.length && crypto.timingSafeEqual(want, got) ? exp : 0;
+  };
+  const issue = (res, key) => {
+    const exp = now() + ttlMs;
+    const cookie = `${COOKIE}=${exp}.${sign(exp, key)}; Path=${basePath || "/"}; Max-Age=${Math.floor(ttlMs / 1000)}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+    if (typeof res.appendHeader === "function") res.appendHeader("set-cookie", cookie);
+    else res.setHeader("set-cookie", cookie);
+  };
+  return {
+    /** Valid for this visitor (renewed once past half its life). */
+    check(req, res, key) {
+      const exp = expiry(req, key);
+      if (!exp) return false;
+      if (res && exp - now() < ttlMs / 2) issue(res, key);
+      return true;
+    },
+    issue,
+  };
+}
+const COOKIE = "tui_demo";
 
 /** Open things per key (sockets, streams), with a ceiling each and in all. */
 function counters(perKey, total) {
@@ -109,9 +200,15 @@ export function parseDemoTracked(raw) {
  */
 export function createDemo({ config, version, launch, quotes = null, evm = null, now = Date.now }) {
   const limits = config.demoLimits;
-  const perIp = buckets(limits.rps, limits.burst, now);
+  const perVisitor = buckets(limits.rps, limits.burst, { max: limits.visitors, now });
+  const everyone = buckets(limits.globalRps, limits.globalBurst, { max: 1, now });
   const sockets = counters(limits.sockets, limits.socketsTotal);
   const streams = counters(limits.streams, limits.streamsTotal);
+  const eventStreams = counters(2, limits.socketsTotal);
+  const session = sessions({
+    apiKey: config.apiKey, basePath: config.basePath, secure: String(config.publicUrl || "").startsWith("https:"),
+    ttlMs: limits.sessionMinutes * 60_000, now,
+  });
   const tracked = parseDemoTracked(config.demoTracked);
   const catalogs = new Map();
 
@@ -121,13 +218,54 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     if (refusedLogged++ < 20) console.warn(`[trade-ui] demo refused ${what}`);
   };
 
-  const ip = (req) => clientAddress(req);
+  const who = (req) => visitorKey(clientAddress(req));
 
-  /** A request under /api/ over the visitor's limit: 429. */
-  function overLimit(req, res) {
-    if (perIp(ip(req))) return false;
-    sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
-    return true;
+  /** From the demo's own page: no other site (Sec-Fetch-Site, Origin). */
+  function sameOrigin(req) {
+    const site = req.headers["sec-fetch-site"];
+    if (site && site !== "same-origin") return false;
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+      return new URL(origin).host.toLowerCase() === String(req.headers.host || "").toLowerCase();
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A call through the demo: from its page, with its cookie, within the
+   * visitor's limit and everyone's. Answers and returns true when refused.
+   */
+  function refuse(req, res, cost = 1) {
+    if (!sameOrigin(req)) {
+      sendError(res, 403, "cross_site", "The demo answers its own page only");
+      return true;
+    }
+    const key = who(req);
+    if (!session.check(req, res, key)) {
+      sendError(res, 403, "demo_session", "Open the demo page first (its session ended)");
+      return true;
+    }
+    if (!perVisitor(key, cost)) {
+      sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
+      return true;
+    }
+    if (!everyone("all", cost)) {
+      sendError(res, 503, "busy", "The demo is busy right now: try again in a moment.");
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * A page of the demo (a navigation, not a call): it sets the session
+   * cookie the calls need.
+   */
+  function page(req, res) {
+    const dest = req.headers["sec-fetch-dest"];
+    const html = dest ? dest === "document" : String(req.headers.accept || "").includes("text/html");
+    if (html && (req.method === "GET" || req.method === "HEAD")) session.issue(res, who(req));
   }
 
   async function catalog(chain) {
@@ -169,15 +307,19 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       || pathname === "/api/tracked" || pathname.startsWith("/api/tracked/")
       || pathname === "/api/automation/events";
     if (!ours) return false;
-    if (overLimit(req, res)) return true;
     const get = method === "GET" || method === "HEAD";
     if (get && pathname === "/api/auth/status") {
+      // What the page asks first, and every few minutes: it renews the session.
+      if (!sameOrigin(req)) return sendError(res, 403, "cross_site", "The demo answers its own page only"), true;
+      if (!perVisitor(who(req))) return sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little."), true;
+      session.issue(res, who(req));
       sendJson(res, 200, {
         initialized: true, unlocked: true, recovery: false, apiKeyConfigured: Boolean(config.apiKey),
         retryAfterMs: 0, autoLockMinutes: null, desktop: false, demo: true, version,
       });
       return true;
     }
+    if (refuse(req, res)) return true;
     if (get && pathname === "/api/config") {
       sendJson(res, 200, {
         apiBase: "https://api.raze.bot", routerBase: "https://router.raze.bot", routerEvmBase: "https://router.raze.bot/evm",
@@ -189,7 +331,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     // Quotes, so the swap and trade panels show live routes and prices; they
     // count three times against the visitor's limit, and nothing can build them.
     if (get && (pathname === "/api/swap/quote" || pathname === "/api/evm/quote")) {
-      if (!perIp(ip(req), 2)) return sendError(res, 429, "rate_limited", "Too many quotes from your address: slow down a little."), true;
+      if (!perVisitor(who(req), 2) || !everyone("all", 2)) return sendError(res, 429, "rate_limited", "Too many quotes: slow down a little."), true;
       const params = new URL(req.url || "/", "http://local").searchParams;
       const quoter = pathname === "/api/swap/quote" ? quotes : evm;
       if (!quoter) return sendError(res, 403, "demo", DEMO_MESSAGE), true;
@@ -221,7 +363,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     if (get && pathname === "/api/alerts") return sendJson(res, 200, { alerts: [] }), true;
     if (get && pathname === "/api/tracked") return sendJson(res, 200, { tracked }), true;
     if (get && pathname === "/api/automation/events") {
-      const release = streams.take(ip(req));
+      const release = eventStreams.take(who(req));
       if (!release) return sendError(res, 429, "rate_limited", "Too many open streams from your address."), true;
       res.once("close", release);
       events(res);
@@ -251,16 +393,16 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
       sendError(res, 403, "demo", DEMO_MESSAGE);
       return true;
     }
-    if (pathname === "/api/swap/venues") return overLimit(req, res);
+    if (pathname === "/api/swap/venues") return refuse(req, res);
     const m = /^\/api\/raze\/([a-z_-]+)(?:\/|$)/.exec(pathname);
     if (!m || !API_PATHS.has(m[1])) {
       logRefused(`GET ${pathname}`);
       sendError(res, 403, "demo", "Not available in the demo");
       return true;
     }
-    if (overLimit(req, res)) return true;
+    if (refuse(req, res)) return true;
     if (m[1] === "stream") {
-      const release = streams.take(ip(req));
+      const release = streams.take(who(req));
       if (!release) {
         sendError(res, 429, "rate_limited", "Too many open streams from your address.");
         return true;
@@ -270,9 +412,15 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     return false;
   }
 
-  /** A WebSocket to the API: one more for this visitor, or null (refused). */
+  /**
+   * A WebSocket to the API: from the demo's page, with its cookie, one more
+   * for this visitor. → its release, or the status to refuse it with.
+   */
   function takeSocket(req) {
-    return sockets.take(ip(req));
+    const key = who(req);
+    if (!sameOrigin(req) || !session.check(req, null, key)) return 403;
+    if (!perVisitor(key) || !everyone("all")) return 429;
+    return sockets.take(key) ?? 429;
   }
 
   /**
@@ -300,5 +448,5 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     };
   }
 
-  return { api, refuseProxy, takeSocket, messageFilter, get sockets() { return sockets.total; } };
+  return { api, page, refuseProxy, takeSocket, messageFilter, get sockets() { return sockets.total; }, get visitors() { return perVisitor.size; } };
 }
