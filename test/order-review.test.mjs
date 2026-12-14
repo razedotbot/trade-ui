@@ -1066,6 +1066,39 @@ describe("X: an empty Solana status is proof of expiry only where the node can k
   });
 });
 
+describe("B: an EVM RPC that does not answer batches says what to do, and is found at startup", () => {
+  test("no receipt in time on such an RPC: `unknown`, and the message names the setting to change", async () => {
+    const { s, n } = await (async () => {
+      const n = evmNode({ mineIf: () => false, answer: (t, i) => (i === 1 ? "request timed out" : "ok") });
+      n.noBatches = true;
+      const s = await setup({ evm: n.evm, evmConfirmTimeoutMs: 40, nonceWaitMs: 100 });
+      const USDC = await evmLimitBuyOn(s, n);
+      s.feed.tick("base", USDC, 0.99);
+      await idle(s.engine);
+      return { s, n };
+    })();
+    const o = s.engine.list()[0];
+    assert.equal(o.status, "unknown");
+    assert.match(o.error, /set EVM_RPC_URL_BASE to an RPC that answers batches/);
+    assert.equal(n.sends.length, 1);
+  });
+
+  test("the startup check tells each chain apart: ok, no batches, unreachable", async () => {
+    const yes = evmNode();
+    const no = evmNode();
+    no.noBatches = true;
+    assert.equal(typeof yes.evm.checkBatches, "function", "a batch check exists");
+    assert.equal((await yes.evm.checkBatches(["base"])).base.state, "ok");
+    const c = (await no.evm.checkBatches(["base"])).base;
+    assert.equal(c.state, "no_batches");
+    assert.match(c.message, /EVM_RPC_URL_BASE/);
+    assert.equal(no.evm.batchChecks().base.state, "no_batches", "kept for the settings page");
+    const down = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000, evmRpc: { base: { http: "http://rpc/base", ws: "" } } },
+      { fetch: async () => { throw new Error("connect ECONNREFUSED"); }, WebSocket: null, pollMs: 2 });
+    assert.equal((await down.checkBatches(["base"])).base.state, "unreachable");
+  });
+});
+
 describe("P: Permit2 allowances are short-lived", () => {
   test("an expiration past 30 minutes (here: never) is refused; the router's own (a minute) passes", () => {
     const QUOTE_SELL = fixture("evm-quote-sell.json");

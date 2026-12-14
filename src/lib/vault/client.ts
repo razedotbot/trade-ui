@@ -42,6 +42,8 @@ export interface RuntimeConfig {
   rpcHost: string;
   /** the host of each EVM chain's RPC */
   evmRpcHosts: Record<string, string>;
+  /** whether each EVM chain's RPC answers JSON-RPC batches, checked when the server starts */
+  evmRpcChecks?: Record<string, { state: "checking" | "ok" | "no_batches" | "unreachable"; message: string | null }>;
   apiKeyConfigured: boolean;
   /** an image picked from disk can be uploaded for a launch (the server has a
    *  public address the launch router can download it from) */

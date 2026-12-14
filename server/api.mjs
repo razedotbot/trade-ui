@@ -289,6 +289,8 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
       routerEvmBase: config.routerEvmBase,
       rpcHost: hostOnly(config.rpcUrl),
       evmRpcHosts: Object.fromEntries(Object.entries(config.evmRpc).map(([c, r]) => [c, hostOnly(r.http)])),
+      // Whether each EVM RPC answers batches, as checked at startup.
+      evmRpcChecks: evm?.batchChecks ? evm.batchChecks() : {},
       apiKeyConfigured: Boolean(config.apiKey),
       // A token image can be uploaded for a launch only from a public address:
       // the launch router downloads it from here (server/launchMedia.mjs).

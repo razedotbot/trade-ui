@@ -27,6 +27,35 @@ const field: React.CSSProperties = {
   minWidth: 0,
 };
 
+/** Each EVM chain's RPC host and whether it answers batches (EVM orders need them). */
+function EvmRpcLine({ config }: { config: RuntimeConfig }) {
+  const checks = config.evmRpcChecks ?? {};
+  const chains = Object.keys(config.evmRpcHosts ?? {});
+  const bad = chains.filter((c) => checks[c]?.state === "no_batches");
+  const look: Record<string, [string, string]> = {
+    ok: ["batches ok", "var(--buy)"],
+    no_batches: ["no batches", "var(--sell)"],
+    unreachable: ["unreachable", "var(--paper-3)"],
+    checking: ["checking…", "var(--paper-3)"],
+  };
+  return (
+    <Line label="EVM RPCs" hint={bad.length
+      ? <>EVM orders need an RPC that answers JSON-RPC batches. Set {bad.map((c, i) => <span key={c}>{i ? ", " : ""}<code className="mono">EVM_RPC_URL_{c.toUpperCase()}</code></span>)} on the server to an RPC that does, then restart it.</>
+      : "EVM_RPC_URL_<CHAIN> on the server. Checked when the server starts: EVM orders need an RPC that answers JSON-RPC batches."}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
+        {chains.map((c) => {
+          const [text, color] = look[checks[c]?.state ?? "checking"] ?? look.checking;
+          return (
+            <span key={c} className="mono" style={{ fontSize: 11.5, color: "var(--paper-2)" }} title={checks[c]?.message ?? undefined}>
+              {c} <span style={{ color: "var(--paper-4)" }}>{config.evmRpcHosts[c] || "—"}</span> <span style={{ color }}>{text}</span>
+            </span>
+          );
+        })}
+      </div>
+    </Line>
+  );
+}
+
 function Line({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div style={{
@@ -288,6 +317,7 @@ export function ConnectionPanel({ config }: { config: RuntimeConfig | null }) {
       <Line label="Solana RPC" hint="SOLANA_RPC_URL: sends and confirms. Only its host is shown here.">
         <code className="mono" style={{ fontSize: 11.5, color: "var(--paper-2)" }}>{config.rpcHost || "—"}</code>
       </Line>
+      <EvmRpcLine config={config} />
       <Line label="Version">
         <code className="mono" style={{ fontSize: 11.5, color: "var(--paper-3)" }}>{config.version}</code>
       </Line>

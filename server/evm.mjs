@@ -393,13 +393,40 @@ export function createEvm(config, deps = {}) {
     } catch {
       throw new EvmError("rpc", `The ${chain} RPC answered ${r.status}`);
     }
-    if (!Array.isArray(j)) throw new EvmError("rpc", `The ${chain} RPC does not answer batches`);
+    if (!Array.isArray(j)) {
+      const e = new EvmError("rpc", `The ${chain} RPC does not answer JSON-RPC batches: set EVM_RPC_URL_${chain.toUpperCase()} to an RPC that answers batches`);
+      e.noBatches = true;
+      throw e;
+    }
     const byId = new Map(j.map((x) => [x?.id, x]));
     return calls.map((_, i) => {
       const x = byId.get(i + 1);
       if (!x || x.error) throw new EvmError("rpc", `${chain} RPC: ${x?.error?.message || "no answer in the batch"}`, 422);
       return x.result;
     });
+  }
+
+  /** What checkBatches found per chain: `{ state, message, at }`. */
+  const batchChecks = {};
+
+  /**
+   * Whether each chain's RPC answers JSON-RPC batches (the order engine
+   * reads a pinned nonce with one): run when the server starts, which it
+   * also does after the RPC settings are saved. state: checking | ok |
+   * no_batches | unreachable.
+   */
+  async function checkBatches(chains = Object.keys(EVM_CHAINS)) {
+    await Promise.all(chains.map(async (chain) => {
+      batchChecks[chain] = { state: "checking", message: null, at: Date.now() };
+      try {
+        await rpcBatch(chain, [["eth_chainId", []], ["eth_blockNumber", []]], 10_000);
+        batchChecks[chain] = { state: "ok", message: null, at: Date.now() };
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        batchChecks[chain] = { state: e?.noBatches ? "no_batches" : "unreachable", message, at: Date.now() };
+      }
+    }));
+    return { ...batchChecks };
   }
 
   /** A GET with `query`, or a POST of `body`. */
@@ -579,6 +606,9 @@ export function createEvm(config, deps = {}) {
     book,
     rpc,
     signAndSend,
+    checkBatches,
+    /** The latest checkBatches result per chain. */
+    batchChecks: () => ({ ...batchChecks }),
 
     /** → router `GET /quote`. Resolves `{ status, body }` to send as JSON. */
     async quote(searchParams) {

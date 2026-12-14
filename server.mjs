@@ -71,6 +71,13 @@ let gate;
 const vault = new Vault({ dir: config.dataDir });
 const quotes = createQuotes(config);
 const evm = createEvm(config);
+// The order engine reads a pinned nonce in one JSON-RPC batch: say at once
+// which EVM RPC cannot answer one (also shown under Settings → Connection).
+void evm.checkBatches().then((checks) => {
+  for (const [chain, c] of Object.entries(checks)) {
+    if (c.state === "no_batches") console.warn(`[trade-ui] ${c.message}`);
+  }
+});
 const solana = createSolana(config);
 const launch = createLaunch(config, { solana, evm });
 const media = createLaunchMedia();
