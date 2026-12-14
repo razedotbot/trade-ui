@@ -294,15 +294,15 @@ test("calls come from the demo's own page only (Sec-Fetch-Site, Origin)", async 
   assert.equal((await call("/demo/api/raze/prices", { ip })).status, 200);
 });
 
-test("an IPv6 /64 is one visitor: rotating addresses inside it does not raise the limit", async () => {
+test("an IPv6 /48 is one visitor: rotating addresses or /64s inside it does not raise the limit", async () => {
   let limited = 0;
   for (let i = 0; i < 40; i++) {
-    if ((await call("/demo/api/raze/prices", { ip: `2001:db8:5:6::${(i + 1).toString(16)}` })).status === 429) limited++;
+    if ((await call("/demo/api/raze/prices", { ip: `2001:db8:5:${(i + 1).toString(16)}::1` })).status === 429) limited++;
   }
   assert.ok(limited >= 9, `limited ${limited}`);
-  assert.equal((await call("/demo/api/raze/prices", { ip: "2001:db8:5:7::1" })).status, 200, "the next /64 is another visitor");
-  assert.equal(visitorKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5:6::/64");
-  assert.equal(visitorKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal((await call("/demo/api/raze/prices", { ip: "2001:db8:6::1" })).status, 200, "the next /48 is another visitor");
+  assert.equal(visitorKey("2001:DB8:5:6:aaaa:bbbb:cccc:dddd"), "2001:db8:5::/48");
+  assert.equal(visitorKey("2001:db8::1"), "2001:db8:0::/48");
   assert.equal(visitorKey("::ffff:198.51.100.7"), "198.51.100.7");
   assert.equal(visitorKey("198.51.100.7"), "198.51.100.7");
 });
@@ -350,6 +350,21 @@ test("a ceiling for every visitor together, and a cap on how many visitors are t
   }
   assert.deepEqual(seen, [200, 200, 200, 429, 429], "a fourth visitor while three are in use");
   assert.equal(v.demo.visitors, 3);
+});
+
+test("a visitor joins the table of limits only once everyone's ceiling has room", () => {
+  const g = bareDemo({ rps: 100, burst: 100, globalRps: 0.001, globalBurst: 3, visitors: 10 });
+  const codes = [];
+  for (let i = 0; i < 30; i++) {
+    const r = g.res();
+    g.demo.refuseProxy(g.visitor(`2001:db8:${(i + 1).toString(16)}::1`)(), r, "/api/raze/prices");
+    codes.push(r.status || 200);
+  }
+  assert.deepEqual(codes.slice(0, 4), [200, 200, 200, 503]);
+  assert.equal(g.demo.visitors, 3, "the visitors refused for the ceiling take no room in the table");
+  // A socket, too: refused for the ceiling, it adds no one.
+  assert.equal(g.demo.takeSocket(g.visitor("192.0.2.99")(), { end() {}, destroy() {} }), 429);
+  assert.equal(g.demo.visitors, 3);
 });
 
 test("the API WebSocket: \`wallet\` only for the tracker's wallets, every subscription counted for the visitor", () => {

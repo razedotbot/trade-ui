@@ -226,7 +226,7 @@ UI reads: `GET` on the API paths it uses, the WebSocket channels it subscribes
 to, quotes, and no RPC. So that the demo is not a free API, every call needs
 the short-lived cookie the demo's page sets (only the page starts a session;
 its calls renew it), must come from that page, and counts against a limit per
-visitor (an address from the reverse proxy's `X-Forwarded-For`; an IPv6 /64 is
+visitor (an address from the reverse proxy's `X-Forwarded-For`; an IPv6 /48 is
 one visitor) and one for all visitors. A WebSocket closes when its session
 ends, and carries the `wallet` channel only for the tracker's wallets:
 

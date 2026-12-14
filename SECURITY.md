@@ -283,8 +283,8 @@ free API, a call through it is no better than browsing:
   name the demo's own origin);
 - each visitor gets about what one person clicking around needs: 2 requests
   a second with a burst of 60 (quotes count 3), 3 WebSockets (a page uses
-  one) and 2 of the API's event streams. An IPv6 visitor is its /64, so rotating addresses inside it does
-  not help;
+  one) and 2 of the API's event streams. An IPv6 visitor is its /48, so
+  rotating addresses or /64s inside it does not help;
 - the API WebSocket is checked at each upgrade and closed when the visitor's
   session ends (the page renews the session while it is open, and reconnects
   with the renewed cookie). Its subscriptions are capped per visitor, on all
@@ -292,7 +292,11 @@ free API, a call through it is no better than browsing:
   `wallet` channel carries only the tracker's wallets;
 - all visitors together get a ceiling (50 requests a second, bursts of 200),
   and the table of visitors is capped (20,000), so address rotation cannot
-  grow it.
+  grow it. A visitor joins that table only once the ceiling has room for
+  its call, so a burst of new addresses refused for the ceiling takes no
+  room from real visitors. In front of the demo at raze.bot, a rate-limit
+  rule of the CDN on `/demo/api/*` stops one address before it reaches the
+  server.
 
 The visitor's address is the last `X-Forwarded-For` entry from a reverse
 proxy on the same machine: a client cannot forge it, so it is only as good

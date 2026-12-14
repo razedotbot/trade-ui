@@ -15,7 +15,7 @@
  *     no better than browsing: it needs the short-lived cookie the demo's
  *     page sets (signed, bound to the visitor's address), comes from the
  *     page's own origin, and counts against a limit per visitor (an IPv6
- *     /64 is one visitor) sized for one person clicking around, and against
+ *     /48 is one visitor) sized for one person clicking around, and against
  *     a ceiling for all visitors together. Only the page sets the cookie;
  *     the page's calls renew it. A WebSocket closes when its session ends,
  *     carries at most what the busiest page subscribes to (for all of the
@@ -68,12 +68,18 @@ export function buckets(rate, burst, { max = 50_000, now = Date.now } = {}) {
     b.tokens -= cost;
     return true;
   };
+  /** Whether `take(key, cost)` would pass, without taking or adding the key. */
+  take.can = (key, cost = 1) => {
+    const b = map.get(key);
+    if (!b) return cost <= burst;
+    return Math.min(burst, b.tokens + ((now() - b.at) / 1000) * rate) >= cost;
+  };
   return Object.defineProperty(take, "size", { get: () => map.size });
 }
 
 /**
- * Who counts as one visitor: an IPv4 address, or an IPv6 /64 (one
- * subscriber's network: rotating addresses inside it does not help).
+ * Who counts as one visitor: an IPv4 address, or an IPv6 /48 (a site's
+ * network: rotating addresses or /64s inside it does not help).
  */
 export function visitorKey(address) {
   let a = String(address || "").trim();
@@ -86,13 +92,13 @@ export function visitorKey(address) {
     const [head, tail] = a.split("::");
     const h = head ? head.split(":") : [];
     const t = tail ? tail.split(":") : [];
-    // An IPv4 tail (::1.2.3.4) is two groups; only the first four matter.
+    // An IPv4 tail (::1.2.3.4) is two groups; only the first three matter.
     const tn = t.length && t[t.length - 1].includes(".") ? t.length + 1 : t.length;
     groups = [...h, ...Array(8 - h.length - tn).fill("0"), ...t];
   } else {
     groups = a.split(":");
   }
-  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+  return `${groups.slice(0, 3).map((g) => parseInt(g, 16).toString(16)).join(":")}::/48`;
 }
 
 /**
@@ -265,16 +271,20 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     return refuseRate(res, key, cost);
   }
 
-  /** The visitor's limit, then everyone's. Answers and returns true when refused. */
+  /**
+   * Everyone's ceiling first: a visitor joins the table of limits only once
+   * there is room for the call at all. Answers and returns true when refused.
+   */
   function refuseRate(res, key, cost = 1) {
+    if (!everyone.can("all", cost)) {
+      sendError(res, 503, "busy", "The demo is busy right now: try again in a moment.");
+      return true;
+    }
     if (!perVisitor(key, cost)) {
       sendError(res, 429, "rate_limited", "Too many requests from your address: slow down a little.");
       return true;
     }
-    if (!everyone("all", cost)) {
-      sendError(res, 503, "busy", "The demo is busy right now: try again in a moment.");
-      return true;
-    }
+    everyone("all", cost);
     return false;
   }
 
@@ -449,7 +459,8 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     const key = who(req);
     const exp = sameOrigin(req) ? session.check(req, null, key) : 0;
     if (!exp) return 403;
-    if (!perVisitor(key) || !everyone("all")) return 429;
+    if (!everyone.can("all") || !perVisitor(key)) return 429;
+    everyone("all");
     const release = sockets.take(key);
     if (!release) return 429;
     const entry = { exp, timer: /** @type {any} */ (null) };
