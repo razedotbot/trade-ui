@@ -166,7 +166,14 @@ the setup link.
   files belonged to uid 1000 or 1001, and whoever has such an account
   (`getent passwd 1000 1001`) could have changed the code that holds your
   vault: if that is not you alone, move your funds to new wallets. The script
-  then runs nothing from `/opt/trade-ui` and installs it all again.
+  never runs the Node.js or Caddy already there: it installs them again from
+  their verified downloads every time.
+- Already re-ran the 0.5.1 script over such an install, on a server where an
+  account with uid 1000 or 1001 is not yours alone? That re-run ran the
+  installed `node` as root, which such an account could have replaced, and
+  then made every file root's, so the check above no longer shows anything.
+  Treat the whole server as compromised, not only the vault: move your funds
+  to new wallets and set up a new server.
 - Caddy runs without its admin API (no local account can reconfigure it): after
   a change to `/etc/trade-ui/Caddyfile`, `systemctl restart trade-ui-caddy`.
 - A web server already on ports 80/443: the script leaves it alone, installs

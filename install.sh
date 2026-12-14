@@ -151,16 +151,15 @@ fetch https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt "$TMP/node.sums"
 NODE_FILE="$(grep -oE "node-v[0-9.]+-linux-$NODE_ARCH\.tar\.gz" "$TMP/node.sums" | head -n1)"
 [ -n "$NODE_FILE" ] || die "no Node.js 24 build for linux-$NODE_ARCH"
 NODE_VER="${NODE_FILE%-linux-*}"
-if [ "$("$PREFIX/node/bin/node" --version 2>/dev/null || true)" = "${NODE_VER#node-}" ]; then
-  echo "  $NODE_VER already there"
-else
-  fetch "https://nodejs.org/dist/latest-v24.x/$NODE_FILE" "$TMP/$NODE_FILE"
-  (cd "$TMP" && grep " $NODE_FILE\$" node.sums | sha256sum -c --quiet) || die "Node.js download does not match its checksum"
-  rm -rf "$PREFIX/node.new" && mkdir -p "$PREFIX/node.new"
-  tar --no-same-owner --no-same-permissions -xzf "$TMP/$NODE_FILE" -C "$PREFIX/node.new" --strip-components=1
-  rm -rf "$PREFIX/node" && mv "$PREFIX/node.new" "$PREFIX/node"
-  echo "  $NODE_VER"
-fi
+# Always from the verified download: the node/ already there is never run,
+# not even for its version (an install exposed by 0.5.0 and re-run with
+# 0.5.1 is root's again, so nothing shows a node another account swapped).
+fetch "https://nodejs.org/dist/latest-v24.x/$NODE_FILE" "$TMP/$NODE_FILE"
+(cd "$TMP" && grep " $NODE_FILE\$" node.sums | sha256sum -c --quiet) || die "Node.js download does not match its checksum"
+rm -rf "$PREFIX/node.new" && mkdir -p "$PREFIX/node.new"
+tar --no-same-owner --no-same-permissions -xzf "$TMP/$NODE_FILE" -C "$PREFIX/node.new" --strip-components=1
+rm -rf "$PREFIX/node" && mv "$PREFIX/node.new" "$PREFIX/node"
+echo "  $NODE_VER"
 
 # ── Trade UI ────────────────────────────────────────────────────────────
 say "2/4 Trade UI"
@@ -271,17 +270,15 @@ if [ "$OWN_CADDY" = 1 ]; then
   CADDY_TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/caddyserver/caddy/releases/latest)"; CADDY_TAG="${CADDY_TAG##*/}"
   CADDY_VER="${CADDY_TAG#v}"
   printf '%s' "$CADDY_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "could not find Caddy's latest release"
-  if "$PREFIX/bin/caddy" version 2>/dev/null | grep -q "^v$CADDY_VER "; then
-    echo "  Caddy $CADDY_VER already there"
-  else
-    CF="caddy_${CADDY_VER}_linux_${CADDY_ARCH}.tar.gz"
-    fetch "https://github.com/caddyserver/caddy/releases/download/$CADDY_TAG/$CF" "$TMP/$CF"
-    fetch "https://github.com/caddyserver/caddy/releases/download/$CADDY_TAG/caddy_${CADDY_VER}_checksums.txt" "$TMP/caddy.sums"
-    (cd "$TMP" && grep " $CF\$" caddy.sums | sha512sum -c --quiet) || die "Caddy download does not match its checksum"
-    mkdir -p "$TMP/caddy" "$PREFIX/bin" && tar -xzf "$TMP/$CF" -C "$TMP/caddy" caddy
-    install -m 755 "$TMP/caddy/caddy" "$PREFIX/bin/caddy.new" && mv "$PREFIX/bin/caddy.new" "$PREFIX/bin/caddy"
-    echo "  Caddy $CADDY_VER"
-  fi
+  # Always from the verified download too, like Node.js: the binary already
+  # there is never run.
+  CF="caddy_${CADDY_VER}_linux_${CADDY_ARCH}.tar.gz"
+  fetch "https://github.com/caddyserver/caddy/releases/download/$CADDY_TAG/$CF" "$TMP/$CF"
+  fetch "https://github.com/caddyserver/caddy/releases/download/$CADDY_TAG/caddy_${CADDY_VER}_checksums.txt" "$TMP/caddy.sums"
+  (cd "$TMP" && grep " $CF\$" caddy.sums | sha512sum -c --quiet) || die "Caddy download does not match its checksum"
+  mkdir -p "$TMP/caddy" "$PREFIX/bin" && tar -xzf "$TMP/$CF" -C "$TMP/caddy" caddy
+  install -m 755 "$TMP/caddy/caddy" "$PREFIX/bin/caddy.new" && mv "$PREFIX/bin/caddy.new" "$PREFIX/bin/caddy"
+  echo "  Caddy $CADDY_VER"
   {
     # No admin API: any local account could reconfigure Caddy through it.
     # A change of this file takes a restart: systemctl restart trade-ui-caddy.
