@@ -171,7 +171,7 @@ closing the tab does not stop them.
   down) do not count against the order: it stays armed and tries again on
   later prices, after a pause that grows to 30 seconds. Signed tries proven
   unfilled (refused, failed on chain, expired) count: after three the order
-  is marked failed. A Solana transaction counts as expired only 150 blocks
+  is marked failed. A Solana transaction counts as expired only 20 blocks
   past its last valid block height, as seen by a node that has reached that
   height, and only where an empty status proves it never landed: within 250
   slots of a slot read just before it was sent (the node's status cache

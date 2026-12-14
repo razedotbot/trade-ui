@@ -18,8 +18,15 @@ import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** JSON-RPC: sendTransaction's preflight simulation failed (nothing forwarded). */
 const PREFLIGHT_FAILURE = -32002;
-/** Blocks past a blockhash's last valid height before a send counts as expired. */
-export const EXPIRY_MARGIN_BLOCKS = 150;
+/**
+ * Blocks past a blockhash's last valid height before an empty status can
+ * count as expired. Small, so that the check falls inside the status
+ * window (STATUS_WINDOW_SLOTS) even for a fresh blockhash (150 blocks of
+ * life): an RPC without history can still give a verdict. A load-balanced
+ * RPC is covered by the status read itself, which must come from a node
+ * that has reached the slot of the height read.
+ */
+export const EXPIRY_MARGIN_BLOCKS = 20;
 /**
  * Slots after a send for which a node's status cache still answers for a
  * transaction that landed: the cache keeps the last 300 rooted blocks, and

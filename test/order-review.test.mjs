@@ -1126,6 +1126,30 @@ describe("X: an empty Solana status is proof of expiry only where the node can k
     assert.equal((await start.signatureState(SIG, LVBH, S)).state, "unknown");
   });
 
+  test("X3: a fresh blockhash, an RPC without history, checked as early as allowed: expired inside the status window, not `unknown`", async () => {
+    // Sent at slot S with a blockhash 2 blocks old (last valid = height at send + 148); 5% of slots skipped.
+    const S = 330_000_000;
+    const atSend = LVBH - 148;
+    const slotOf = (h) => S + Math.ceil((h - atSend) * 1.05);
+    let h = atSend;
+    const fetch = async (_url, init) => {
+      const { method } = JSON.parse(init.body);
+      const ok = (result) => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }));
+      if (method === "getEpochInfo") return ok({ blockHeight: h, absoluteSlot: slotOf(h) });
+      if (method === "getSignatureStatuses") return ok({ context: { slot: slotOf(h) }, value: [null] });
+      if (method === "minimumLedgerSlot") return ok(S + 400); // a plain node: no history of those slots
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32011, message: "Transaction history is not available from this node" } }));
+    };
+    const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch });
+    let st;
+    for (h = atSend; h < LVBH + 400; h++) {
+      st = await sol.signatureState(SIG, LVBH, S);
+      if (st.state !== "pending") break;
+    }
+    assert.equal(st.state, "expired", `first verdict at height ${h} (slot +${slotOf(h) - S}): ${JSON.stringify(st)}`);
+    assert.ok(h > LVBH, "never before its last valid height");
+  });
+
   test("in the engine: a buy settled late on such a node is left `unknown`, never bought again", async () => {
     const s = await setup();
     s.solana.autoConfirm = false;
