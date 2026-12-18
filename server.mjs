@@ -161,7 +161,7 @@ server.listen(config.port, config.host, async () => {
   if (!config.loopbackOnly && !config.publicUrl) {
     lines.push(`  ! listening on ${config.host}: put it behind HTTPS (see README) and set TRADE_UI_PUBLIC_URL`);
   }
-  for (const [name, u] of [["RAZE_API_BASE", config.apiBase], ["RAZE_ROUTER_BASE", config.routerBase], ["RAZE_ROUTER_EVM_BASE", config.routerEvmBase]]) {
+  for (const [name, u] of [["RAZE_API_BASE", config.apiBase], ["RAZE_ROUTER_BASE", config.routerBase], ["RAZE_ROUTER_EVM_BASE", config.routerEvmBase], ["RAZE_LAUNCH_BASE", config.launchBase]]) {
     const h = new URL(u).hostname;
     if (u.startsWith("http:") && h !== "localhost" && h !== "127.0.0.1" && h !== "::1" && !h.startsWith("10.")) {
       lines.push(`  ! ${name} is plain http on a remote host: the API key would cross the network readable`);

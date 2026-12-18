@@ -334,8 +334,9 @@ None of it reaches the browser.
 | --- | --- | --- |
 | `RAZE_API_KEY` | — | Your Raze key. Sent as `x-api-key` to the API and the router. |
 | `RAZE_API_BASE` | `https://api.raze.bot` | The market-data API. |
-| `RAZE_ROUTER_BASE` | `https://router.raze.bot` | The Solana router: quotes and builds. |
+| `RAZE_ROUTER_BASE` | `https://router.raze.bot/sol` | The Solana router: quotes and builds. The bare `https://router.raze.bot` of older `.env` files means `/sol`. |
 | `RAZE_ROUTER_EVM_BASE` | `https://router.raze.bot/evm` | The EVM router: quotes and builds on every EVM chain. Same key. |
+| `RAZE_LAUNCH_BASE` | `https://router.raze.bot/launch` | Token launches: unsigned launch builds. Same key. |
 | `EVM_RPC_URL_ETH`, `_BSC`, `_BASE`, `_ROBINHOOD`, `_ARC`, `_XLAYER`, `_MONAD`, `_ELYSIUM` | free public RPCs (below) | Sends, reads balances and receipts. Must answer `eth_getTransactionReceipt`. Use your own for real volume. |
 | `EVM_WS_URL_ETH`, `_BSC`, … (same suffixes) | your RPC's with `ws(s)://`, else the defaults below | New blocks (`newHeads`), on which a sent swap's receipt is read. |
 | `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | Sends and confirms, reads balances. Must accept v1 transactions (SIMD-0385). Use your own for real volume; a key in the URL stays on the server. |

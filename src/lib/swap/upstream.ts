@@ -3,7 +3,7 @@
  * from the server's environment (server.mjs loads `.env`). Quotes and builds
  * are server.mjs's own (server/quotes.mjs, server/solana.mjs).
  *
- *   RAZE_ROUTER_BASE            the Solana router. Default https://router.raze.bot,
+ *   RAZE_ROUTER_BASE            the Solana router. Default https://router.raze.bot/sol,
  *                               which wants the API key (RAZE_API_KEY) like the API.
  *   SOLANA_RPC_URL              the RPC that answers balance and status reads. Default
  *                               https://api.mainnet-beta.solana.com.
@@ -12,7 +12,7 @@
 const trim = (s: string) => s.trim().replace(/\/+$/, "");
 
 export function routerBase(): string {
-  return trim(process.env.RAZE_ROUTER_BASE || "") || "https://router.raze.bot";
+  return trim(process.env.RAZE_ROUTER_BASE || "") || "https://router.raze.bot/sol";
 }
 
 export function rpcUrl(): string {

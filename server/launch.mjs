@@ -306,7 +306,7 @@ export function publicRpc(url) {
 // ── the network ────────────────────────────────────────────────────────
 
 /**
- * @param {{ routerBase: string, apiKey: string, launchRpcUrl: string, evmRpc: Record<string, { http: string }> }} config
+ * @param {{ launchBase: string, apiKey: string, launchRpcUrl: string, evmRpc: Record<string, { http: string }> }} config
  * @param {{ solana: ReturnType<typeof import("./solana.mjs").createSolana>,
  *           evm: ReturnType<typeof import("./evm.mjs").createEvm>,
  *           fetch?: typeof fetch, pollMs?: number }} deps
@@ -324,7 +324,7 @@ export function createLaunch(config, deps) {
     if (config.apiKey) headers["x-api-key"] = config.apiKey;
     let r;
     try {
-      r = await doFetch(`${config.routerBase}/launch${path}`, {
+      r = await doFetch(`${config.launchBase}${path}`, {
         method: body ? "POST" : "GET",
         headers,
         body: body ? JSON.stringify(body) : undefined,

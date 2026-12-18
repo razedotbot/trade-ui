@@ -167,7 +167,7 @@ describe("a launch job", () => {
       },
     };
     const launch = createLaunch(
-      { routerBase: "https://router.test", apiKey: "k", launchRpcUrl: "https://rpc.test", evmRpc: {} },
+      { launchBase: "https://router.test/launch", apiKey: "k", launchRpcUrl: "https://rpc.test", evmRpc: {} },
       { solana, evm: {}, fetch, pollMs: 1 },
     );
     const wallets = [creator, buyer].map((k, i) => ({ id: `w_${i}`, family: "sol", address: k.address, secret: Uint8Array.from(k.secret) }));
