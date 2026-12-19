@@ -6,7 +6,8 @@
  * `tick` event: `{ chain, token, priceUsd, marketCapUsd, time }`, USD.
  *
  * Push only: nothing here polls. A dropped socket reconnects (1 s doubling to
- * 30 s) and subscribes again, and each subscription answers with a fresh
+ * 30 s) and subscribes again; so does one that stays open but silent (no
+ * frame, not even the pong of the feed's ping, for two ping periods), and each subscription answers with a fresh
  * snapshot, which fills the gap. While the socket is down the feed knows no
  * price at all: `last` is forgotten when it drops, so nothing is judged on a
  * price from before (the snapshot of the next connection fills it again).
@@ -34,10 +35,11 @@ const finite = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v 
 
 /**
  * @param {{ apiBase: string, apiKey: string }} config
- * @param {{ WebSocket?: any, log?: (m: string) => void }} [deps]
+ * @param {{ WebSocket?: any, log?: (m: string) => void, pingMs?: number }} [deps]
  */
 export function createMarketFeed(config, deps = {}) {
   const Socket = deps.WebSocket ?? globalThis.WebSocket;
+  const pingMs = deps.pingMs ?? PING_MS;
   const log = deps.log ?? ((m) => console.log(`[trade-ui] ${m}`));
   const events = new EventEmitter();
   events.setMaxListeners(50);
@@ -50,6 +52,8 @@ export function createMarketFeed(config, deps = {}) {
   let attempts = 0;
   let retryTimer = null;
   let pingTimer = null;
+  /** When the current socket last sent anything (its pong included). */
+  let heardAt = 0;
 
   const setState = (s) => {
     if (s === state) return;
@@ -89,13 +93,23 @@ export function createMarketFeed(config, deps = {}) {
     socket.onopen = () => {
       if (ws !== socket) return;
       attempts = 0;
+      heardAt = Date.now();
       setState("live");
       for (const [key, h] of held) subscribe(key, h);
-      pingTimer = setInterval(() => send({ op: "ping" }), PING_MS);
+      pingTimer = setInterval(() => {
+        if (Date.now() - heardAt > 2 * pingMs) {
+          log("market feed: no answer to two pings, reconnecting");
+          try { socket.close(); } catch { /* ignore */ }
+          gone();
+          return;
+        }
+        send({ op: "ping" });
+      }, pingMs);
       pingTimer.unref?.();
     };
     socket.onmessage = (ev) => {
       if (ws !== socket) return;
+      heardAt = Date.now();
       let f;
       try {
         f = JSON.parse(String(ev.data));

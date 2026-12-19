@@ -24,3 +24,14 @@ export function stripBasePath(path: string): string {
 export function currentPath(): string {
   return typeof window === "undefined" ? "/" : stripBasePath(window.location.pathname);
 }
+
+/** A fetch to this app's own API (same origin, under /api/). */
+export function isOurApi(input: RequestInfo | URL): boolean {
+  try {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const u = new URL(raw, window.location.href);
+    return u.origin === window.location.origin && u.pathname.includes("/api/");
+  } catch {
+    return false;
+  }
+}

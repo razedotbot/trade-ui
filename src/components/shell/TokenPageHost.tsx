@@ -6,27 +6,13 @@ import { SelectedTokenProvider } from "../../contexts/SelectedTokenContext";
 import { useChain } from "../../contexts/ChainContext";
 import { getActiveChain, isChainId, setActiveChain } from "../../lib/chains";
 import { parseTokenPath, tokenHref } from "../../lib/tokenHref";
+import { PageSpinner } from "../atoms/Spinner";
 
 const TokenLayout = lazy(() =>
   import("../TokenLayout").then((m) => ({ default: m.TokenLayout })),
 );
 
-function Fallback() {
-  return (
-    <div style={{
-      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-      minHeight: 0, background: "var(--ink-0)",
-    }}>
-      <svg width="20" height="20" viewBox="0 0 24 24"
-        style={{ animation: "token-host-spin 0.8s linear infinite" }}>
-        <circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" strokeWidth="2" />
-        <path d="M12 2 A10 10 0 0 1 22 12" fill="none"
-          stroke="var(--paper-3)" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-      <style>{`@keyframes token-host-spin{to{transform:rotate(360deg)}}`}</style>
-    </div>
-  );
-}
+const Fallback = () => <PageSpinner />;
 
 /** Token UI mounted from the URL by ClientPages — not by the Next.js page. */
 export function TokenPageHost({ pathname }: { pathname: string }) {

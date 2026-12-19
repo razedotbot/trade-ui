@@ -7,18 +7,8 @@
  */
 import React, { useEffect, useState } from "react";
 import { DEMO_EVENT, DOWNLOAD_URL, KEY_URL, demoBlocked } from "../../lib/demo";
-import { withBasePath } from "../../lib/basePath";
+import { isOurApi, withBasePath } from "../../lib/basePath";
 import { Icon, Modal, ModalHeader } from "../atoms";
-
-function isOurApi(input: RequestInfo | URL): boolean {
-  try {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const u = new URL(raw, window.location.href);
-    return u.origin === window.location.origin && u.pathname.includes("/api/");
-  } catch {
-    return false;
-  }
-}
 
 /** How often the page renews its demo session (the server's lasts 15 minutes). */
 const RENEW_MS = 4 * 60_000;

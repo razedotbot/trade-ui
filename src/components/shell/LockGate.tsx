@@ -10,9 +10,9 @@
  * the vault locks — by hand, after the idle delay, from another tab, on a
  * restart — the page reloads to this screen: nothing stays in memory behind it.
  */
-import { withBasePath } from "../../lib/basePath";
+import { isOurApi, withBasePath } from "../../lib/basePath";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "../atoms";
+import { Icon, SpinnerIcon } from "../atoms";
 import { ApiError, LOCKED_EVENT, announceLocked, auth, type AuthStatus } from "../../lib/vault/client";
 import { RecoveryKeyView } from "../vault/RecoveryKey";
 import { setDemo } from "../../lib/demo";
@@ -107,16 +107,6 @@ export function LockGate({ children }: { children: React.ReactNode }) {
 }
 
 /* ── while unlocked ───────────────────────────────────────────────────── */
-
-function isOurApi(input: RequestInfo | URL): boolean {
-  try {
-    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    const u = new URL(raw, window.location.href);
-    return u.origin === window.location.origin && u.pathname.includes("/api/");
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Notices when the vault locks and takes the page back to the lock screen;
@@ -734,11 +724,7 @@ function Offline({ onRetry }: { onRetry: () => void }) {
 function Spinner() {
   return (
     <div style={{ display: "flex", justifyContent: "center", padding: 40 }} aria-label="Loading">
-      <svg width="22" height="22" viewBox="0 0 24 24" style={{ animation: "lockgate-spin 0.8s linear infinite" }}>
-        <circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" strokeWidth="2" />
-        <path d="M12 2 A10 10 0 0 1 22 12" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-      <style>{"@keyframes lockgate-spin{to{transform:rotate(360deg)}}"}</style>
+      <SpinnerIcon size={22} color="var(--accent)" />
     </div>
   );
 }

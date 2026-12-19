@@ -21,6 +21,7 @@ import { useIsMobile } from "../../hooks/useMediaQuery";
 import { parseTokenPath } from "../../lib/tokenHref";
 import { currentPath, withBasePath } from "../../lib/basePath";
 import { TokenPageHost } from "./TokenPageHost";
+import { PageSpinner } from "../atoms/Spinner";
 
 // ── lazy pages ──────────────────────────────────────────────────────────────
 const MonitorPage = lazy(() => import("../../app/trenches/page"));
@@ -218,22 +219,7 @@ export function ClientNavProvider({ children }: { children: React.ReactNode }) {
 
 /** How many times ClientPages has mounted since the page loaded. */
 let shellMounts = 0;
-function PageFallback() {
-  return (
-    <div style={{
-      flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-      minHeight: 0, background: "var(--ink-0)",
-    }}>
-      <svg width="20" height="20" viewBox="0 0 24 24"
-        style={{ animation: "cp-spin 0.8s linear infinite" }}>
-        <circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" strokeWidth="2" />
-        <path d="M12 2 A10 10 0 0 1 22 12" fill="none"
-          stroke="var(--paper-3)" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-      <style>{`@keyframes cp-spin{to{transform:rotate(360deg)}}`}</style>
-    </div>
-  );
-}
+const PageFallback = () => <PageSpinner />;
 
 export function ClientPages({ nextChildren }: { nextChildren: React.ReactNode }) {
   const { activePage, mounted, activePath } = useContext(Ctx);

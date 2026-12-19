@@ -36,6 +36,37 @@ class FakeSocket {
 describe("the market feed", () => {
   beforeEach(() => { FakeSocket.all = []; });
 
+  test("a socket that stays open but answers nothing is dropped and opened again", async () => {
+    const feed = createMarketFeed({ apiBase: "https://api.example", apiKey: "k" }, { WebSocket: FakeSocket, log: () => {}, pingMs: 20 });
+    const release = feed.retain("sol", TOKEN);
+    const ws = FakeSocket.all[0];
+    ws.open();
+    ws.frame({ id: tokenKey("sol", TOKEN), channel: "token", type: "snapshot", data: { priceUsd: 0.5 } });
+    assert.equal(feed.state, "live");
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(ws.readyState, 3, "the silent socket is closed");
+    assert.equal(feed.state, "down");
+    assert.equal(feed.last("sol", TOKEN), null, "no price from the silent socket is kept");
+    release();
+    feed.close();
+  });
+
+  test("a socket that answers the pings stays live", async () => {
+    const feed = createMarketFeed({ apiBase: "https://api.example", apiKey: "k" }, { WebSocket: FakeSocket, log: () => {}, pingMs: 20 });
+    const release = feed.retain("sol", TOKEN);
+    const ws = FakeSocket.all[0];
+    ws.send = function (text) {
+      this.sent.push(JSON.parse(text));
+      if (JSON.parse(text).op === "ping") queueMicrotask(() => this.frame({ type: "pong" }));
+    };
+    ws.open();
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(feed.state, "live");
+    assert.equal(FakeSocket.all.length, 1);
+    assert.ok(ws.sent.filter((o) => o.op === "ping").length >= 3);
+    release();
+  });
+
   test("one socket with the key in a header, a token subscription per held token, ticks out", () => {
     const feed = createMarketFeed({ apiBase: "https://api.example", apiKey: "k_1" }, { WebSocket: FakeSocket, log: () => {} });
     assert.equal(FakeSocket.all.length, 0, "nothing held, no socket");
@@ -116,8 +147,6 @@ describe("alerts", () => {
     };
   }
 
-  const settle = () => new Promise((r) => setTimeout(r, 40));
-
   test("fires once on a burst, is kept fired across a lock, and can be armed again", async () => {
     const vault = new Vault({ dir, kdf: KDF });
     await vault.create("correct horse battery");
@@ -126,11 +155,14 @@ describe("alerts", () => {
     alerts.resume();
     const fired = [];
     alerts.on("alert", (a) => fired.push(a));
+    // The next alert event: a fire is one vault write, however long it takes.
+    const nextAlert = () => new Promise((r) => { const off = alerts.on("alert", (x) => { off(); r(x); }); });
     const a = await alerts.create({ chain: "sol", token: TOKEN, symbol: "XMAS", metric: "mcap", op: "above", value: 40_000 });
     assert.equal(feed.size, 1);
+    const first = nextAlert();
     feed.tick("sol", TOKEN, 0.1, 39_000);
     for (let i = 0; i < 30; i++) feed.tick("sol", TOKEN, 0.1, 41_000 + i);
-    await settle();
+    await first;
     assert.equal(fired.length, 1);
     assert.equal(fired[0].firedValue, 41_000);
     assert.equal(feed.size, 0, "a fired alert watches nothing");
@@ -140,8 +172,9 @@ describe("alerts", () => {
     await vault.unlock("correct horse battery");
     alerts.resume();
     assert.equal(alerts.list()[0].status, "fired");
+    const second = nextAlert();
     await alerts.rearm(a.id);
-    await settle();
+    await second;
     assert.equal(fired.length, 2, "armed again on a market cap still above: fires on the last tick");
     await alerts.remove(a.id);
     assert.equal(alerts.list().length, 0);
