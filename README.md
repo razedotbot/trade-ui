@@ -19,7 +19,8 @@ password. Nothing to edit.
 | --- | --- | --- |
 | [Installer (.exe)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-setup.exe) | [Apple Silicon (.dmg)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-mac-arm64.dmg) · [Intel (.dmg)](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-mac-x64.dmg) | [AppImage](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-linux-x86_64.AppImage) · [.deb](https://github.com/razedotbot/trade-ui/releases/latest/download/raze-trade-ui-linux-amd64.deb) |
 
-The installers are not signed yet. On Windows, click **More info → Run anyway**.
+The installers are not signed yet (each is attested and checksummed: see
+[Signing](#signing)). On Windows, click **More info → Run anyway**.
 On macOS, open the app once, then go to **System Settings → Privacy & Security →
 Open Anyway**. On Linux, make the AppImage executable (`chmod +x`) and run it.
 
@@ -319,11 +320,31 @@ builds all three on GitHub Actions and attaches them to a draft release when a
 
 ### Signing
 
-Unsigned builds work, with a warning: Windows SmartScreen ("More info → Run
-anyway"), macOS Gatekeeper (right-click → Open). To sign in CI, set these
-repository secrets: `CSC_LINK` and `CSC_KEY_PASSWORD` (Apple Developer ID
-certificate), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`
-(notarization), `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` (Windows).
+The installers are not signed with an Apple or Windows certificate yet, so the
+first launch shows a warning:
+
+- **Windows** (SmartScreen, "Windows protected your PC"): **More info → Run
+  anyway**.
+- **macOS** (Gatekeeper, "could not verify"): close the warning, then **System
+  Settings → Privacy & Security → Open Anyway** (the button stays for about an
+  hour after the try), and confirm with your password. Right-click → Open no
+  longer skips the check since macOS 15.
+
+What every release does carry, for free: `SHA256SUMS.txt` and a GitHub
+build-provenance attestation for each file, which proves the file was built by
+this repository's workflow from a public commit, not uploaded by hand. To
+check a download, with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify raze-trade-ui-setup.exe --repo razedotbot/trade-ui
+sha256sum -c SHA256SUMS.txt --ignore-missing   # macOS: shasum -a 256 -c …
+```
+
+To sign in CI, set these repository secrets: `CSC_LINK` and
+`CSC_KEY_PASSWORD` (Apple Developer ID certificate), `APPLE_ID`,
+`APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` (notarization),
+`WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` (Windows). The next `v*` tag is then
+signed; a build without them stays unsigned.
 
 ## Configuration
 

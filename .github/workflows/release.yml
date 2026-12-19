@@ -1,6 +1,7 @@
 # Tests on every push; desktop builds on each OS; a GitHub release with the
-# installers when a `v*` tag is pushed. Builds are unsigned unless the signing
-# secrets below are set (see README → Desktop app → Signing).
+# installers when a `v*` tag is pushed, each with a build-provenance
+# attestation. Builds are unsigned unless the signing secrets below are set
+# (see README → Desktop app → Signing).
 name: Build
 
 on:
@@ -99,6 +100,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Build provenance: a signed statement, from GitHub, that each file was
+      # built by this workflow from this commit (free for a public repo).
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -106,6 +111,9 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd artifacts && sha256sum * > SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: artifacts/*
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
