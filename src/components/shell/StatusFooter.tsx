@@ -103,7 +103,7 @@ export function StatusFooter() {
       <FooterIconLink label="X / Twitter" href="https://x.com/razedotbot">
         {Icon.x(FOOTER_ICON)}
       </FooterIconLink>
-      <FooterIconLink label="Docs" href="https://docs.raze.bot/">
+      <FooterIconLink label="Docs" href="https://raze.bot/docs">
         {Icon.article(FOOTER_ICON)}
       </FooterIconLink>
       <FooterDivider />

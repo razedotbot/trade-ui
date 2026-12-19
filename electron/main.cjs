@@ -348,7 +348,7 @@ ipcMain.handle("settings:cancel", (event) => {
 });
 
 ipcMain.handle("settings:open-external", (_event, url) => {
-  if (["https://raze.bot", "https://raze.bot/keys", "https://raze.bot/pricing", "https://docs.raze.bot"].includes(url)) {
+  if (["https://raze.bot", "https://raze.bot/keys", "https://raze.bot/pricing", "https://raze.bot/docs"].includes(url)) {
     void shell.openExternal(url);
   }
 });

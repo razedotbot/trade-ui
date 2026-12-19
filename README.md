@@ -51,7 +51,7 @@ it down. Then add a wallet (create a new one, or import a key) and fund it.
 
 [Raze](https://raze.bot) is a developer API for crypto apps: multi-chain market
 data over REST and WebSocket, quotes and unsigned swap transactions on Solana
-and EVM chains, and a token-launch API ([API docs](https://docs.raze.bot)).
+and EVM chains, and a token-launch API ([API docs](https://raze.bot/docs)).
 This terminal is an open-source client of it: you can read its code to see how
 the API is used, or fork it for your own product. There is no account and no
 third-party login: one Raze API key, and one password for the vault.
