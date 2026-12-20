@@ -15,6 +15,8 @@ import { PREF_KEYS } from "../TradingPanel/presets";
 import { SettingsModal } from "./SettingsModal";
 import { WalletSelectorPopup } from "../TradingPanel/WalletSelectorPopup";
 import { lockNow } from "./LockGate";
+import { UpdateButton } from "../update/Updates";
+import { checkForUpdates, openUpdateScreen } from "../../lib/update";
 
 function QuoteMintIcon({ label, size }: { label: string; size: number }) {
   return <QuoteAssetIcon label={label} size={size} />;
@@ -134,6 +136,7 @@ export function TopBar() {
           <div style={{ flex: 1, minWidth: 0 }} />
           <div data-header-cluster style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span data-header-search-icon style={{ display: "inline-flex" }}><HeaderSearchButton onOpen={openSearch} /></span>
+            <UpdateButton compact />
             <ConnectedMenu />
             <LockButton />
             <SettingsButton />
@@ -215,6 +218,7 @@ export function TopBar() {
 
       <div data-header-cluster style={{ display: "flex", alignItems: "center", gap: isPhone ? 4 : 10 }}>
         {searchCompact && <span data-header-search-icon style={{ display: "inline-flex" }}><HeaderSearchButton onOpen={openSearch} /></span>}
+        <UpdateButton compact={isPhone} />
         <ConnectedMenu />
         <LockButton />
         <SettingsButton />
@@ -394,6 +398,20 @@ function SettingsButton() {
             label="Wallets & security"
             onClick={() => { setOpen(false); navigate("/portfolio?security=1"); }}
           />
+          {!isDemo() && (
+            <>
+              <SettingsMenuItem
+                icon={Icon.refresh(14)}
+                label="Check for updates"
+                onClick={() => { setOpen(false); openUpdateScreen("update"); void checkForUpdates(); }}
+              />
+              <SettingsMenuItem
+                icon={Icon.starLine(14)}
+                label="What's new"
+                onClick={() => { setOpen(false); openUpdateScreen("whats-new"); }}
+              />
+            </>
+          )}
           {!isDemo() && (
             <>
               <div style={{ height: 1, background: "var(--line-soft)", margin: "4px 6px" }} />

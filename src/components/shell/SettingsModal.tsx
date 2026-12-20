@@ -12,6 +12,8 @@ import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
 import { useClientNav } from "./ClientPages";
 import { ConnectionPanel, SecurityPanel } from "../vault/SecurityPanel";
 import { auth, type RuntimeConfig } from "../../lib/vault/client";
+import { isDemo } from "../../lib/demo";
+import { UpdatesPanel } from "../update/Updates";
 
 type SectionId =
   | "general"
@@ -19,6 +21,7 @@ type SectionId =
   | "connection"
   | "wallets"
   | "security"
+  | "updates"
   | "shortcuts";
 
 interface SectionDef {
@@ -33,6 +36,7 @@ const SECTIONS: SectionDef[] = [
   { id: "connection",    label: "Connection",    icon: Icon.solana(13) },
   { id: "wallets",       label: "Wallets",       icon: Icon.wallet(13) },
   { id: "security",      label: "Security",      icon: Icon.lock(13) },
+  { id: "updates",       label: "Updates",       icon: Icon.refresh(13) },
   { id: "shortcuts",     label: "Shortcuts",     icon: Icon.search(13) },
 ];
 
@@ -70,6 +74,7 @@ export function SettingsModal() {
             {section === "connection"    && <ConnectionPanel config={config} />}
             {section === "wallets"       && <WalletsPanel onManage={closeSettings} />}
             {section === "security"      && <SecurityPanel config={config} onConfig={setConfig} />}
+            {section === "updates"       && <UpdatesPanel Row={Row} />}
             {section === "shortcuts"     && <ShortcutsPanel />}
           </div>
         </div>
@@ -135,7 +140,7 @@ function Sidebar({
           </button>
         </Tooltip>
       </div>
-      {SECTIONS.map((s) => {
+      {SECTIONS.filter((s) => s.id !== "updates" || !isDemo()).map((s) => {
         const isActive = active === s.id;
         return (
           <button

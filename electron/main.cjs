@@ -12,6 +12,10 @@
  *   - The window shows that local origin only; every other link opens in the
  *     system browser.
  *
+ * Updates: electron/update.cjs downloads new releases from GitHub and puts
+ * them in place on "Restart to update" or at quit; the window talks to it
+ * through preload.cjs (`window.tradeUi.update`).
+ *
  * Packaged, the server is `resources/server` (built by `npm run bundle`). From
  * a checkout (`npm run electron`) it is the repo's server.mjs, which needs
  * `npm run build` first; TRADE_UI_URL points the window at a server already
@@ -23,6 +27,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { createUpdater } = require("./update.cjs");
 
 const PREFERRED_PORT = 38211;
 const EXTERNAL_URL = process.env.TRADE_UI_URL || "";
@@ -32,6 +38,7 @@ let serverUrl = "";
 let mainWindow = null;
 let setupWindow = null;
 let quitting = false;
+let updater = null;
 /** True until the first main window opens (the first-run window comes and goes before it). */
 let starting = true;
 
@@ -353,6 +360,62 @@ ipcMain.handle("settings:open-external", (_event, url) => {
   }
 });
 
+// ── updates ─────────────────────────────────────────────────────────────
+
+function setupUpdater() {
+  updater = createUpdater({
+    app,
+    // The release logic is the server's (server/release.mjs), shipped with it.
+    releases: () => import(pathToFileURL(path.join(path.dirname(serverEntry()), "server", "release.mjs")).href),
+    beforeRestart: async () => {
+      quitting = true;
+      await stopServer();
+    },
+    resume: async () => {
+      quitting = false;
+      await relaunchServer();
+    },
+    onState: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("update:state", state);
+    },
+    log: (msg) => console.log(`[trade-ui] ${msg}`),
+  });
+  updater.start();
+}
+
+/** Only the app's own window, on its own origin, drives the updater. */
+function fromApp(event) {
+  const origin = serverUrl || (EXTERNAL_URL ? new URL(EXTERNAL_URL).origin : "");
+  return Boolean(
+    updater && mainWindow && event.sender === mainWindow.webContents
+      && origin && String(event.senderFrame?.url || "").startsWith(`${origin}/`),
+  );
+}
+
+const updateCalls = {
+  "update:get": () => updater.state(),
+  "update:check": () => updater.check({ manual: true }),
+  "update:download": () => updater.download(),
+  "update:install": () => updater.install(),
+  "update:skip": (version) => updater.skip(version),
+  "update:auto": (on) => updater.setAuto(on),
+  "update:open": () => {
+    const url = updater.manualUrl() || "https://github.com/razedotbot/trade-ui/releases/latest";
+    if (/^https:\/\/github\.com\//.test(url)) void shell.openExternal(url);
+  },
+};
+for (const [channel, fn] of Object.entries(updateCalls)) {
+  ipcMain.handle(channel, (event, arg) => {
+    if (!fromApp(event)) throw new Error("not the app window");
+    return fn(arg);
+  });
+}
+
+/** Ask the window to open the update or the What's new screen. */
+function showInWindow(what) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("update:show", what);
+}
+
 // ── menu ────────────────────────────────────────────────────────────────
 
 function lockApp() {
@@ -374,6 +437,15 @@ function buildMenu() {
           },
         },
         { label: "Open data folder", click: () => void shell.openPath(userData()) },
+        { type: "separator" },
+        {
+          label: "Check for Updates…",
+          click: () => {
+            showInWindow("update");
+            void updater?.check({ manual: true });
+          },
+        },
+        { label: "What's New", click: () => showInWindow("whats-new") },
         { type: "separator" },
         { role: "reload" },
         { role: "togglefullscreen" },
@@ -411,6 +483,7 @@ if (!app.requestSingleInstanceLock()) {
       callback(permission === "clipboard-sanitized-write" || permission === "notifications");
     });
     buildMenu();
+    setupUpdater();
 
     if (EXTERNAL_URL) {
       createMainWindow(EXTERNAL_URL);
@@ -445,7 +518,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on("will-quit", (e) => {
     if (!server) return;
     e.preventDefault();
-    void stopServer().finally(() => app.exit(0));
+    // A downloaded update goes in once the server has stopped.
+    void stopServer().then(() => updater?.applyOnQuit()).finally(() => app.exit(0));
   });
 
   app.on("window-all-closed", () => {

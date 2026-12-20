@@ -17,6 +17,7 @@ import { ApiError, LOCKED_EVENT, announceLocked, auth, type AuthStatus } from ".
 import { RecoveryKeyView } from "../vault/RecoveryKey";
 import { setDemo } from "../../lib/demo";
 import { DemoFrame } from "./Demo";
+import { markWhatsNewSeen } from "../../lib/update";
 
 /** Fired with the new delay (minutes) when the auto-lock setting changes. */
 export const AUTO_LOCK_EVENT = "trade-ui:auto-lock";
@@ -85,6 +86,8 @@ export function LockGate({ children }: { children: React.ReactNode }) {
       {phase.kind === "setup" && (
         <SetupCard status={phase.status} onCreated={(recoveryKey) => {
           dropSetupCode();
+          // A new install: What's new is for the versions after this one.
+          markWhatsNewSeen(phase.status.version);
           setPhase({ kind: "recovery-key", recoveryKey });
         }} />
       )}

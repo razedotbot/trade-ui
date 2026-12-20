@@ -7,6 +7,7 @@
  *   .next-prod/static       the browser bundles
  *   public/                 static files
  *   server.mjs, server/     this server, and the modules they import (traced)
+ *   CHANGELOG.md            what the app's What's new and update screens show
  *
  * It also lays out `dist/app`, the desktop app electron-builder packs: the
  * Electron main process and a package.json without dependencies (the server
@@ -45,6 +46,8 @@ await fs.rm(path.join(out, "server.js"), { force: true });
 await fs.cp(path.join(root, ".next-prod", "static"), path.join(out, ".next-prod", "static"), { recursive: true });
 await fs.cp(path.join(root, "public"), path.join(out, "public"), { recursive: true });
 await fs.copyFile(path.join(root, "server.mjs"), path.join(out, "server.mjs"));
+// The changelog the app shows (What's new, the update screen): /api/update.
+await fs.copyFile(path.join(root, "CHANGELOG.md"), path.join(out, "CHANGELOG.md"));
 await fs.cp(path.join(root, "server"), path.join(out, "server"), { recursive: true });
 // Never ship a developer's settings or data.
 for (const f of [".env", ".env.local", ".env.production", "data"]) {

@@ -264,6 +264,28 @@ closing the tab does not stop them.
   server's log (the desktop app passes it itself), so a fresh install on a
   public address cannot be claimed by someone else.
 
+## Updates
+
+- The desktop app (from 0.6.0) and a server ask GitHub's API for the newest
+  release of `razedotbot/trade-ui` once an hour. Only published releases
+  count: a draft is never offered. A server only shows the new version and the
+  command that updates it; nothing is downloaded or replaced on it.
+- The desktop app downloads the file for its install from the release and
+  checks it against the release's `SHA256SUMS.txt` before keeping it; a file
+  that does not match is deleted. Both come from GitHub, so this catches a
+  broken or cut download, not a compromised GitHub account or repository. The
+  installers are not signed yet; each file carries a build-provenance
+  attestation you can check by hand (README → Signing).
+- Nothing installs while you trade: the new version goes in when you click
+  **Restart to update** or quit the app. The restart locks the vault and
+  closes its sessions, like any restart. A `.deb` update runs `pkexec dpkg -i`
+  and asks for your password. On macOS the new app takes the old one's place
+  in two renames, and a failed swap puts the old one back.
+- The updater is reached only from the app's own window, on its local origin
+  (`window.tradeUi.update` in `electron/preload.cjs`); it takes no URL or path
+  from the page. `TRADE_UI_UPDATE_API` and `TRADE_UI_UPDATE_RAW` (read from the
+  environment only) point it at another release server, for tests.
+
 ## The demo mode
 
 `TRADE_UI_DEMO=1` (README → A public demo) is for a server open to anyone. It

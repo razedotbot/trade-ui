@@ -128,10 +128,11 @@ const LAUNCH_JOB_ROUTE = /^\/api\/launch\/jobs\/(l_[0-9a-f]{16})$/;
  *   setupToken: () => string,
  *   version: string,
  *   automation?: ReturnType<typeof import("./automation.mjs").createAutomationRoutes>,
+ *   updates?: ReturnType<typeof import("./update.mjs").createUpdates>,
  *   onUnlock?: () => void,
  * }} deps
  */
-export function createApi({ vault, auth, solana, quotes, evm, launch, media, config, setupToken, version, automation, onUnlock = () => {} }) {
+export function createApi({ vault, auth, solana, quotes, evm, launch, media, config, setupToken, version, automation, updates, onUnlock = () => {} }) {
   const ipKey = (req) => `ip:${clientAddress(req)}`;
   const cookieOpts = (req) => ({ secure: isSecure(req, config) });
 
@@ -327,6 +328,20 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
 
   /** The router's quote, kept here; errors in the router's own shape
    *  (`{ error, reason }`), which the quote panels read. */
+  /** Whether a newer release is out (server/update.mjs), and this version's changelog. */
+  async function updateState(req, res) {
+    requireSession(req);
+    if (!updates) throw new HttpError(404, "not_found", "Not found");
+    sendJson(res, 200, updates.state());
+  }
+
+  /** "Check for updates": ask GitHub now. */
+  async function updateCheck(req, res) {
+    requireSession(req);
+    if (!updates) throw new HttpError(404, "not_found", "Not found");
+    sendJson(res, 200, await updates.check());
+  }
+
   async function swapQuote(req, res) {
     requireSession(req);
     const url = new URL(req.url || "/", "http://local");
@@ -490,6 +505,8 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     "POST /api/auth/password": changePassword,
     "POST /api/auth/settings": settings,
     "GET /api/config": runtimeConfig,
+    "GET /api/update": updateState,
+    "POST /api/update/check": updateCheck,
     "GET /api/swap/quote": swapQuote,
     "GET /api/evm/quote": evmQuote,
     "GET /api/evm/balance": evmBalance,

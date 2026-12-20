@@ -36,6 +36,7 @@ import { createAutomationRoutes } from "./server/automation.mjs";
 import { EVM_CHAINS } from "./server/evm.mjs";
 import { lockDataDir } from "./server/datadir-lock.mjs";
 import { createDemo } from "./server/demo.mjs";
+import { createUpdates } from "./server/update.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 let config;
@@ -106,8 +107,12 @@ auth.startIdleTimer();
 
 // The public demo answers these routes itself: no vault, nothing that trades.
 const demo = config.demo ? createDemo({ config, version: VERSION, launch, quotes, evm }) : null;
+// New releases on GitHub (server/update.mjs); off on the desktop, whose main
+// process updates the app itself, and in the demo.
+const updates = createUpdates({ version: VERSION, root, config });
+updates.start();
 const api = demo ? demo.api : createApi({
-  vault, auth, solana, quotes, evm, launch, media, config, automation,
+  vault, auth, solana, quotes, evm, launch, media, config, automation, updates,
   setupToken: () => config.setupToken,
   version: VERSION,
   onUnlock: () => {

@@ -25,6 +25,7 @@ import { NotificationsModal } from "./NotificationsModal";
 import { prefetchRoutes } from "../../lib/prefetchRoutes";
 import { ClientNavProvider, ClientPages } from "./ClientPages";
 import { PageLifecycleReload } from "./PageLifecycleReload";
+import { UpdateHost } from "../update/Updates";
 
 export function Shell({ children }: { children: React.ReactNode }) {
   // Nothing below the gate mounts, fetches or opens a socket until this
@@ -51,6 +52,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                       <NotificationsModal />
                       <KeyboardShortcuts />
                       <AlertNotifier />
+                      <UpdateHost />
                     </AppZoomFrame>
                   </ClientNavProvider>
                   <ToastRail />

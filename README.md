@@ -41,7 +41,8 @@ Trade UI 0.5.5 is ready. Open this link to choose your password:
 ```
 
 Run the same command again to update (the restart locks the vault: unlock it to
-resume your orders). Any Linux server with systemd works
+resume your orders). Trade UI tells you when a new version is out: a button at
+the top shows what changed and the command to run. Any Linux server with systemd works
 (Debian, Ubuntu…; x86_64 or arm64), with ports 80 and 443 open.
 
 **3. Trade:** after the password, Trade UI shows your recovery key once. Write
@@ -306,6 +307,32 @@ listening on 127.0.0.1 only.
   `~/Library/Application Support/Raze Trade UI`, on Windows
   `%APPDATA%\Raze Trade UI`.
 
+### Updates
+
+From 0.6.0 the app updates itself. Every hour it asks GitHub for the newest
+release; when there is one, it downloads the file for your install in the
+background and checks it against the release's `SHA256SUMS.txt`. A button at
+the top then says **Restart to update**. The update goes in when you click
+it, or when you quit the app. Restarting locks Trade UI, so orders and alerts
+pause until you unlock it again. Before you update, the window shows what
+changed in each version you are about to get. After the update, *What's new*
+shows the new version's changes once.
+
+- **Trade UI → Check for Updates…** checks now; **Trade UI → What's New**
+  opens the changelog. Settings → Updates turns the automatic download off and
+  shows skipped versions.
+- In place: the Windows installer (it runs silently over the old one), the
+  Linux AppImage (the new file takes the old one's name), the `.deb` (asks for
+  your password through `pkexec`), and macOS (the new app takes the old one's
+  place in Applications). The portable `.exe`, the `tar.gz`, and an app run
+  from the dmg tell you about the update and open its download.
+- The app talks to `api.github.com`, `raw.githubusercontent.com` and GitHub's
+  download servers for this, and to nothing else new. The checksum guards
+  against a broken download, not against GitHub itself: the installers are
+  not signed yet ([Signing](#signing)).
+- An app from before 0.6.0 does not have the updater: install 0.6.0 by hand
+  once.
+
 ### Build it yourself
 
 ```bash
@@ -372,6 +399,7 @@ None of it reaches the browser.
 | `TRADE_UI_PUBLIC_URL` | — | The address you open it at, when it is a domain name (needed then). |
 | `TRADE_UI_ALLOWED_HOSTS` | — | More host names to answer for, comma-separated. |
 | `TRADE_UI_SETUP_TOKEN` | random | A fixed first-run setup code (automation). |
+| `TRADE_UI_UPDATE_CHECK` | on | `0` stops the hourly check for a new release on GitHub (a server only: the desktop app checks from its own process). |
 
 The EVM defaults: Ethereum and Robinhood `https://ethereum-rpc.publicnode.com`
 and `https://robinhood-rpc.publicnode.com`; BNB Chain

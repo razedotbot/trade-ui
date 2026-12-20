@@ -1,0 +1,169 @@
+# Changelog
+
+<!--
+The app shows this file: What's new after an update (this version's section as
+slides, the earlier ones under them), and the update window before one (the
+new version's file, read from its tag). scripts/release.sh will not publish a
+version without its section here, and puts it at the top of the GitHub release.
+
+  ## <version> · <YYYY-MM-DD> · <the release in a few words>
+  One or two sentences on the release as a whole.
+
+  ### <a change, as the person sees it>
+  headline: <two to four words, the slide's large type>
+  chips: <two to four short words>, <...>
+  A short paragraph: what they can now see or do, and how.
+
+Newest version first. Say what changed for the person using Trade UI, not what
+was refactored. `code` and **bold** are shown as such.
+-->
+
+## 0.6.0 · 2026-12-20 · Updates inside the app
+The desktop app now updates itself, and every update tells you what changed before and after you install it. A self-hosted server tells you when a new version is out and how to install it.
+
+### Updates that install themselves
+headline: Always up to date
+chips: Desktop, Background download, SHA-256
+The desktop app looks for a new version every hour. It downloads it in the background and checks it against the release's SHA-256. Then a button at the top says **Restart to update**. If you would rather not restart now, it installs when you quit. This works with the Windows installer, the Linux AppImage and .deb, and macOS. The portable and tar.gz builds tell you about the update and open its download.
+
+### See what changed before you update
+headline: Read it first
+chips: Changelog, Every version, Skip
+The update window lists the changes in each version you are about to get, including the ones in between if you skipped a few. It also shows the download progress and links to the full release notes. You can skip a version, and the top bar stops showing it.
+
+### What's new, once
+headline: What's new
+chips: Slides, Earlier updates
+After an update, Trade UI shows the new version's changes once, as a few slides. Open them again, with every earlier version, from the settings menu, Settings → Updates, or the desktop menu (Trade UI → What's New).
+
+### Servers know too
+headline: Your server, told
+chips: install.sh, Docker, Source
+A self-hosted Trade UI checks GitHub every hour and shows the same changelog. It also gives the command that updates it, for the way it was installed: install.sh, Docker or a checkout. Set `TRADE_UI_UPDATE_CHECK=0` to turn the check off.
+
+## 0.5.5 · 2026-12-19 · A feed that reconnects, and attested downloads
+The market feed reconnects when the API stops answering, and every file of a release can be checked against GitHub's build provenance.
+
+### A feed that never goes quiet
+headline: Reconnects by itself
+chips: Orders, Market feed
+When the API stops answering the feed's pings, the server closes the socket and opens a new one, instead of waiting on a dead connection. Orders and alerts keep their live prices.
+
+### Downloads you can verify
+headline: Built here, provably
+chips: Attestations, SHA256SUMS
+Every file of the release carries a GitHub build-provenance attestation: `gh attestation verify <file> --repo razedotbot/trade-ui` proves it was built by this repository's workflow from the release's tag.
+
+## 0.5.4 · 2026-12-18 · The Solana router at router.raze.bot/sol
+Trade UI follows the Solana router to its new address. Nothing changes in the order engine, the desktop app or the vault.
+
+### The Solana router's new address
+headline: router.raze.bot/sol
+chips: Router, Launches
+`RAZE_ROUTER_BASE` now defaults to `https://router.raze.bot/sol`, and an old bare `https://router.raze.bot` is read as `/sol`, so there is nothing to edit. Launches have their own base, `RAZE_LAUNCH_BASE`.
+
+## 0.5.3 · 2026-12-14 · install.sh and demo fixes
+The fixes from the review of 0.5.2: one for servers set up with install.sh, two for the public demo.
+
+### install.sh trusts only fresh downloads
+headline: Verified, every run
+chips: install.sh, Security
+Node.js and Caddy are installed again from their verified downloads on every run: the script never runs the copies already installed.
+
+## 0.5.2 · 2026-12-14 · An exposed install is installed again
+The fixes from the review of 0.5.1, for servers set up with the 0.5.0 install.sh, and limits for the public demo.
+
+### An exposed install is reinstalled, not run
+headline: Nothing runs from it
+chips: install.sh, Security
+If anything under /opt/trade-ui does not belong to root, the script runs nothing from it. It says the install was exposed, stops Trade UI and installs everything again from verified downloads.
+
+## 0.5.1 · 2026-12-14 · Review fixes for 0.5.0
+Fixes for servers set up with the 0.5.0 install.sh, and two narrow order-safety fixes, one for EVM and one for Solana.
+
+### The server's code belongs to root
+headline: Root owns the code
+chips: install.sh, Security
+The files the service runs now belong to root. A re-run says what it does, and goes back to the version before if the new one does not start.
+
+## 0.5.0 · 2026-12-14 · Set up in a few minutes
+On your computer: download, open, paste your Raze API key, choose a password. On a server: one command that sets up HTTPS and prints the link where you choose your password.
+
+### A desktop app that asks for what it needs
+headline: Download, paste, trade
+chips: Desktop, First run
+The first window asks for your Raze API key and checks it, then you choose a password and write down your recovery key. Nothing to edit by hand.
+
+### A server in one command
+headline: One command
+chips: install.sh, HTTPS, Caddy
+`install.sh` installs Node.js, Trade UI and Caddy with a certificate for your domain, as systemd services, and prints the setup link. Run it again to update.
+
+## 0.4.4 · 2026-12-14 · Order-engine fixes
+Closes two narrow cases where an automatic order could trade a second time, and one where a stop-loss could stop selling.
+
+### Orders that never trade twice
+headline: Exactly once
+chips: Orders, EVM, Solana
+Whether a swap landed is proven from the chain's blocks, not from empty receipts, and a stop-loss whose approval went through sells with a fresh swap.
+
+## 0.4.3 · 2026-12-13 · EVM order safety
+Two more timing cases where a slow EVM order could buy a second time are fixed.
+
+### One rule for "did it land"
+headline: Read from the chain
+chips: Orders, EVM
+Every EVM order keeps every swap it signed on one nonce, and decides what became of them with one read of the chain.
+
+## 0.4.2 · 2026-12-13 · Order safety
+More answers that could make an order buy or sell twice are fixed, each with a test.
+
+### Unclear answers settle on chain
+headline: Checked, not guessed
+chips: Orders, EVM, Solana
+"Nonce too low" and "AlreadyProcessed" no longer count as "not sent": the order is settled by its saved hash or signature.
+
+## 0.4.1 · 2026-12-13 · Fixes for 0.4.0's orders
+An independent review of the order engine found ways an order could send twice or fill at the wrong price; all are fixed.
+
+### The fill price matches the trigger
+headline: No bad fills
+chips: Orders, Slippage
+A limit or stop order is signed only within its trigger plus slippage, and an ambiguous error never sends it again.
+
+## 0.4.0 · 2026-12-13 · Orders, a wallet tracker and alerts
+Limit, take-profit and stop-loss orders that your own server runs, a wallet tracker and price alerts.
+
+### Orders your server runs
+headline: Limit, TP, SL
+chips: Orders, Solana, EVM
+Limit buys and sells, take-profit and stop-loss levels, triggered by price or market cap from the API's live channel. They run on your Trade UI server with the vault's keys, so closing the tab does not stop them.
+
+### Tracker and alerts
+headline: Watch and get told
+chips: Tracker, Alerts
+Follow wallets' trades on the Tracker page, and get an alert when a token crosses a price or market cap.
+
+## 0.3.2 · 2026-12-13 · Every screen from 390 to 1920 px
+The layout fits phones, tablets and wide screens.
+
+### Fits any screen
+headline: 390 to 1920 px
+chips: Layout, Mobile
+Every page was laid out again for widths from a phone to a wide monitor.
+
+## 0.3.1 · 2026-12-12 · Cleanup
+A cleanup of the code, with no change in what you see.
+
+### Tidier inside
+headline: Cleaner code
+chips: Maintenance
+Unused code went away and the rest was tidied, with no change in behaviour.
+
+## 0.3.0 · 2026-12-11 · Trade UI, open source
+The first release from the public repository: the self-hosted trading terminal for the Raze API, as a desktop app and a server.
+
+### Your own trading terminal
+headline: Self-hosted, open
+chips: MIT, Desktop, Server
+Market data, swaps on Solana and EVM chains, and a password-locked wallet vault, on your computer or your own server. No Raze backend and no third-party login.
