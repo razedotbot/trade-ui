@@ -345,6 +345,30 @@ Each OS builds best on itself; [the workflow](.github/workflows/release.yml)
 builds all three on GitHub Actions and attaches them to a draft release when a
 `v*` tag is pushed.
 
+### Publish a release
+
+For maintainers. A release is what installed apps update to, so it goes out
+through one script, from `main` as pushed:
+
+1. `npm version X.Y.Z --no-git-tag-version`.
+2. Add the version's section at the top of [CHANGELOG.md](CHANGELOG.md):
+   English, for the people using Trade UI. The app shows it as *What's new*
+   and in its update window; the format is at the top of the file.
+3. Write the full release notes into a file: `##` sections by area, a bullet
+   for everything that changed for the user since the last tag.
+   `scripts/release-log.sh` lists the commits, grouped by area.
+4. Commit `Release X.Y.Z`, push, then
+   `RELEASE_NOTES_FILE=notes.md scripts/release.sh`.
+
+The script refuses short notes (no `##` section, fewer than 3 bullets, under
+400 characters) and a version without its changelog section. It also refuses
+a dirty tree, or a `HEAD` that is not `origin/main`. It then tags `vX.Y.Z`
+and waits for the workflow to build, checksum and attest every installer
+into a draft. Last, it publishes the draft with the changelog, the notes, how
+to update, and the downloads. `DRY_RUN=1` prints the release text and stops
+there. The updater never sees a draft, so nothing updates before that last
+step.
+
 ### Signing
 
 The installers are not signed with an Apple or Windows certificate yet, so the
