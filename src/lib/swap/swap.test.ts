@@ -15,6 +15,7 @@ import {
   classifyQuoteError,
   swapErrorText,
   numberToRaw,
+  readDecimals,
   splitLegs,
   toQuoteView,
   toRaw,
@@ -146,6 +147,14 @@ describe("a terminal trade as a router swap", () => {
     await assert.rejects(planTrade({ ...base, side: "buy" }, io()), /Enter an amount/);
     await assert.rejects(planTrade({ ...base, side: "sell" }, io(10n)), /too small/);
   });
+});
+
+test("a mint's decimals: the chain's for a trade, the API's in the demo, which has no RPC", async () => {
+  const noRpc = async () => { throw new Error("Not available in the demo"); };
+  const unasked = async () => { throw new Error("a trade does not size itself on the API"); };
+  assert.equal(await readDecimals(true, { chain: noRpc, api: async () => 5 }), 5);
+  assert.equal(await readDecimals(false, { chain: async () => 9, api: unasked }), 9);
+  await assert.rejects(readDecimals(true, { chain: noRpc, api: async () => null }), /not a token mint/);
 });
 
 describe("what a failed swap says", () => {

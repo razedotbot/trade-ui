@@ -6,9 +6,11 @@
  */
 import { isDemo } from "../demo";
 import { withBasePath } from "../basePath";
+import { fetchTokenSupply } from "../../api/client";
 import {
   SOL_MINT,
   USDC_MINT,
+  readDecimals,
   type ErrorBody,
   type RouterQuote,
   type VenueInfo,
@@ -208,19 +210,20 @@ const KNOWN_DECIMALS: Record<string, number> = {
 
 const decimalsCache = new Map<string, Promise<number>>();
 
-/** A mint's decimals, read from the chain once per page load. */
+/** A mint's decimals, read once per page load: from the chain, or in the demo
+ *  (no RPC) from the API's token. */
 export function mintDecimals(mint: string): Promise<number> {
   const known = KNOWN_DECIMALS[mint];
   if (known !== undefined) return Promise.resolve(known);
   let p = decimalsCache.get(mint);
   if (!p) {
-    p = rpcCall<{ value: { data?: { parsed?: { info?: { decimals?: number } } } } | null }>(
-      "getAccountInfo",
-      [mint, { encoding: "jsonParsed", commitment: "confirmed" }],
-    ).then((r) => {
-      const d = r?.value?.data?.parsed?.info?.decimals;
-      if (typeof d !== "number") throw new Error("not a token mint");
-      return d;
+    p = readDecimals(isDemo(), {
+      chain: () =>
+        rpcCall<{ value: { data?: { parsed?: { info?: { decimals?: number } } } } | null }>(
+          "getAccountInfo",
+          [mint, { encoding: "jsonParsed", commitment: "confirmed" }],
+        ).then((r) => r?.value?.data?.parsed?.info?.decimals),
+      api: () => fetchTokenSupply(mint, "sol").then((t) => t.decimals),
     });
     decimalsCache.set(mint, p);
     p.catch(() => decimalsCache.delete(mint));

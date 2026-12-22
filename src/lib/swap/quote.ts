@@ -235,6 +235,17 @@ export function swapErrorText(e: unknown): string {
   return raw;
 }
 
+/** A mint's decimals: a trade reads them from the chain; the demo has no RPC
+ *  and trades nothing, so it takes the ones the API gives with the token. */
+export async function readDecimals(
+  demo: boolean,
+  from: { chain: () => Promise<unknown>; api: () => Promise<unknown> },
+): Promise<number> {
+  const d = await (demo ? from.api() : from.chain());
+  if (typeof d !== "number") throw new Error("not a token mint");
+  return d;
+}
+
 /** Raw base units → UI number (lossy only beyond ~15 significant digits). */
 export function toUi(raw: bigint, decimals: number): number {
   return Number(raw) / 10 ** decimals;

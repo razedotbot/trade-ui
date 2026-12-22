@@ -376,8 +376,8 @@ export const fetchTokenInfo = async (mint: string) => {
 };
 
 /** The supply `/tokens` prices the market cap over; null when not known. */
-export const fetchTokenSupply = async (mint: string) => {
-  const data = await fetchTokenRaw(mint);
+export const fetchTokenSupply = async (mint: string, c: string = chain()) => {
+  const data = await fetchTokenRaw(mint, c);
   const supply = num(data.circulatingSupply) ?? num(data.totalSupply) ?? null;
   return { supply, decimals: num(data.decimals) ?? null };
 };
