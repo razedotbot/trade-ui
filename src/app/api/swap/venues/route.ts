@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   if (cache.body && Date.now() - cache.at < 60_000) {
     return new Response(cache.body, { headers: { "content-type": "application/json" } });
   }
-  const r = await fetchUp(`${routerBase()}/venues`, { timeout: 10_000 });
+  const r = await fetchUp(`${routerBase()}/venues?chain=sol`, { timeout: 10_000 });
   if (r.status !== 200) return relayRouter(r);
   let venues: unknown;
   try {

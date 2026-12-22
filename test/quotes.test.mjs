@@ -83,7 +83,7 @@ describe("the quotes kept", () => {
     assert.equal(out.status, 200);
     assert.equal(out.body.outAmount, QUOTE.outAmount);
     assert.deepEqual(quotes.book.get(out.body.quoteToken), QUOTE);
-    assert.equal(seen[0].url, `http://router/quote?inputMint=${SOL}&outputMint=${USDC}&amount=1000`);
+    assert.equal(seen[0].url, `http://router/quote?chain=sol&inputMint=${SOL}&outputMint=${USDC}&amount=1000`);
     assert.equal(seen[0].init.headers["x-api-key"], "k_1");
     assert.equal(seen[0].init.redirect, "error");
   });

@@ -389,7 +389,7 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     if (refuse(req, res)) return true;
     if (get && pathname === "/api/config") {
       sendJson(res, 200, {
-        apiBase: "https://api.raze.bot", routerBase: "https://router.raze.bot/sol", routerEvmBase: "https://router.raze.bot/evm",
+        apiBase: "https://api.raze.bot", routerBase: "https://router.raze.bot", routerEvmBase: "https://router.raze.bot",
         rpcHost: null, evmRpcHosts: {}, evmRpcChecks: {}, apiKeyConfigured: true, launchUploads: false,
         vaultFile: null, recoveryKeySet: false, autoLockChoices: [], autoLockMinutes: null, desktop: false, demo: true, version,
       });

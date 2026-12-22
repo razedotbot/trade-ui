@@ -277,7 +277,7 @@ export function createSolana(config, deps = {}) {
       if (config.apiKey) headers["x-api-key"] = config.apiKey;
       let r;
       try {
-        r = await doFetch(`${config.routerBase}/swap-instructions`, {
+        r = await doFetch(`${config.routerBase}/swap-instructions?chain=sol`, {
           method: "POST",
           headers,
           body: JSON.stringify(body),

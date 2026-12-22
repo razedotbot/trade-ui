@@ -84,7 +84,7 @@ third-party login: one Raze API key, and one password for the vault.
 ```
  browser ──────────────► Trade UI server (server.mjs) ──────► api.raze.bot   market data, REST + WebSocket
   │ pages, charts,         │ the lock: password → session          (RAZE_API_KEY added here)
-  │ addresses only         │ the vault: encrypted keys      ──────► router.raze.bot  quotes, swap builds (/evm: EVM), launches
+  │ addresses only         │ the vault: encrypted keys      ──────► router.raze.bot  quotes, swap builds (?chain=), launches
   │                        │ signs swaps and transfers      ──────► Solana / EVM RPCs  send, confirm, balances
   └─ never sees a key      └─ data/vault.json (0600)
 ```
@@ -406,8 +406,8 @@ None of it reaches the browser.
 | --- | --- | --- |
 | `RAZE_API_KEY` | — | Your Raze key. Sent as `x-api-key` to the API and the router. |
 | `RAZE_API_BASE` | `https://api.raze.bot` | The market-data API. |
-| `RAZE_ROUTER_BASE` | `https://router.raze.bot/sol` | The Solana router: quotes and builds. The bare `https://router.raze.bot` of older `.env` files means `/sol`. |
-| `RAZE_ROUTER_EVM_BASE` | `https://router.raze.bot/evm` | The EVM router: quotes and builds on every EVM chain. Same key. |
+| `RAZE_ROUTER_BASE` | `https://router.raze.bot` | The router: quotes and builds. Every call names its chain with `?chain=`. The `/sol` of older `.env` files means the same address. |
+| `RAZE_ROUTER_EVM_BASE` | `https://router.raze.bot` | The router of the EVM chains, if you run it apart. The `/evm` of older `.env` files means the default. |
 | `RAZE_LAUNCH_BASE` | `https://router.raze.bot/launch` | Token launches: unsigned launch builds. Same key. |
 | `EVM_RPC_URL_ETH`, `_BSC`, `_BASE`, `_ROBINHOOD`, `_ARC`, `_XLAYER`, `_MONAD`, `_ELYSIUM` | free public RPCs (below) | Sends, reads balances and receipts. Must answer `eth_getTransactionReceipt`. Use your own for real volume. |
 | `EVM_WS_URL_ETH`, `_BSC`, … (same suffixes) | your RPC's with `ws(s)://`, else the defaults below | New blocks (`newHeads`), on which a sent swap's receipt is read. |

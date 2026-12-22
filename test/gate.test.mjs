@@ -43,7 +43,7 @@ before(async () => {
     routerSeen.push({ url: req.url, headers: req.headers, body: body ? JSON.parse(body) : null });
     res.setHeader("content-type", "application/json");
     if (req.url.startsWith("/quote?")) return res.end(JSON.stringify(QUOTE));
-    if (req.url === "/swap-instructions") {
+    if (req.url === "/swap-instructions?chain=sol") {
       res.statusCode = 409;
       return res.end(JSON.stringify({ reason: "stale" }));
     }
@@ -207,6 +207,16 @@ describe("the gate", () => {
     assert.equal(hostAllowed(named, "other.example.com"), false);
   });
 
+  test("the router is one address: the /sol and /evm of older .env files mean it, a router of your own stays as written", () => {
+    const cfg = (env) => loadConfig({ root: dir, argv: [], env: { TRADE_UI_DATA_DIR: dir, ...env } });
+    for (const base of [undefined, "https://router.raze.bot", "https://router.raze.bot/sol", "https://router.raze.bot/evm/"]) {
+      const c = cfg({ RAZE_ROUTER_BASE: base, RAZE_ROUTER_EVM_BASE: base });
+      assert.deepEqual([c.routerBase, c.routerEvmBase], ["https://router.raze.bot", "https://router.raze.bot"], String(base));
+    }
+    const own = cfg({ RAZE_ROUTER_BASE: "http://localhost:4700", RAZE_ROUTER_EVM_BASE: "http://localhost:8812/evm" });
+    assert.deepEqual([own.routerBase, own.routerEvmBase], ["http://localhost:4700", "http://localhost:8812/evm"]);
+  });
+
   test("wallets: generate, import, list without secrets, export with the password", async () => {
     let r = await call("POST", "/api/wallets/generate", { family: "sol", label: "Main" });
     assert.equal(r.status, 200);
@@ -243,7 +253,7 @@ describe("the gate", () => {
     assert.match(r.json.quoteToken, /^[A-Za-z0-9_-]{16,}$/);
     const asked = routerSeen.at(-1);
     assert.equal(asked.headers["x-api-key"], "k_secret");
-    assert.equal(asked.url, `/quote?inputMint=${SOL}&outputMint=${USDC}&amount=1000000&slippageBps=50&maxHops=2`);
+    assert.equal(asked.url, `/quote?chain=sol&inputMint=${SOL}&outputMint=${USDC}&amount=1000000&slippageBps=50&maxHops=2`);
 
     r = await call("GET", `/api/swap/quote?inputMint=${SOL}&outputMint=${USDC}&amount=1&slippageBps=9000`);
     assert.deepEqual([r.status, r.json.error], [400, "slippage_cap"]);
@@ -259,7 +269,7 @@ describe("the gate", () => {
     assert.equal(r.status, 409);
     assert.match(r.json.error.message, /changed since the quote \(stale\)/);
     const built = routerSeen.at(-1);
-    assert.equal(built.url, "/swap-instructions");
+    assert.equal(built.url, "/swap-instructions?chain=sol");
     assert.equal(built.headers["x-api-key"], "k_secret");
     assert.deepEqual(built.body.quoteResponse, QUOTE);
     assert.equal(built.body.userPublicKey, wallet.address);

@@ -208,7 +208,7 @@ describe("what gets signed", () => {
 // ── the network, faked ─────────────────────────────────────────────────
 
 const CONFIG = {
-  routerEvmBase: "http://router/evm",
+  routerEvmBase: "http://router",
   apiKey: "k_1",
   maxSlippageBps: 5000,
   evmRpc: { base: { http: "http://rpc/base", ws: "ws://rpc/base" }, eth: { http: "http://rpc/eth", ws: "ws://rpc/eth" } },
@@ -226,7 +226,7 @@ function fakeNet({ routes = {}, rpc = {} } = {}) {
       const out = await fn(body.params, url);
       return new Response(JSON.stringify(out && out.error ? { jsonrpc: "2.0", id: 1, error: out.error } : { jsonrpc: "2.0", id: 1, result: out }));
     }
-    const [path] = url.replace("http://router/evm", "").split("?");
+    const [path] = url.replace("http://router", "").split("?");
     const [status, answer] = routes[path] ? await routes[path](body) : [404, { error: "not_found", reason: "no such route" }];
     return new Response(JSON.stringify(answer), { status });
   };
@@ -242,8 +242,9 @@ describe("quotes, kept here", () => {
     assert.equal(out.body.outAmount, QUOTE_BUY.outAmount);
     assert.deepEqual(evm.book.get(out.body.quoteToken), { evm: true, chain: "base", quote: QUOTE_BUY });
     const asked = new URL(net.calls[0].url);
-    assert.equal(`${asked.origin}${asked.pathname}`, "http://router/evm/quote");
+    assert.equal(`${asked.origin}${asked.pathname}`, "http://router/quote");
     assert.equal(net.calls[0].init.method, "GET");
+    assert.deepEqual(asked.searchParams.getAll("chain"), ["base"]);
     assert.equal(asked.searchParams.get("outputMint"), USDC);
     assert.equal(asked.searchParams.get("inputMint"), NATIVE);
     assert.equal(net.calls[0].init.headers["x-api-key"], "k_1");
@@ -300,7 +301,7 @@ describe("a swap: build, check, sign, send", () => {
   test("approval then swap, consecutive nonces from the pending count, the router's fees and gas", async () => {
     const { evm, wallet, sent, net } = setup();
     const out = await evm.swap(wallet, kept(QUOTE_SELL));
-    const build = net.calls.find((c) => c.url.endsWith("/swap"));
+    const build = net.calls.find((c) => c.url === "http://router/swap?chain=base");
     assert.equal(build.init.method, "POST");
     assert.deepEqual(build.body, { userPublicKey: wallet.address, destinationTokenAccount: wallet.address, quoteResponse: QUOTE_SELL, simulate: true });
     const [approval, swap] = checkedTransactions(buildFor(BUILD_SELL, wallet.address), { quote: QUOTE_SELL, owner: wallet.address, chainId: 8453 });

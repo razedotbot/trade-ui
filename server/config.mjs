@@ -70,18 +70,18 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`PORT must be a port number, got "${env.PORT}"`);
 
   const apiBase = httpUrl(env.RAZE_API_BASE, "https://api.raze.bot", "RAZE_API_BASE");
-  // The Solana router is under /sol of router.raze.bot since 18-12-2026, like
-  // the EVM router under /evm; the bare host (the old default, still in many
-  // .env files) no longer serves it, so it means /sol.
-  let routerBase = httpUrl(env.RAZE_ROUTER_BASE, "https://router.raze.bot/sol", "RAZE_ROUTER_BASE");
-  if (routerBase === "https://router.raze.bot") routerBase = "https://router.raze.bot/sol";
+  // One address for every chain since 22-12-2026: each call names its own in
+  // `?chain=`. The /sol and /evm of older .env files mean the same address.
+  const routerUrl = (name) => httpUrl(env[name], "https://router.raze.bot", name).replace(/^(https:\/\/router\.raze\.bot)\/(sol|evm)$/, "$1");
+  const routerBase = routerUrl("RAZE_ROUTER_BASE");
   const launchBase = httpUrl(env.RAZE_LAUNCH_BASE, "https://router.raze.bot/launch", "RAZE_LAUNCH_BASE");
   const rpcUrl = httpUrl(env.SOLANA_RPC_URL, "https://api.mainnet-beta.solana.com", "SOLANA_RPC_URL");
   const rpcWsUrl = String(env.SOLANA_WS_URL || "").trim() || rpcUrl.replace(/^http/, "ws");
   // The RPC the launch router reads the chain through, from Raze's server:
   // it must be reachable from there (and it sees this URL).
   const launchRpcUrl = httpUrl(env.LAUNCH_RPC_URL, rpcUrl, "LAUNCH_RPC_URL");
-  const routerEvmBase = httpUrl(env.RAZE_ROUTER_EVM_BASE, "https://router.raze.bot/evm", "RAZE_ROUTER_EVM_BASE");
+  // Its own setting only for who runs the EVM router apart.
+  const routerEvmBase = routerUrl("RAZE_ROUTER_EVM_BASE");
   // One RPC per EVM chain (EVM_RPC_URL_ETH, _BSC, _BASE, _ROBINHOOD, _ARC,
   // _XLAYER, _MONAD, _ELYSIUM), and a
   // WebSocket for new blocks (EVM_WS_URL_*): by default your RPC's own with

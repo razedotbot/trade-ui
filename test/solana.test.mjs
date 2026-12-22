@@ -168,7 +168,7 @@ describe("a SOL transfer", () => {
       () => sol.swap({ address: from.address, secret: from.secret }, { quote }),
       (e) => e.code === "rpc" && /simulation failed \(AccountNotFound\)/.test(e.message),
     );
-    assert.equal(seen.router.url, "http://router/swap-instructions");
+    assert.equal(seen.router.url, "http://router/swap-instructions?chain=sol");
     assert.equal(seen.router.headers["x-api-key"], "k_123");
     assert.equal(seen.router.body.userPublicKey, from.address);
     assert.equal(seen.rpc.method, "sendTransaction");

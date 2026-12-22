@@ -1,6 +1,6 @@
 /**
  * EVM, server side: swaps of a vault wallet on the Raze EVM router
- * (router.raze.bot/evm), on Ethereum, BNB Chain, Base, Robinhood Chain, Arc,
+ * (router.raze.bot, `?chain=` on every call), on Ethereum, BNB Chain, Base, Robinhood Chain, Arc,
  * X Layer, Monad and Elysium.
  *
  * The EVM router speaks the Solana router's API (Jupiter's shape):
@@ -429,14 +429,16 @@ export function createEvm(config, deps = {}) {
     return { ...batchChecks };
   }
 
-  /** A GET with `query`, or a POST of `body`. */
-  async function router(path, { query, body } = {}) {
+  /** A GET with `query`, or a POST of `body`; the chain is in the URL of both. */
+  async function router(path, chain, { query, body } = {}) {
+    const search = new URLSearchParams(query);
+    search.set("chain", chain);
     const headers = { accept: "application/json" };
     if (body) headers["content-type"] = "application/json";
     if (config.apiKey) headers["x-api-key"] = config.apiKey;
     let r;
     try {
-      r = await doFetch(`${config.routerEvmBase}${path}${query ? `?${query}` : ""}`, {
+      r = await doFetch(`${config.routerEvmBase}${path}?${search}`, {
         method: body ? "POST" : "GET",
         headers,
         body: body ? JSON.stringify(body) : undefined,
@@ -614,7 +616,7 @@ export function createEvm(config, deps = {}) {
     async quote(searchParams) {
       const query = quoteQuery(searchParams, { maxSlippageBps: config.maxSlippageBps });
       const chain = query.get("chain");
-      const { status, j } = await router("/quote", { query });
+      const { status, j } = await router("/quote", chain, { query });
       if (status === 0) return { status: 502, body: { error: { code: "upstream_unavailable", message: "The EVM router is unreachable" } } };
       if (status !== 200) {
         // The router's own code (`no_route`, `not_ready`, …), a sentence to show.
@@ -649,7 +651,7 @@ export function createEvm(config, deps = {}) {
       // holds. `simulate: true`: since 2026-11-03 the router simulates (and
       // takes the gas limits from the simulation) only when asked, and this
       // Trade UI signs only a build whose simulation passed.
-      const { status, j } = await router("/swap", {
+      const { status, j } = await router("/swap", chain, {
         body: { userPublicKey: wallet.address, destinationTokenAccount: wallet.address, quoteResponse: quote, simulate: true },
       });
       if (status === 0) throw new EvmError("router", "The EVM router is unreachable");

@@ -277,7 +277,7 @@ function evmBench({ answer = () => "ok", mine = true } = {}) {
         default: return ok("0x0");
       }
     }
-    const p = url.replace("http://router/evm", "").split("?")[0];
+    const p = url.replace("http://router", "").split("?")[0];
     if (p === "/quote") return new Response(JSON.stringify(QUOTE));
     if (p === "/swap") {
       const x = structuredClone(BUILD);
@@ -287,7 +287,7 @@ function evmBench({ answer = () => "ok", mine = true } = {}) {
     }
     return new Response("{}", { status: 404 });
   }, b);
-  b.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
+  b.evm = createEvm({ routerEvmBase: "http://router", apiKey: "test", maxSlippageBps: 5000,
     evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
   return b;
 }
@@ -794,7 +794,7 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
         default: return ok("0x0");
       }
     }
-    const p = url.replace("http://router/evm", "").split("?")[0];
+    const p = url.replace("http://router", "").split("?")[0];
     if (p === "/quote") return new Response(JSON.stringify(QUOTE));
     if (p === "/swap") {
       const x = structuredClone(BUILD);
@@ -807,7 +807,7 @@ function evmNode({ sell = false, answer = () => "ok", mineIf = () => true } = {}
     }
     return new Response("{}", { status: 404 });
   }, n);
-  n.evm = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000,
+  n.evm = createEvm({ routerEvmBase: "http://router", apiKey: "test", maxSlippageBps: 5000,
     evmRpc: { base: { http: "http://rpc/base", ws: "" } } }, { fetch, WebSocket: null, pollMs: 2 });
   return n;
 }
@@ -1196,7 +1196,7 @@ describe("B: an EVM RPC that does not answer batches says what to do, and is fou
     assert.equal(c.state, "no_batches");
     assert.match(c.message, /EVM_RPC_URL_BASE/);
     assert.equal(no.evm.batchChecks().base.state, "no_batches", "kept for the settings page");
-    const down = createEvm({ routerEvmBase: "http://router/evm", apiKey: "test", maxSlippageBps: 5000, evmRpc: { base: { http: "http://rpc/base", ws: "" } } },
+    const down = createEvm({ routerEvmBase: "http://router", apiKey: "test", maxSlippageBps: 5000, evmRpc: { base: { http: "http://rpc/base", ws: "" } } },
       { fetch: async () => { throw new Error("connect ECONNREFUSED"); }, WebSocket: null, pollMs: 2 });
     assert.equal((await down.checkBatches(["base"])).base.state, "unreachable");
   });

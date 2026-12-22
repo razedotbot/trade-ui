@@ -117,7 +117,7 @@ export function createQuotes(config, deps = {}) {
       if (config.apiKey) headers["x-api-key"] = config.apiKey;
       let r;
       try {
-        r = await doFetch(`${config.routerBase}/quote?${query}`, {
+        r = await doFetch(`${config.routerBase}/quote?chain=sol&${query}`, {
           headers,
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
