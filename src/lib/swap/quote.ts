@@ -36,6 +36,8 @@ export interface RouterQuote {
   swapMode: "ExactIn" | "ExactOut";
   slippageBps: number;
   priceImpactPct: string;
+  /** what the router wants accepted by name before it builds the quote */
+  flags?: string[];
   routePlan: RoutePlanStep[];
   contextSlot?: number;
   timeTaken?: number;
@@ -50,6 +52,8 @@ export interface ErrorBody {
   error?: string;
   reason?: string;
   reasons?: readonly string[];
+  /** what a trade over a limit would lose, in basis points */
+  measure?: number;
 }
 
 /** A routable venue: the router's `dex` label, also what `excludeDexes` takes. */
@@ -70,7 +74,7 @@ interface RouteHop {
   outAmount: bigint;
 }
 
-/** One route of the quote. A split quote has two, one after the other. */
+/** One route of the quote. A split quote has up to four, one after the other. */
 export interface RouteLeg {
   /** share of the input in basis points (10000 for a single route) */
   bps: number;
@@ -90,6 +94,8 @@ export interface QuoteView {
   /** ExactIn: the least that arrives; ExactOut: the most that is spent */
   threshold: bigint;
   priceImpactBps: number;
+  /** it loses more than 10% to its price impact: the trader is asked first */
+  flagged: boolean;
   legs: RouteLeg[];
   slot: number;
   /** seconds the router spent */
@@ -154,10 +160,31 @@ export function toQuoteView(q: RouterQuote): QuoteView {
     outAmount: big(q.outAmount),
     threshold: big(q.otherAmountThreshold),
     priceImpactBps: Number.isFinite(impact) ? Math.round(impact * 10_000) : 0,
+    flagged: Array.isArray(q.flags) && q.flags.includes("impact_over_limit"),
     legs: splitLegs(q),
     slot: Number(q.contextSlot) || 0,
     timeTaken: Number(q.timeTaken) || 0,
     quoteId: typeof q.quoteId === "string" ? q.quoteId : null,
+  };
+}
+
+/** How much more than the accepted loss another wallet's trade may lose. */
+const SAME_LOSS_BPS = 500;
+
+/** Asks the trader about a flagged quote before it is sent. One of these
+ *  serves a whole trade: from several wallets the answer holds for the others,
+ *  unless one of them loses far more. */
+export function askAboutLoss(ask: (question: string) => boolean): (q: QuoteView) => boolean {
+  let last: { bps: number; yes: boolean } | null = null;
+  return ({ flagged, priceImpactBps: bps }) => {
+    if (!flagged) return true;
+    if (!last || (last.yes && bps > last.bps + SAME_LOSS_BPS)) {
+      last = {
+        bps,
+        yes: ask(`This trade loses ${(bps / 100).toFixed(1)}% to its price impact: the pool is small for this amount.\n\nTrade anyway?`),
+      };
+    }
+    return last.yes;
   };
 }
 
@@ -201,7 +228,8 @@ type QuoteFailure =
 const DECLINE_TEXT: Record<string, string> = {
   no_route: "No route",
   low_liquidity: "Only dust pools",
-  cold_unresolved: "Unknown token",
+  no_depth: "Not enough liquidity for this amount",
+  work_spent: "No route for this amount: try a smaller one",
   transfer_guard: "Token transfers are restricted",
   unbuildable: "No buildable route",
 };
@@ -209,10 +237,13 @@ const DECLINE_TEXT: Record<string, string> = {
 /** Classify a failed quote (router status + `{error, reason}`). */
 export function classifyQuoteError(status: number, body: ErrorBody): QuoteFailure {
   const reason = body.reason ?? "";
+  const share = body.measure ? `${Math.round(body.measure / 100)}%` : "too much";
   if (status === 404) return { kind: "noroute", message: DECLINE_TEXT[reason] ?? "No route" };
   if (status === 422) {
-    // `stale`: a pool on the route is being re-read, retry in a moment.
-    if (reason === "stale") return { kind: "transient", message: "Pools refreshing, retrying…" };
+    // A pool of the pair, or a token new to the router, is being read.
+    if (reason === "stale" || reason === "cold_unresolved") return { kind: "transient", message: "Reading its pools, retrying…" };
+    if (reason === "impact_over_limit") return { kind: "noroute", message: `This trade would lose ${share} to its price impact` };
+    if (reason === "fee_over_limit") return { kind: "noroute", message: `The only pools keep ${share} in fees` };
     return {
       kind: "noroute",
       message: DECLINE_TEXT[reason] ?? `No route (${reason || "declined"})`,
@@ -227,21 +258,26 @@ export function classifyQuoteError(status: number, body: ErrorBody): QuoteFailur
   return { kind: "transient", message: "Router unreachable, retrying…" };
 }
 
-/** A failed build, in words the trader can act on. */
-// The swap program's own errors (`ProgramError::Custom(0x5357_0000 + n)`,
-// swapwire `SwapError`): the floor or cap the quote set was missed, or the
-// quote's deadline passed before the transaction landed.
-const CLAIM_BELOW_FLOOR = 0x5357_0000 + 14;
-const CLAIM_ABOVE_CAP = 0x5357_0000 + 15;
-const DEADLINE_EXPIRED = 0x5357_0000 + 6;
+// The swap program's own errors (`ProgramError::Custom(SWAP_ERROR + n)`): the
+// floor or cap the quote set was missed, by the whole swap or by one step of
+// its route (32 numbers for its rate, 32 for its impact), or the quote's
+// deadline passed before the transaction landed.
+const SWAP_ERROR = 0x5357_0000;
+const DEADLINE_EXPIRED = 6;
+const CLAIM_BELOW_FLOOR = 14;
+const CLAIM_ABOVE_CAP = 15;
+const STEP_FIRST = 6300;
+const STEP_LAST = 6363;
 
 /** What went wrong, in words the trader can act on. */
 export function swapErrorText(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   const custom = /"Custom":(\d+)/.exec(raw);
-  const code = custom ? Number(custom[1]) : null;
+  const code = custom ? Number(custom[1]) - SWAP_ERROR : 0;
   if (/reject|denied|cancel/i.test(raw)) return "Rejected in wallet";
-  if (code === CLAIM_BELOW_FLOOR || code === CLAIM_ABOVE_CAP) return "Price moved past your slippage: try again or raise it";
+  if (code === CLAIM_BELOW_FLOOR || code === CLAIM_ABOVE_CAP || (code >= STEP_FIRST && code <= STEP_LAST)) {
+    return "Price moved past your slippage: try again or raise it";
+  }
   if (code === DEADLINE_EXPIRED) return "The quote expired before the transaction landed: try again";
   if (/AccountNotFound|no record of a prior credit/i.test(raw)) return "This wallet has no SOL yet: fund it to trade";
   if (/InsufficientFunds|insufficient (funds|lamports)|"Custom":1\}/i.test(raw)) return "Not enough balance for this trade and its fees";

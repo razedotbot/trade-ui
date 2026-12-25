@@ -9,6 +9,7 @@ import { DEFAULT_SLIPPAGE_BPS, executeLocalTrade, type TradeBody } from "../api/
 import { useApp } from "../contexts/AppContext";
 import { PREF_KEYS } from "../components/TradingPanel/presets";
 import { explorerTxUrl, getActiveChain, type ChainId } from "../lib/chains";
+import { askAboutLoss, NotAccepted } from "../lib/swap/execute";
 import { cachedWallets } from "../lib/vault/client";
 import { familyOf } from "../api/vaultWallets";
 import { shortAddr } from "../lib/format";
@@ -54,13 +55,15 @@ export function useWalletTrade() {
     }
     setBusy(true);
     try {
-      const results = await Promise.allSettled(wallets.map((w) => executeLocalTrade({ ...body, walletId: w.id }, chain)));
+      const accept = askAboutLoss((question) => window.confirm(question));
+      const results = await Promise.allSettled(wallets.map((w) => executeLocalTrade({ ...body, walletId: w.id }, chain, accept)));
       const ok: string[] = [];
       results.forEach((r, i) => {
         if (r.status === "fulfilled") {
           ok.push(r.value.signature);
           return;
         }
+        if (r.reason instanceof NotAccepted) return;
         const why = r.reason instanceof Error ? r.reason.message : String(r.reason);
         pushToast({
           title: wallets.length > 1 ? "WALLET FAILED" : "TRADE FAILED",

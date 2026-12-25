@@ -9,7 +9,7 @@
  */
 import { confirmSignature, fetchQuote } from "./client";
 import { answersRequest, classifyQuoteError, toQuoteView, type QuoteView, type RouterQuote } from "./quote";
-export { swapErrorText } from "./quote";
+export { askAboutLoss, swapErrorText } from "./quote";
 import type { SwapPlan } from "./plan";
 import { vault } from "../vault/client";
 
@@ -30,6 +30,13 @@ interface SwapRequest extends SwapPlan {
 
 export type SwapStage = "quote" | "sign" | "confirm";
 
+/** The trader said no to a flagged quote: nothing was sent. */
+export class NotAccepted extends Error {
+  constructor() {
+    super("Not sent: the trade was not accepted");
+  }
+}
+
 interface SwapResult {
   signature: string;
   quote: QuoteView;
@@ -38,7 +45,12 @@ interface SwapResult {
 export async function executeSwap(
   signer: SwapSigner,
   req: SwapRequest,
-  opts: { quote?: RouterQuote; onStage?: (s: SwapStage) => void } = {},
+  opts: {
+    /** Asked about the quote before anything is signed (askAboutLoss). */
+    accept: (q: QuoteView) => boolean;
+    quote?: RouterQuote;
+    onStage?: (s: SwapStage) => void;
+  },
 ): Promise<SwapResult> {
   const stage = opts.onStage ?? (() => {});
   let raw = opts.quote;
@@ -58,6 +70,7 @@ export async function executeSwap(
   const quote = toQuoteView(raw);
 
   if (!raw.quoteToken) throw new Error("This quote cannot be traded: get a new one");
+  if (!opts.accept(quote)) throw new NotAccepted();
   stage("sign");
   const { signature } = await vault.swap(signer.walletId, raw.quoteToken, req.priorityFeeLamports);
 

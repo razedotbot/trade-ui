@@ -18,6 +18,24 @@ Newest version first. Say what changed for the person using Trade UI, not what
 was refactored. `code` and **bold** are shown as such.
 -->
 
+## 0.7.1 · 2026-12-25 · Trades with a big price impact
+On Solana, a trade that loses more than 10% to its price impact was quoted but could not be sent, so a large holding of a small token could not be sold at once. Now it can.
+
+### A big price impact is your call
+headline: Trade anyway?
+chips: Solana, Buy, Sell
+Trading a lot of a small token moves its price against you. When that costs more than 10%, Trade UI says how much and asks before it sends, once for all your wallets. The router still quotes nothing that loses more than half.
+
+### Stop-losses that sell
+headline: Orders go through
+chips: Limit, Take-profit, Stop-loss
+Limit, take-profit and stop-loss orders had the same problem: past 10% of price impact they fired and were refused. They now sell or buy as set, without asking: a limit buy, a limit sell and a take-profit still wait for a quote on the right side of their price.
+
+### It says why
+headline: Clear reasons
+chips: Liquidity, Fees, Slippage
+When an amount cannot be quoted the panel says why: not enough liquidity, a loss over half, or pools that keep too much in fees. A swap refused because the price moved says so on every route. The `SWAP_ALLOW_SPLIT` setting is gone: the router splits a swap over up to four routes whenever that pays more.
+
 ## 0.7.0 · 2026-12-25 · Live quotes, and fewer requests
 On Solana, quotes now arrive live from the router instead of being asked for again and again. A swap always uses the settings on screen, and the pages ask the API for less, so your plan's credits last longer.
 

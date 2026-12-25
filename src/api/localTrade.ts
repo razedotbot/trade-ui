@@ -5,10 +5,11 @@
  * the wallet, signs it with the key in the vault and sends it. Resolves once
  * the transaction is confirmed.
  */
-import { getActiveChain, isEvmChain, type ChainId } from "../lib/chains";
+import { isEvmChain, type ChainId } from "../lib/chains";
 import { executeEvmTrade } from "../lib/evm/trade";
 import { mintDecimals, tokenBalanceRaw } from "../lib/swap/client";
-import { executeSwap, swapErrorText, type SwapSigner } from "../lib/swap/execute";
+import { executeSwap, NotAccepted, swapErrorText, type SwapSigner } from "../lib/swap/execute";
+import type { QuoteView } from "../lib/swap/quote";
 import { planTrade, type TradeBody } from "../lib/swap/plan";
 import { signingWallet } from "./vaultWallets";
 
@@ -26,9 +27,10 @@ function solanaSigner(walletId: string): SwapSigner {
   return { kind: "vault", walletId: w.id, owner: w.address };
 }
 
-/** Sends one trade from one wallet of the vault on `chain` (the open one by
- *  default); resolves with its signature once it is confirmed. */
-export async function executeLocalTrade(trade: TradeBody, chain: ChainId = getActiveChain()): Promise<{ signature: string }> {
+/** Sends one trade from one wallet of the vault on `chain`; resolves with its
+ *  signature once it is confirmed. On Solana `accept` is asked about the quote
+ *  first; on no, it rejects with NotAccepted. */
+export async function executeLocalTrade(trade: TradeBody, chain: ChainId, accept: (q: QuoteView) => boolean): Promise<{ signature: string }> {
   const body = { ...trade, slippageBps: clampSlippageBps(trade.slippageBps) };
   if (isEvmChain(chain)) return executeEvmTrade(chain, body);
   const signer = solanaSigner(body.walletId);
@@ -42,9 +44,10 @@ export async function executeLocalTrade(trade: TradeBody, chain: ChainId = getAc
       ...plan,
       slippageBps: body.slippageBps,
       priorityFeeLamports: typeof fee === "number" && Number.isFinite(fee) && fee >= 0 ? Math.floor(fee) : undefined,
-    });
+    }, { accept });
     return { signature };
   } catch (e) {
+    if (e instanceof NotAccepted) throw e;
     throw new Error(swapErrorText(e));
   }
 }

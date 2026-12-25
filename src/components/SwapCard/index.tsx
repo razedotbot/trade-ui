@@ -17,7 +17,9 @@ import { explorerTxUrl } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
 import { fetchVenues, tokenBalanceRaw } from "../../lib/swap/client";
 import {
+  askAboutLoss,
   executeSwap,
+  NotAccepted,
   swapErrorText,
   type SwapSigner,
   type SwapStage,
@@ -222,7 +224,11 @@ export function SwapCard() {
       const res = await executeSwap(
         signer,
         { inputMint, outputMint, amount: amountRaw, swapMode: "ExactIn", slippageBps, excludeDexes },
-        { quote: Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS ? quote.raw : undefined, onStage: setStage },
+        {
+          accept: askAboutLoss((question) => window.confirm(question)),
+          quote: Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS ? quote.raw : undefined,
+          onStage: setStage,
+        },
       );
       pushToast({
         title: "SWAP CONFIRMED",
@@ -233,6 +239,7 @@ export function SwapCard() {
       setBalanceTick((t) => t + 1);
       void userWallets.refreshBalances();
     } catch (e) {
+      if (e instanceof NotAccepted) return;
       pushToast({ title: "SWAP FAILED", body: swapErrorText(e), tone: "sell", duration: 8000 });
     } finally {
       setStage(null);

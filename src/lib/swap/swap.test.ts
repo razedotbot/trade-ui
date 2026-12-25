@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   answersRequest,
+  askAboutLoss,
   classifyQuoteError,
   swapErrorText,
   numberToRaw,
@@ -83,8 +84,32 @@ describe("quote", () => {
     assert.equal(classifyQuoteError(404, { reason: "no_route" }).kind, "noroute");
     assert.equal(classifyQuoteError(422, { reason: "low_liquidity" }).message, "Only dust pools");
     assert.equal(classifyQuoteError(422, { reason: "stale" }).kind, "transient");
+    assert.equal(classifyQuoteError(422, { reason: "cold_unresolved" }).kind, "transient");
+    assert.equal(classifyQuoteError(422, { reason: "no_depth" }).message, "Not enough liquidity for this amount");
+    assert.equal(classifyQuoteError(422, { reason: "impact_over_limit", measure: 6230 }).message, "This trade would lose 62% to its price impact");
+    assert.equal(classifyQuoteError(422, { reason: "fee_over_limit", measure: 9000 }).message, "The only pools keep 90% in fees");
     assert.equal(classifyQuoteError(503, {}).kind, "transient");
     assert.equal(classifyQuoteError(400, { reason: "zero_amount" }).message, "Amount too small");
+  });
+
+  test("a trade that loses over 10% is asked about, once for all its wallets", () => {
+    const flagged = (pct: string) => toQuoteView({ ...quoteFixture, priceImpactPct: pct, flags: ["impact_over_limit"] });
+    const asked: string[] = [];
+    const accept = askAboutLoss((question) => { asked.push(question); return true; });
+    assert.equal(accept(toQuoteView(quoteFixture)), true);
+    assert.equal(asked.length, 0);
+    assert.equal(accept(flagged("0.2056")), true);
+    assert.match(asked[0], /loses 20\.6%/);
+    assert.equal(accept(flagged("0.23")), true);
+    assert.equal(asked.length, 1);
+    // Another wallet's trade that loses far more is another question.
+    assert.equal(accept(flagged("0.41")), true);
+    assert.equal(asked.length, 2);
+    let no = 0;
+    const refuse = askAboutLoss(() => { no += 1; return false; });
+    assert.equal(refuse(flagged("0.12")), false);
+    assert.equal(refuse(flagged("0.45")), false);
+    assert.equal(no, 1);
   });
 
   test("a quote asked with other settings is not the one to trade", () => {
@@ -190,6 +215,9 @@ describe("what a failed swap says", () => {
     const at = (n: number) => rpc({ InstructionError: [3, { Custom: 0x5357_0000 + n }] });
     assert.match(swapErrorText(at(14)), /slippage/);
     assert.match(swapErrorText(at(15)), /slippage/);
+    // One step of the route paid less than its own rate.
+    assert.match(swapErrorText(at(6300)), /slippage/);
+    assert.match(swapErrorText(at(6333)), /slippage/);
     assert.match(swapErrorText(at(6)), /expired/);
   });
   test("balance, refusal, and anything else as it came", () => {

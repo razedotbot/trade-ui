@@ -415,7 +415,6 @@ None of it reaches the browser.
 | `SOLANA_WS_URL` | the RPC URL with `ws(s)://` | Confirmations. |
 | `LAUNCH_RPC_URL` | `SOLANA_RPC_URL` | The Solana RPC the launch router reads the chain through, called from Raze's server: it must be public, and Raze sees its URL. |
 | `SWAP_PRIORITY_MAX_LAMPORTS` | `500000` | Cap of the router's priority-fee estimate when you set none. |
-| `SWAP_ALLOW_SPLIT` | off | `1` lets a quote split across two routes. |
 | `SWAP_MAX_SLIPPAGE_BPS` | `5000` | The most slippage a quote may ask for (5000 = 50 %). |
 | `HOST` | `127.0.0.1` | Where to listen. |
 | `PORT` | `3000` | |
@@ -495,10 +494,14 @@ sidebar's quick buy / sell, and `/swap` for any pair.
 
 Every trade is the same path:
 
-1. **Quote** — `GET /api/swap/quote` → router `GET /quote`, shown under the
-   amount (output, impact, venues). The server keeps the router's answer for a
-   minute and hands the browser a `quoteToken` with it. `/swap` refreshes it
-   every 800 ms while visible: the router has no push stream.
+1. **Quote** — `GET /api/swap/quote/stream` → router `GET /quote/stream`: the
+   typed amount's quote, sent again when the price moves, shown under the
+   amount (output, impact, venues) while the page is visible. A trade with no
+   quote on screen (presets, quick buy and sell) asks once, on
+   `GET /api/swap/quote`. The server keeps each answer for a minute and hands
+   the browser a `quoteToken` with it. A trade that loses more than 10 % to
+   its price impact is asked about first, once for all the wallets that make
+   it; the router quotes none that loses more than half.
 2. **Build, sign, send** — `POST /api/wallets/{id}/swap` with that token: the
    server asks the router to build the quote it kept, as the router gave it,
    for the wallet (`/swap-instructions`, so the floor shown is the floor the
@@ -569,7 +572,8 @@ They run on the Trade UI server (`server/orders/`), not in the browser:
 - **Execution** — the same quote → build → check → sign → send as a manual
   swap ([Swaps](#swaps)), on Solana and every EVM chain, with the order's
   slippage (capped by `SWAP_MAX_SLIPPAGE_BPS`). The quote's price must be on
-  the order's side of the trigger (within the slippage), or nothing is signed.
+  the order's side of the trigger (within the slippage), or nothing is signed;
+  an order is not asked about its price impact.
 - **Never twice** — two compare-and-set writes in the vault: armed → firing,
   then firing → sending, which saves the signature or hash before anything
   is sent. After a restart, a sending order is looked up on chain, never

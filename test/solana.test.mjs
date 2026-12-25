@@ -43,7 +43,7 @@ describe("what the router is asked", () => {
     assert.equal(own.prioritizationFeeLamports, 100_000);
     assert.equal(own.userPublicKey, owner);
     assert.equal(own.quoteResponse, quote);
-    assert.deepEqual(Object.keys(own).sort(), ["prioritizationFeeLamports", "quoteResponse", "serialize", "userPublicKey", "wrapAndUnwrapSol"]);
+    assert.deepEqual(Object.keys(own).sort(), ["acknowledge", "prioritizationFeeLamports", "quoteResponse", "serialize", "userPublicKey", "wrapAndUnwrapSol"]);
     const auto = swapRequestBody(owner, quote, { priorityMaxLamports: 500_000 });
     assert.deepEqual(auto.prioritizationFeeLamports, { priorityLevelWithMaxLamports: { maxLamports: 500_000 } });
   });
@@ -60,7 +60,6 @@ describe("what the router is asked", () => {
   test("router refusals read as something to do", () => {
     assert.match(describeBuildError(401, { error: { code: "unauthorized" } }), /RAZE_API_KEY/);
     assert.match(describeBuildError(409, { reason: "stale" }), /changed since the quote \(stale\)/);
-    assert.match(describeBuildError(400, { reason: "dark_trader" }), /SolFi V2/);
     assert.match(describeBuildError(500, null), /HTTP 500/);
   });
 });
@@ -174,6 +173,22 @@ describe("a SOL transfer", () => {
     assert.equal(seen.rpc.method, "sendTransaction");
     const tx = getTransactionDecoder().decode(Buffer.from(seen.rpc.params[0], "base64"));
     assert.ok(ed25519.verify(tx.signatures[from.address], Uint8Array.from(tx.messageBytes), fromBase58(from.address)));
+  });
+
+  test("a quote that loses over 10% is built and sent: the router wants its flag named", async () => {
+    const flagged = { ...quote, priceImpactPct: "0.2056", flags: ["impact_over_limit"] };
+    const fakeFetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (String(url).startsWith("http://router")) {
+        const missing = body.quoteResponse.flags.find((f) => !body.acknowledge?.includes(f));
+        return missing
+          ? new Response(JSON.stringify({ error: "declined", reason: missing, code: "not_acknowledged" }), { status: 422 })
+          : new Response(JSON.stringify({ ...build, swapTransaction: buildFor(from) }));
+      }
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: body.method === "getSlot" ? 5000 : "sig" }));
+    };
+    const sol = createSolana({ rpcUrl: "http://rpc", routerBase: "http://router", apiKey: "", priorityMaxLamports: 7 }, { fetch: fakeFetch });
+    assert.equal((await sol.swap({ address: from.address, secret: from.secret }, { quote: flagged })).signature, "sig");
   });
 
   test("a swap whose session ended while the router built it is not signed", async () => {

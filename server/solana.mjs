@@ -36,6 +36,15 @@ export const EXPIRY_MARGIN_BLOCKS = 20;
 export const STATUS_WINDOW_SLOTS = 250;
 /** The most slots one getBlocks call may span (the RPC's own limit). */
 const HISTORY_RANGE_MAX_SLOTS = 500_000;
+/**
+ * The router's flags a build accepts. It quotes a trade that loses more than
+ * 10% to its price impact, or whose pool is moving to a new one, but builds it
+ * only when told so by name, on the state of that moment. A person is asked in
+ * the browser before a flagged quote is sent (src/lib/swap/execute.ts), an
+ * order has its price rule (server/orders/), and either way no less than the
+ * quote's minimum arrives.
+ */
+const ACCEPTED_FLAGS = Object.freeze(["impact_over_limit", "migrating"]);
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
@@ -79,6 +88,7 @@ export function swapRequestBody(owner, quote, { priorityFeeLamports, priorityMax
     serialize: true,
     wrapAndUnwrapSol: true,
     prioritizationFeeLamports,
+    acknowledge: ACCEPTED_FLAGS,
   };
 }
 
@@ -91,7 +101,6 @@ export function describeBuildError(status, j) {
   if (status === 429) return "Too many requests for this API key: wait a moment";
   if (status === 409) return `The route changed since the quote (${why}): try again`;
   if (status === 503) return `Router not ready (${why}): try again in a moment`;
-  if (body.reason === "dark_trader") return "SolFi V2 would charge this wallet extra: exclude it and retry";
   return `Could not build the swap: ${why}`;
 }
 

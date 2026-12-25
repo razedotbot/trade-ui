@@ -47,7 +47,7 @@ export class QuoteError extends AppError {
  * The quote parameters forwarded to the router's `GET /quote`, in a fixed
  * order; anything else is dropped. Throws a QuoteError (400) on a bad one.
  */
-export function quoteQuery(sp, { allowSplit = false, maxSlippageBps = 5000 } = {}) {
+export function quoteQuery(sp, { maxSlippageBps = 5000 } = {}) {
   const bad = (m) => new QuoteError(400, "bad_request", m);
   const inputMint = sp.get("inputMint") || "";
   const outputMint = sp.get("outputMint") || "";
@@ -80,7 +80,6 @@ export function quoteQuery(sp, { allowSplit = false, maxSlippageBps = 5000 } = {
     if (!/^[1-4]$/.test(hops)) throw bad("bad maxHops");
     q.set("maxHops", hops);
   }
-  if (allowSplit) q.set("allowSplit", "true");
   return q.toString();
 }
 
@@ -118,7 +117,7 @@ export class QuoteBook {
 }
 
 /**
- * @param {{ routerBase: string, apiKey: string, allowSplit: boolean, maxSlippageBps: number }} config
+ * @param {{ routerBase: string, apiKey: string, maxSlippageBps: number }} config
  * @param {{ fetch?: typeof fetch, book?: QuoteBook }} [deps]
  */
 export function createQuotes(config, deps = {}) {
@@ -128,7 +127,7 @@ export function createQuotes(config, deps = {}) {
   const headers = { accept: "application/json" };
   if (config.apiKey) headers["x-api-key"] = config.apiKey;
   const unreachable = { status: 502, body: { error: "upstream_unavailable", reason: "router unreachable" } };
-  const ask = (searchParams) => quoteQuery(searchParams, { allowSplit: config.allowSplit, maxSlippageBps: config.maxSlippageBps });
+  const ask = (searchParams) => quoteQuery(searchParams, { maxSlippageBps: config.maxSlippageBps });
   const keep = (quote) => ({ ...quote, quoteToken: book.put(quote) });
 
   /** The router's JSON answer as `{ status, body }`; a quote is kept. */

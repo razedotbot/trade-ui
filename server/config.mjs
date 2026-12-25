@@ -140,7 +140,6 @@ export function loadConfig({ root, argv = process.argv, env = process.env }) {
     routerEvmBase,
     evmRpc,
     priorityMaxLamports: Number.isFinite(priorityMax) && priorityMax >= 0 ? Math.floor(priorityMax) : 500_000,
-    allowSplit: env.SWAP_ALLOW_SPLIT === "1",
     maxSlippageBps: Number.isInteger(slipCap) && slipCap >= 0 && slipCap <= 10_000 ? slipCap : 5000,
     dataDir: path.resolve(root, String(env.TRADE_UI_DATA_DIR || "").trim() || "data"),
     publicUrl,

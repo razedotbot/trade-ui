@@ -33,7 +33,6 @@ describe("what the router is asked for a quote", () => {
       `inputMint=${SOL}&outputMint=${USDC}&amount=1000&swapMode=ExactOut&slippageBps=50` +
         "&excludeDexes=SolFi+V2%2CPumpSwap&maxHops=2",
     );
-    assert.match(quoteQuery(sp({ inputMint: SOL, outputMint: USDC, amount: "1" }), { allowSplit: true }), /&allowSplit=true$/);
   });
 
   test("a bad request is refused", () => {
@@ -79,7 +78,7 @@ describe("the quotes kept", () => {
       seen.push({ url, init });
       return new Response(JSON.stringify(QUOTE));
     };
-    const quotes = createQuotes({ routerBase: "http://router", apiKey: "k_1", allowSplit: false, maxSlippageBps: 5000 }, { fetch: fakeFetch });
+    const quotes = createQuotes({ routerBase: "http://router", apiKey: "k_1", maxSlippageBps: 5000 }, { fetch: fakeFetch });
     const out = await quotes.quote(sp({ inputMint: SOL, outputMint: USDC, amount: "1000" }));
     assert.equal(out.status, 200);
     assert.equal(out.body.outAmount, QUOTE.outAmount);
@@ -91,7 +90,7 @@ describe("the quotes kept", () => {
 
   test("router refusals: the key named, no route as the router said it, nothing kept", async () => {
     const answer = (status, body) => async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
-    const cfg = { routerBase: "http://router", apiKey: "k", allowSplit: false, maxSlippageBps: 5000 };
+    const cfg = { routerBase: "http://router", apiKey: "k", maxSlippageBps: 5000 };
     const ask = (fetch) => createQuotes(cfg, { fetch }).quote(sp({ inputMint: SOL, outputMint: USDC, amount: "1" }));
 
     let out = await ask(answer(401, { error: "unauthorized" }));
@@ -109,7 +108,7 @@ describe("the quotes kept", () => {
   });
 
   test("a question kept open: every quote kept with its token, a refusal told, both ends close together", async () => {
-    const cfg = { routerBase: "http://router", apiKey: "k_1", allowSplit: false, maxSlippageBps: 5000 };
+    const cfg = { routerBase: "http://router", apiKey: "k_1", maxSlippageBps: 5000 };
     const asked = sp({ inputMint: SOL, outputMint: USDC, amount: "1000", minIntervalMs: "800" });
     class Page extends EventEmitter {
       headersSent = false;

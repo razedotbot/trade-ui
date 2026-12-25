@@ -21,7 +21,7 @@ const RPC = process.env.FORK_SOLANA_RPC || "http://127.0.0.1:18899";
 const TOKEN = process.env.FORK_SOLANA_TOKEN || "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"; // Bonk
 mustBeLocal(RPC, "FORK_SOLANA_RPC");
 
-const config = { ...apiConfig(), rpcUrl: RPC, allowSplit: false, maxSlippageBps: 5000, priorityMaxLamports: 100_000 };
+const config = { ...apiConfig(), rpcUrl: RPC, maxSlippageBps: 5000, priorityMaxLamports: 100_000 };
 const solana = createSolana(config);
 const quotes = createQuotes(config);
 const { vault, cleanup } = await throwawayVault();

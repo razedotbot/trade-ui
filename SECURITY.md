@@ -137,7 +137,10 @@ closing the tab does not stop them.
   below its trigger plus the order's slippage, a sell or a take-profit only
   at or above its trigger minus it; a market-cap trigger is turned into a
   price with the tick that fired it. Otherwise nothing is signed and the
-  order stays armed for the next price. The swap is then built, checked and
+  order stays armed for the next price. A manual swap that loses more than
+  10 % to its price impact is asked about; an order is not, so a stop-loss
+  sells for what the pool pays then (the router quotes nothing that loses
+  more than half). The swap is then built, checked and
   signed exactly like a manual one (above), with the order's own slippage
   (capped by `SWAP_MAX_SLIPPAGE_BPS`) as the minimum the program or contract
   enforces.
