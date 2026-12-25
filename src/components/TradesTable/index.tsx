@@ -369,7 +369,8 @@ const TradeRow = React.memo(function TradeRow({
   const avgP = trade.avgPrice || 0;
   let mcapOrPrice = "–";
   if (display === "mcap") {
-    const mc = avgP * solPrice * supply;
+    // "–" when the trade's price is not the token's market price.
+    const mc = trade.isThinPool ? 0 : avgP * solPrice * supply;
     if (mc > 0) mcapOrPrice = fmtUsd(mc);
   } else {
     const price = avgP * solPrice;
