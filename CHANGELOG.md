@@ -18,6 +18,39 @@ Newest version first. Say what changed for the person using Trade UI, not what
 was refactored. `code` and **bold** are shown as such.
 -->
 
+## 0.7.0 · 2026-12-25 · Live quotes, and fewer requests
+On Solana, quotes now arrive live from the router instead of being asked for again and again. A swap always uses the settings on screen, and the pages ask the API for less, so your plan's credits last longer.
+
+### Quotes that follow the price
+headline: Live quotes
+chips: Solana, Swap page, Trading panel
+The swap page and the trading panel keep one stream open to the router, and a new quote arrives when the price moves. An hour on the swap page now costs 60 credits, where it could cost up to 4,500. The EVM chains still ask every few seconds.
+
+### A swap uses what you see
+headline: Your settings, always
+chips: Slippage, DEX routing, Amount
+Change the slippage or turn a DEX off, press **Swap** right away, and the trade goes out with the new setting. Before, it could still use the quote asked a moment earlier. When a quote is refused, the page now says why.
+
+### Fewer requests on every page
+headline: Lighter pages
+chips: Token page, Search, Portfolio
+Opening a Solana token takes 19 API requests instead of 32, and the portfolio 37 instead of 49. A search asks once, when you stop typing, instead of once per letter. Nothing was taken off the pages.
+
+### A trades table that waits for you
+headline: Read it in peace
+chips: Trades, Older trades
+Keep the pointer on a token's trades and the rows hold still: new trades wait until you move away. Scroll down and older ones keep loading, up to 500. Before, the list stopped growing while the pointer was on it.
+
+### Your EVM wallets, recognised
+headline: EVM, sorted out
+chips: Labels, Your trades, Balances
+An EVM address is now the same wallet however its letters are written. Your labels and your own trades show on every EVM chain, your USDC and USDT0 balances are read when you pay with them, and a wallet address pasted in the search opens that wallet.
+
+### The Deploy page matches the router
+headline: Launches, checked
+chips: LIFT, Clanker, Bags
+LIFT on Robinhood Chain launches in ETH, Clanker takes up to 10 wallets, and Bags fees can go to a Moltbook account or a domain. If Trade UI loses the connection during a launch it keeps following it, instead of calling it failed.
+
 ## 0.6.0 · 2026-12-20 · Updates inside the app
 The desktop app now updates itself, and every update tells you what changed before and after you install it. A self-hosted server tells you when a new version is out and how to install it.
 

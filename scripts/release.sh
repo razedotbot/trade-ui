@@ -25,9 +25,8 @@
 # and run this again. After a publish that failed half way, PUBLISH_ONLY=1
 # skips the tagging and the wait.
 #
-# The notes (owner, as for the Brains app: "the changelogs are too short and do
-# not say everything"): Markdown, `##` sections by area, plain bullets on
-# everything that changed for the people using it since the previous tag.
+# The notes: Markdown, `##` sections by area, plain bullets on everything that
+# changed for the people using it since the previous tag.
 # Commits that only format, test or tidy say nothing to them. The script refuses
 # notes without a `##` section, with fewer than 3 bullets or under 400
 # characters. The GitHub release gets: this version's CHANGELOG.md section

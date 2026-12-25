@@ -35,7 +35,7 @@ It asks for the key, installs Trade UI with a certificate for the domain, and
 prints the link where you choose your password:
 
 ```
-Trade UI 0.6.0 is ready. Open this link to choose your password:
+Trade UI 0.7.0 is ready. Open this link to choose your password:
 
     https://trade.example.com/?setup=Xq3…
 ```
@@ -119,7 +119,7 @@ npm start
 The server prints a link on its first start:
 
 ```
-> trade-ui 0.6.0 on http://127.0.0.1:3000
+> trade-ui 0.7.0 on http://127.0.0.1:3000
   First run: choose your password at
     http://127.0.0.1:3000/?setup=Xq3…
 ```
@@ -159,7 +159,7 @@ the setup link.
   and any other variable from [Configuration](#configuration)), then
   `systemctl restart trade-ui`.
 - Wallets: `/var/lib/trade-ui`. Back it up.
-- Update: run the command again (`--version v0.6.0` pins a release; nothing
+- Update: run the command again (`--version v0.7.0` pins a release; nothing
   before v0.5.0). Settings and wallets stay. The restart locks the vault, so
   automatic orders pause until you unlock it again. If the new version does
   not start, the script puts the previous one back and starts it.
