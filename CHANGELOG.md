@@ -34,7 +34,7 @@ Change the slippage or turn a DEX off, press **Swap** right away, and the trade 
 ### Fewer requests on every page
 headline: Lighter pages
 chips: Token page, Search, Portfolio
-Opening a Solana token takes 19 API requests instead of 32, and the portfolio 37 instead of 49. A search asks once, when you stop typing, instead of once per letter. Nothing was taken off the pages.
+Opening a Solana token takes 19 API requests instead of 32, and the portfolio 37 instead of 49. A search asks once, when you stop typing, instead of once per letter. A token opened from a list shows its name, price and figures at once.
 
 ### A trades table that waits for you
 headline: Read it in peace

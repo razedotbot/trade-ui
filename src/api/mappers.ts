@@ -7,6 +7,7 @@
  * and live frames alike. Unknown stays `undefined` — never a made-up 0.
  */
 import { getActiveChain, isChainId, nativeSymbol } from "../lib/chains";
+import { rememberToken } from "../lib/recentTokens";
 import { imageSrc } from "./razeApi";
 import type { Holder, TokenEvent, TokenWindow, TopTrader, Trade, WindowKey } from "../types";
 
@@ -170,7 +171,7 @@ export function apiTokenToEvent(row: Rec, native: number): TokenEvent {
     event.freezeRenounced = bool(safety.freezeRenounced);
     event.ownershipRenounced = bool(safety.ownershipRenounced);
   }
-  return event;
+  return rememberToken(event);
 }
 
 /** Drop `undefined` keys so a merge never blanks a known field. */

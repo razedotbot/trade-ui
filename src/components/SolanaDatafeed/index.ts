@@ -34,7 +34,8 @@ export interface ATHInfo { price: number; time: number }
 type ATHCallback = (ath: ATHInfo | null) => void;
 import { fetchCandles, fetchTokenInfo, type ApiCandle, type OhlcTimeframe } from "../../api/client";
 import { RazeWebSocket } from "../../api/websocket";
-import { CHAIN_CHANGED_EVENT } from "../../lib/chains";
+import { CHAIN_CHANGED_EVENT, getActiveChain } from "../../lib/chains";
+import { recentToken } from "../../lib/recentTokens";
 
 // ── resolution helpers ────────────────────────────────────────────────────────
 
@@ -66,6 +67,7 @@ function getApiTimeframe(resolution: string): string {
 const CHUNK         = 300;  // candles per scroll-back page (_fetchMoreBars)
 const INITIAL_LIMIT = 300;  // initial window fetched in ONE request
 const CACHE_TTL     = 5_000; // ms
+const LABEL_WAIT_MS = 1_000; // after the bars, for the token's name
 
 export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
   private _cfg: DatafeedConfiguration = {
@@ -268,9 +270,11 @@ export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
     onError: DatafeedErrorCallback,
   ): Promise<void> {
     try {
-      // The label is cosmetic: resolution does not wait for it.
-      void this._readLabel(mint);
+      // Asked together with the bars. The label is cosmetic: a late one is not
+      // waited for, and the title is then the address.
+      const named = this._readLabel(mint);
       await this._loadBars(mint, "1m", `${mint}-1m`);
+      await Promise.race([named, new Promise((done) => setTimeout(done, LABEL_WAIT_MS))]);
 
       const cached     = this._cache.get(`${mint}-1m`);
       const pricescale = this._computePricescale(cached?.data ?? [], this._display);
@@ -321,11 +325,11 @@ export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
     return 1_000_000_000_000;                       // 12 dp
   }
 
-  /** "SYMBOL NAME" of the token, from the read the page shares. */
+  /** "SYMBOL NAME" of the token, from its row in a list or the read the page shares. */
   private async _readLabel(mint: string): Promise<void> {
     if (this._tokenLabel.has(mint)) return;
     try {
-      const t = await fetchTokenInfo(mint);
+      const t = recentToken(getActiveChain(), mint) ?? await fetchTokenInfo(mint);
       const label = [t.symbol.trim(), t.name.trim()].filter(Boolean).join(" ");
       if (label) this._tokenLabel.set(mint, label);
     } catch { /* the mint is the label */ }

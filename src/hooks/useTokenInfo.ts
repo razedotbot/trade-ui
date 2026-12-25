@@ -4,23 +4,24 @@ import { fetchTokenInfo } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { defined, num } from "../api/mappers";
 import { friendlyFetchError } from "../api/chainError";
+import { getActiveChain } from "../lib/chains";
+import { recentToken } from "../lib/recentTokens";
 import type { TokenEvent } from "../types";
 
 /**
  * A token's full row for its page: one read (identity, stats, safety,
- * launchpad), kept live by the `token` channel. The page's components each
- * hold this hook; the API client shares the one read.
+ * launchpad), kept live by the `token` channel. Until it is in, the row of the
+ * list the token was opened from. The page's components each hold this hook;
+ * the API client shares the one read.
  */
 export function useTokenInfo(mint: string | null) {
-  const [info, setInfo] = useState<TokenEvent | null>(null);
+  const [info, setInfo] = useState<TokenEvent | null>(() => (mint ? recentToken(getActiveChain(), mint) : null));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!mint) {
-      setInfo(null);
-      return;
-    }
+    setInfo(mint ? recentToken(getActiveChain(), mint) : null);
+    if (!mint) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
