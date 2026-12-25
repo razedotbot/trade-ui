@@ -10,7 +10,7 @@ import { executeEvmTrade } from "../lib/evm/trade";
 import { mintDecimals, tokenBalanceRaw } from "../lib/swap/client";
 import { executeSwap, swapErrorText, type SwapSigner } from "../lib/swap/execute";
 import { planTrade, type TradeBody } from "../lib/swap/plan";
-import { solanaWallet } from "./vaultWallets";
+import { signingWallet } from "./vaultWallets";
 
 export type { TradeBody };
 
@@ -22,7 +22,7 @@ export function clampSlippageBps(bps: number | undefined): number {
 }
 
 function solanaSigner(walletId: string): SwapSigner {
-  const w = solanaWallet(walletId);
+  const w = signingWallet(walletId, "sol");
   return { kind: "vault", walletId: w.id, owner: w.address };
 }
 

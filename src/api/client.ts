@@ -271,10 +271,15 @@ export const fetchTokenSupply = async (mint: string, c: string = chain()) => {
 
 // ── wallets ────────────────────────────────────────────────────────────────
 
+/** A wallet's `/holdings` as the API answers it: up to 100 tokens, the coin
+ *  beside them. `ttlMs`: how old an answer already read may be. */
+export const readHoldings = (address: string, c: string = chain(), ttlMs = 0) =>
+  get<unknown>(walletPath(address, "/holdings", c), { limit: 100 }, ttlMs);
+
 /** A wallet's tokens (identity, decimals, value, liquidity per row) and its
- *  coin, one `/holdings` read. */
+ *  coin. */
 export const fetchWalletHoldings = async (address: string): Promise<{ holdings: TokenHolding[]; native: number | null }> => {
-  const { data, native } = await get<unknown>(walletPath(address, "/holdings"), { limit: 100 }, 10_000);
+  const { data, native } = await readHoldings(address, chain(), 10_000);
   const holdings = rows(data).flatMap((r): TokenHolding[] => {
     const mint = typeof r.token === "string" ? r.token : "";
     if (!mint) return [];

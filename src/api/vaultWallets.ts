@@ -5,7 +5,7 @@
  * every EVM chain (one key, one address). Every wallet has its key.
  */
 import { getActiveChain, type ChainId } from "../lib/chains";
-import { apiGet } from "./razeApi";
+import { readHoldings } from "./client";
 import { friendlyFetchError } from "./chainError";
 import { cachedWallets, type VaultWallet, type WalletFamily } from "../lib/vault/client";
 
@@ -33,20 +33,11 @@ export function toChainWallet(w: VaultWallet, chain: ChainId): ChainWallet {
   };
 }
 
-/** The EVM wallet a trade signs with (one key, every EVM chain). Throws a
- *  sentence the trader can act on. */
-export function evmWallet(walletId: string): { id: string; address: string } {
+/** The wallet a trade signs with. Throws a sentence the trader can act on. */
+export function signingWallet(walletId: string, family: WalletFamily): { id: string; address: string } {
   const w = cachedWallets().find((x) => x.id === walletId);
   if (!w) throw new Error("Wallet not found: reload the wallet list");
-  if (w.family !== "evm") throw new Error("Not an EVM wallet");
-  return { id: w.id, address: w.address };
-}
-
-/** The Solana wallet a trade signs with. Throws a sentence the trader can act on. */
-export function solanaWallet(walletId: string): { id: string; address: string } {
-  const w = cachedWallets().find((x) => x.id === walletId);
-  if (!w) throw new Error("Wallet not found: reload the wallet list");
-  if (w.family !== "sol") throw new Error("Not a Solana wallet");
+  if (w.family !== family) throw new Error(family === "evm" ? "Not an EVM wallet" : "Not a Solana wallet");
   return { id: w.id, address: w.address };
 }
 
@@ -114,10 +105,7 @@ export async function fetchBalances(walletIds?: string[]): Promise<{ balances: R
   const balances: Record<string, BalanceEntry> = {};
   await Promise.all(targets.map(async (w) => {
     try {
-      const holdings = await apiGet<HoldingRow[]>(
-        `/wallets/${chain}/${encodeURIComponent(w.address)}/holdings`,
-        { limit: 100 },
-      );
+      const holdings = await readHoldings(w.address, chain);
       balances[w.id] = { ok: true, balances: balancesOf(holdings.data, holdings.native) };
     } catch (e) {
       balances[w.id] = { ok: false, error: friendlyFetchError(e) };

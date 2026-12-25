@@ -10,7 +10,7 @@
 import type { ChainId } from "../chains";
 import type { TradeBody } from "../swap/plan";
 import { evmRoutes, vault } from "../vault/client";
-import { evmWallet } from "../../api/vaultWallets";
+import { signingWallet } from "../../api/vaultWallets";
 import { planEvmTrade, type EvmToken } from "./plan";
 
 /** Decimals do not change: read once per token and page load. */
@@ -29,7 +29,7 @@ export function evmDecimals(chain: ChainId, token: EvmToken): Promise<number> {
 
 /** `body.slippageBps` as executeLocalTrade sets it (whole bps, 0 to 100%). */
 export async function executeEvmTrade(chain: ChainId, body: TradeBody): Promise<{ signature: string }> {
-  const w = evmWallet(body.walletId);
+  const w = signingWallet(body.walletId, "evm");
   const plan = await planEvmTrade(body, {
     decimals: (token) => evmDecimals(chain, token),
     balanceRaw: async (token) => BigInt((await evmRoutes.balance(chain, w.address, token)).raw ?? "0"),

@@ -1,7 +1,6 @@
 "use client";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTrades, type TradeTimeRange } from "../../hooks/useTrades";
-import { useFreezeSnapshotOnHover } from "../../hooks/useFreezeSnapshotOnHover";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { useApp } from "../../contexts/AppContext";
@@ -81,8 +80,10 @@ export function TradesTable({
     () => ({ fromMs: timestampMinMs, toMs: timestampMaxMs }),
     [timestampMinMs, timestampMaxMs],
   );
+  // Under the mouse no row moves: new trades wait, older pages still come.
+  const [held, setHeld] = useState(false);
   const { trades, loading, loadingMore, hasMore, morePaused, error, loadMore } =
-    useTrades(mint ?? null, signer, timeRange);
+    useTrades(mint ?? null, signer, timeRange, held);
   const [timeMode, setTimeMode] = useState<TimeMode>("age");
   const [timestampFilterOpen, setTimestampFilterOpen] = useState(false);
   const timestampFilterRef = useRef<HTMLSpanElement>(null);
@@ -126,12 +127,9 @@ export function TradesTable({
     });
   }, [merged, categorySigners, amountMinSol, amountMaxSol]);
 
-  const { displayed: displayedTrades, hovered: tableHovered, handlers: freezeHandlers } =
-    useFreezeSnapshotOnHover(sorted);
-
   const { sentinelRef, rootRef } = useInfiniteScroll<HTMLTableRowElement, HTMLDivElement>(
     loadMore,
-    hasMore && !loading && !loadingMore && !morePaused && !tableHovered,
+    hasMore && !loading && !loadingMore && !morePaused,
   );
 
   // New mint / filter — jump back to the top so live rows sit under the header
@@ -162,9 +160,10 @@ export function TradesTable({
       <div
         className={styles.tableWrap}
         ref={rootRef}
-        {...freezeHandlers}
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") setHeld(true); }}
+        onPointerLeave={() => setHeld(false)}
       >
-        {tableHovered && (
+        {held && (
           <span className={styles.freezeBadge} aria-hidden>
             Paused
           </span>
@@ -279,7 +278,7 @@ export function TradesTable({
                 ))}
               </tr>
             ))}
-            {!loading && displayedTrades.length === 0 && !error && (
+            {!loading && sorted.length === 0 && !error && (
               <tr>
                 <td colSpan={COL_COUNT} className={styles.empty}>
                   <span className={styles.emptyIcon}>{Icon.chart(22)}</span>
@@ -295,7 +294,7 @@ export function TradesTable({
                 </td>
               </tr>
             )}
-            {displayedTrades.map((t) => {
+            {sorted.map((t) => {
               const tsMs = t.timestamp;
               const isFresh = tsMs > mountTime.current && Date.now() - tsMs < 3000;
               return (

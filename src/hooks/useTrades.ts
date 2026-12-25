@@ -26,13 +26,17 @@ const merged = (list: Trade[], incoming: Trade[]): Trade[] =>
   mergeTradeBatch(list, incoming).sort((a, b) => b.timestamp - a.timestamp).slice(0, CAP);
 
 /** A token's trades, newest first (`signer`: one wallet's; `timeRange`: a
- *  window), paged by `loadMore` and live when neither filter is on. */
+ *  window), paged by `loadMore` and live when neither filter is on. While
+ *  `held`, live trades wait aside: only older pages are added. */
 export function useTrades(
   mint: string | null,
   signer?: string | null,
   timeRange?: TradeTimeRange | null,
+  held = false,
 ) {
   const [trades, setTrades] = useState<Trade[]>([]);
+  const heldRef = useRef(held);
+  const waiting = useRef<Trade[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -53,9 +57,18 @@ export function useTrades(
   }, []);
   useEffect(() => clearPause, [clearPause]);
 
+  useEffect(() => {
+    heldRef.current = held;
+    if (held || !waiting.current.length) return;
+    const arrived = waiting.current;
+    waiting.current = [];
+    setTrades((prev) => merged(prev, arrived));
+  }, [held]);
+
   // First page, again when a filter changes.
   useEffect(() => {
     const gen = ++genRef.current;
+    waiting.current = [];
     clearPause();
     setLoadingMore(false);
     if (!mint) {
@@ -128,12 +141,21 @@ export function useTrades(
     // The token being viewed: keep it streaming over SSE if the socket is down.
     ws.subscribeToken(mint, ["trades"], { sse: true });
 
+    const add = (change: (list: Trade[]) => Trade[]) => {
+      if (heldRef.current) waiting.current = change(waiting.current);
+      else setTrades(change);
+    };
+    const amend = (change: (list: Trade[]) => Trade[]) => {
+      waiting.current = change(waiting.current);
+      setTrades(change);
+    };
+
     // websocket.ts dispatches the mapped Trade with its event fields.
     function handleTrade(msg: Record<string, unknown>) {
       const { type: _type, mint: _mint, wallet: _wallet, ...rest } = msg;
       const trade = rest as unknown as Trade;
       if (trade.tokenMint !== mint) return;
-      setTrades((prev) => {
+      add((prev) => {
         const next = addLiveTrade(prev, trade);
         return next === prev ? prev : next.slice(0, CAP);
       });
@@ -144,7 +166,7 @@ export function useTrades(
       if (msg.tokenMint !== mint || !Array.isArray(msg.trades)) return;
       const incoming = msg.trades as Trade[];
       if (!incoming.length) return;
-      setTrades((prev) => merged(prev, incoming));
+      add((prev) => merged(prev, incoming));
     }
 
     // Rows of a slot whose fork was lost go; the copy from the slot where
@@ -152,14 +174,14 @@ export function useTrades(
     function handleRetract(msg: Record<string, unknown>) {
       if (msg.tokenMint !== mint || !Array.isArray(msg.rows)) return;
       const gone = msg.rows as { id: string }[];
-      setTrades((prev) => dropRetracted(prev, gone));
+      amend((prev) => dropRetracted(prev, gone));
     }
 
     // Tags the API learnt after it sent the rows (late flags, a maker's tags).
     function handleTags(msg: Record<string, unknown>) {
       if (msg.tokenMint !== mint || !Array.isArray(msg.rows)) return;
       const rows = msg.rows as { id: string; tags: string[] }[];
-      setTrades((prev) => applyTradeTags(prev, rows));
+      amend((prev) => applyTradeTags(prev, rows));
     }
 
     const unsub1 = ws.on("trade",          handleTrade);
