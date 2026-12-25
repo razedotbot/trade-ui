@@ -11,6 +11,7 @@ import { generateKey, solanaSign, toBase58 } from "../server/keys.mjs";
 import {
   checkedEvmLaunch,
   createLaunch,
+  describeLaunchError,
   launchBody,
   publicRpc,
   signLaunchTx,
@@ -137,6 +138,15 @@ test("publicRpc: the router cannot reach a private RPC", () => {
   for (const u of ["http://127.0.0.1:8899", "http://localhost:8899", "http://192.168.1.4", "http://10.0.0.2", "http://[::1]:8899", "http://node.lan"]) {
     assert.equal(publicRpc(u), false, u);
   }
+});
+
+test("a refused launch says why, in the router's words", () => {
+  const said = (status, code, message) => describeLaunchError(status, { ok: false, error: { code, message } });
+  assert.match(said(503, "upstream_timeout", "Launch request timed out"), /more than 90 s/);
+  assert.equal(said(400, "bad_request", "a token needs a name"), "Launch refused: a token needs a name");
+  assert.equal(said(500, "launch_failed", "Bags answered 500"), "Launch failed: Bags answered 500");
+  assert.match(describeLaunchError(401, { error: { code: "unauthorized" } }), /RAZE_API_KEY/);
+  assert.equal(describeLaunchError(500, null), "Launch failed (HTTP 500)");
 });
 
 describe("a launch job", () => {

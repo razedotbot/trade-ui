@@ -255,14 +255,15 @@ export function checkedEvmLaunch(data, { deployer, devBuy }) {
 }
 
 /** What a refused build says, from the launch envelope or the key gate. */
-function describeLaunchError(status, j) {
+export function describeLaunchError(status, j) {
   if (status === 401 || status === 403) return "The router refused the API key: check RAZE_API_KEY";
   if (status === 429) return "Too many launches for this API key: at most 10 a minute";
-  if (status === 504) return "The launch build took more than 90 s: try again";
   if (status === 501) return "This launchpad has no builder on the router yet";
   const e = j?.error;
+  if (e?.code === "upstream_timeout") return "The launch build took more than 90 s: try again";
   const msg = typeof e === "object" && e ? e.message : typeof e === "string" ? (j.reason || e) : "";
-  return msg ? `Launch refused: ${msg}` : `Launch failed (HTTP ${status})`;
+  if (!msg) return `Launch failed (HTTP ${status})`;
+  return `Launch ${status < 500 ? "refused" : "failed"}: ${msg}`;
 }
 
 /** Whether Raze's server could reach `url`: not a loopback or private address. */
