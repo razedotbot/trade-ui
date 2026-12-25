@@ -33,6 +33,7 @@ export interface WalletTradeAlert {
   /** Token mint that was traded. */
   tokenMint: string;
   /** The token's ticker and image, as the API sends them with the trade. */
+  tokenName?: string | null;
   tokenSymbol?: string | null;
   tokenImage?: string | null;
   /** Trade direction. */
@@ -89,7 +90,7 @@ function alertId(t: { signature?: string; tokenMint?: string; transactionType?: 
 
 /** Convert a REST/WS Trade into a WalletTradeAlert anchored to a wallet. */
 function tradeToAlert(
-  trade: Trade & { tokenSymbol?: string | null; tokenImage?: string | null },
+  trade: Trade & { tokenName?: string | null; tokenSymbol?: string | null; tokenImage?: string | null },
   wallet: StreamWallet,
   live: boolean,
 ): WalletTradeAlert | null {
@@ -107,6 +108,7 @@ function tradeToAlert(
     walletLabel: wallet.label,
     walletId: wallet.id,
     tokenMint: trade.tokenMint,
+    tokenName: trade.tokenName ?? null,
     tokenSymbol: trade.tokenSymbol ?? null,
     tokenImage: trade.tokenImage ?? null,
     side: trade.transactionType === "sell" ? "sell" : "buy",

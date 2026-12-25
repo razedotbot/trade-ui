@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { Icon, SolSymbol, Switch, Tooltip, TokenIcon, Modal, ModalHeader } from "../atoms";
 import { useWatchlistEntries } from "../../lib/watchlist";
@@ -8,9 +8,8 @@ import { useHiddenMints } from "../../lib/hiddenTokens";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { useLiveTradePrices, type LivePrice } from "../../hooks/useLiveTradePrices";
 import { useNativeUsd } from "../../hooks/useNativeUsd";
-import { useTokenEnrichment } from "../../hooks/useTokenEnrichment";
-import { enrichWithMeta } from "../../hooks/enrichToken";
-import { fetchPublicMetadata } from "../../api/metadata";
+import { useTokens } from "../../hooks/useTokens";
+import { isEvmAddress, isSolAddress } from "../../lib/address";
 import { tokenHref } from "../../lib/tokenHref";
 import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import { fmtMcap, fmtUsd, fmtPrice } from "../../lib/format";
@@ -44,9 +43,8 @@ function TickerBarInner({ source }: { source: TickerSource }) {
   const solPrice = useNativeUsd();
 
   const positions = usePositionSource();
-  const recent = useRecentSource(source === "recent" ? lastSeen : null, watchlist);
 
-  // Raw TokenEvent list for the active source (positions also carry a usd map).
+  // The active source's tokens (positions also carry a usd map).
   const { baseTokens, usdByMint } = useMemo(() => {
     let toks: TokenEvent[];
     let usd = EMPTY_USD;
@@ -56,25 +54,22 @@ function TickerBarInner({ source }: { source: TickerSource }) {
         toks = showHidden ? positions.tokens : positions.tokens.filter((t) => !hiddenMints.has(t.mint_address));
         usd = positions.usd;
         break;
-      case "recent":    toks = recent; break;
+      case "recent":    toks = recentRows(lastSeen); break;
     }
     return { baseTokens: toks, usdByMint: usd };
-  }, [source, watchlist, positions, recent, showHidden, hiddenMints]);
+  }, [source, watchlist, positions, lastSeen, showHidden, hiddenMints]);
 
-  // Enrich the snapshots through the same pipeline as the stream columns so
-  // market cap / price / image fill in (raw snapshots have mcap 0).
-  const [tokens, setTokens] = useState<TokenEvent[]>([]);
-  const [enrichKey, setEnrichKey] = useState(0);
-  const mintsKeyRef = useRef("");
-  useEffect(() => {
-    const key = baseTokens.map((t) => t.mint_address).join(",");
-    if (key === mintsKeyRef.current) return;
-    mintsKeyRef.current = key;
-    setTokens(baseTokens);
-    setEnrichKey((k) => k + 1);
-    baseTokens.forEach((t) => enrichWithMeta(t, setTokens));
-  }, [baseTokens]);
-  useTokenEnrichment(tokens, setTokens, 30, enrichKey);
+  // A starred row is as old as its star, a holding has no market cap and a
+  // recent token is an address: one batch read says what each is worth now.
+  const { rows: read, settled } = useTokens(useMemo(() => baseTokens.map((t) => t.mint_address), [baseTokens]));
+  const tokens = useMemo(() => {
+    const rows = baseTokens.map((t) => {
+      const now = read[t.mint_address];
+      return now ? { ...now, name: t.name || now.name, symbol: t.symbol || now.symbol, image: t.image || now.image } : t;
+    });
+    // The recent list spans the chains: what this one does not know goes.
+    return source === "recent" && settled ? rows.filter((t) => t.symbol || t.name) : rows;
+  }, [baseTokens, read, settled, source]);
 
   const mints = useMemo(() => tokens.map((t) => t.mint_address), [tokens]);
   const initialPrices = useMemo(
@@ -139,8 +134,8 @@ function TickerChip({
 
   const symbol = t.symbol || t.name || t.mint_address.slice(0, 4);
   const priceSol = live?.price ?? t.lastPrice ?? 0;
-  // The API's market cap, over the token's own supply.
-  const mcap = t.marketCap;
+  // The API's market cap (over the token's own supply), moved by the live price.
+  const mcap = t.marketCap && t.lastPrice && live?.price ? (t.marketCap * live.price) / t.lastPrice : t.marketCap;
   const priceUsd = priceSol && solPrice ? priceSol * solPrice : undefined;
 
   const change = t.priceChange;
@@ -232,46 +227,17 @@ function usePositionSource(): { tokens: TokenEvent[]; usd: Map<string, number> }
 
 /* ── recent source ────────────────────────────────────────────────── */
 
-function useRecentSource(
-  lastSeen: Record<string, number> | null,
-  watchlist: ReturnType<typeof useWatchlistEntries>,
-): TokenEvent[] {
-  const [meta, setMeta] = useState<Record<string, TokenEvent>>({});
-  const mints = useMemo(() => {
-    if (!lastSeen) return [] as string[];
-    return Object.entries(lastSeen).sort((a, b) => b[1] - a[1]).slice(0, 24).map(([m]) => m);
-  }, [lastSeen]);
-  const known = useMemo(() => {
-    const m = new Map<string, TokenEvent>();
-    for (const e of watchlist) m.set(e.mint, e.snapshot);
-    return m;
-  }, [watchlist]);
-  useEffect(() => {
-    if (mints.length === 0) return;
-    const missing = mints.filter((m) => !known.has(m) && !meta[m]);
-    if (missing.length === 0) return;
-    let cancelled = false;
-    void (async () => {
-      const results = await Promise.allSettled(missing.map((m) => fetchPublicMetadata(m).then((md) => ({ m, md }))));
-      if (cancelled) return;
-      const next: Record<string, TokenEvent> = {};
-      for (const r of results) {
-        if (r.status !== "fulfilled") continue;
-        const { m, md } = r.value;
-        next[m] = { mint_address: m, name: md.name ?? "", symbol: md.symbol ?? "", dex: "", image: md.image ?? null, created_at: "" };
-      }
-      if (Object.keys(next).length) setMeta((prev) => ({ ...prev, ...next }));
-    })();
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mints.join(","), known]);
-  return useMemo(() => {
-    if (!lastSeen) return EMPTY_TOKENS;
-    return mints.map((m) => known.get(m) ?? meta[m] ?? { mint_address: m, name: "", symbol: m.slice(0, 4), dex: "", image: null, created_at: "" });
-  }, [lastSeen, mints, known, meta]);
-}
+const RECENT_MAX = 24;
 
-const EMPTY_TOKENS: TokenEvent[] = [];
+/** The last tokens opened, newest first, on a chain of this address family. */
+function recentRows(lastSeen: Record<string, number>): TokenEvent[] {
+  const ours = getActiveChain() === "sol" ? isSolAddress : isEvmAddress;
+  return Object.entries(lastSeen)
+    .filter(([mint]) => ours(mint))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, RECENT_MAX)
+    .map(([mint]) => ({ mint_address: mint, name: "", symbol: "", dex: "", created_at: "" }));
+}
 
 /* ── settings modal ───────────────────────────────────────────────── */
 

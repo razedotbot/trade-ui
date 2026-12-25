@@ -1,8 +1,8 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useClientNav } from "../../components/shell/ClientPages";
 import { useIsPhone } from "../../hooks/useMediaQuery";
-import { fetchPublicMetadata, seedPublicMetadata } from "../../api/metadata";
+import { fetchTokenIdentity } from "../../api/metadata";
 import { useApp } from "../../contexts/AppContext";
 import { hideToken, unhideToken, useIsTokenHidden } from "../../lib/hiddenTokens";
 import { useCopy } from "../../lib/clipboard";
@@ -16,12 +16,10 @@ import { TokenChartHover } from "./TokenChartHover";
 import type { TokenEvent } from "../../types";
 
 interface Props {
-  mint?: string | null;
-  chain?: string | null;
+  mint: string;
   symbol?: string | null;
   name?: string | null;
   image?: string | null;
-  platform?: string | null;
   size?: "xs" | "sm" | "md";
   showImage?: boolean;
   showCopy?: boolean;
@@ -30,19 +28,11 @@ interface Props {
   /** Watchlist star toggle. Off by default; the token page turns it on. */
   showWatch?: boolean;
   compact?: boolean;
-  /** Show ticker first and token name second. Defaults on for app-wide identity rows. */
-  symbolFirst?: boolean;
-  mutedName?: boolean;
-  /** When true, clicking the primary name/ticker copies the mint instead of opening the token. */
-  copyMintOnNameClick?: boolean;
   onOpen?: (mint: string) => void;
-  className?: string;
-  style?: React.CSSProperties;
-  /** When provided, hovering the token identity shows a mini chart popup */
-  chartToken?: TokenEvent;
-  /** Read the token's identity when the props lack it (a row known only by
-   *  its mint). Off for rows the API names (wallet trades carry the token's
-   *  name, symbol and image): they show what they carry. */
+  /** Hovering the identity opens the token's mini chart. */
+  chart?: boolean;
+  /** Read what the row lacks of the token's identity. Off for rows the API
+   *  names in full (trades, created tokens): they show what they carry. */
   lookup?: boolean;
 }
 
@@ -54,25 +44,17 @@ const SIZE = {
 
 export function TokenIdentity({
   mint,
-  chain,
   symbol,
   name,
   image,
-  // `platform` accepted for backward-compat but no longer rendered — every
-  // parent surface already shows the DEX in its own row.
   size = "sm",
   showImage = false,
   showCopy = true,
   showHide = true,
   showWatch = false,
   compact = false,
-  symbolFirst = true,
-  mutedName = false,
-  copyMintOnNameClick = false,
   onOpen,
-  className,
-  style,
-  chartToken,
+  chart = false,
   lookup = true,
 }: Props) {
   const { navigate } = useClientNav();
@@ -80,91 +62,41 @@ export function TokenIdentity({
   // On phones the icon column eats ~30px the text row badly needs at 360px, so
   // drop the avatar there and let the name/ticker reclaim the full width.
   const renderImage = showImage && !isPhone;
-  const [meta, setMeta] = useState<{ name?: string; symbol?: string; image?: string } | null>(null);
   const [copied, copyText] = useCopy(1100);
-  const cleanMint = mint?.trim() || "";
-  const initialName = name?.trim() || "";
-  const initialSymbol = symbol?.trim() || "";
-  const symbolLooksTruncated = initialSymbol.length <= 1 && initialName.length > 1;
   const metrics = SIZE[size];
 
+  const rowSymbol = symbol?.trim() || "";
+  const rowName = name?.trim() || "";
+  const lacks = lookup && !(rowSymbol && rowName && (image || !renderImage));
+  const [read, setRead] = useState<TokenEvent | null>(null);
   useEffect(() => {
-    if (!cleanMint || !lookup) {
-      setMeta(null);
-      return;
-    }
-
-    seedPublicMetadata(cleanMint, {
-      name: initialName,
-      symbol: initialSymbol,
-      image: image ?? undefined,
-    });
-
-    const hasIdentity = Boolean(initialName && initialSymbol && image && !symbolLooksTruncated);
-    if (hasIdentity) {
-      setMeta(null);
-      return;
-    }
-
+    setRead(null);
+    if (!lacks) return;
     let cancelled = false;
-    fetchPublicMetadata(cleanMint).then((next) => {
-      if (cancelled) return;
-      setMeta({
-        name: next.name?.trim(),
-        symbol: next.symbol?.trim(),
-        image: next.image,
-      });
-    }).catch(() => {});
+    void fetchTokenIdentity(mint).then((t) => { if (!cancelled) setRead(t); });
+    return () => { cancelled = true; };
+  }, [mint, lacks]);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [cleanMint, image, initialName, initialSymbol, symbolLooksTruncated, lookup]);
-
-  const display = useMemo(() => {
-    const metaSymbol = meta?.symbol || "";
-    const nextSymbol = symbolLooksTruncated && metaSymbol
-      ? metaSymbol
-      : initialSymbol || metaSymbol || "";
-    const nextName = initialName || meta?.name || "";
-    const primary = symbolFirst
-      ? nextSymbol || nextName || (cleanMint ? shortAddr(cleanMint, 4) : "–")
-      : nextName || nextSymbol || (cleanMint ? shortAddr(cleanMint, 4) : "–");
-    const ticker = nextSymbol && nextName
-      ? symbolFirst
-        ? nextName
-        : nextSymbol
-      : "";
-    return {
-      symbol: nextSymbol,
-      name: nextName,
-      image: image || meta?.image,
-      primary,
-      ticker,
-      fallback: !nextName && !nextSymbol && cleanMint ? shortAddr(cleanMint, 4) : "",
-    };
-  }, [cleanMint, image, initialName, initialSymbol, meta, symbolFirst]);
+  const shownSymbol = rowSymbol || read?.symbol || "";
+  const shownName = rowName || read?.name || "";
+  const shownImage = image || read?.image || undefined;
+  const primary = shownSymbol || shownName || shortAddr(mint, 4);
+  const secondary = shownSymbol && shownName ? shownName : "";
 
   function open(e: React.MouseEvent) {
-    if (!cleanMint) return;
     e.stopPropagation();
-    onOpen ? onOpen(cleanMint) : navigate(tokenHref(cleanMint, chain));
+    onOpen ? onOpen(mint) : navigate(tokenHref(mint));
   }
 
   function copy(e: React.MouseEvent) {
-    if (!cleanMint) return;
     e.stopPropagation();
-    void copyText(cleanMint);
+    void copyText(mint);
   }
 
-  // Trailing column only renders when at least one action button is visible.
-  // We still need the column to exist when either the copy or hide button is
-  // shown — once it does, both icon-buttons live inside a single inline-flex
-  // wrapper so the grid never has to track two separate trailing cells.
-  const hasActions = Boolean(cleanMint) && (showCopy || showHide || showWatch);
+  // The trailing column holds the action buttons, in one inline-flex cell.
+  const hasActions = showCopy || showHide || showWatch;
   const inner = (
     <div
-      className={chartToken ? undefined : className}
       style={{
         display: "grid",
         gridTemplateColumns: renderImage
@@ -175,110 +107,65 @@ export function TokenIdentity({
         minWidth: 0,
         width: compact ? "fit-content" : "100%",
         maxWidth: "100%",
-        ...(chartToken ? undefined : style),
       }}
     >
       {renderImage && (
-        <Tooltip content={cleanMint ? `Open ${display.primary}` : null}>
+        <Tooltip content={`Open ${primary}`}>
           <button
             type="button"
             onClick={open}
             style={{ display: "inline-flex", padding: 0 }}
           >
             <TokenIcon
-              token={{ mint_address: cleanMint, symbol: display.symbol, image: display.image }}
+              token={{ mint_address: mint, symbol: shownSymbol, image: shownImage }}
               size={metrics.icon}
             />
           </button>
         </Tooltip>
       )}
 
-      <ConditionalTooltip
-        content={copyMintOnNameClick ? (copied ? "Copied" : "Copy mint") : null}
-      >
       <button
         type="button"
-        onClick={copyMintOnNameClick ? copy : open}
+        onClick={open}
         style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "flex-start",
-          minWidth: 0,
-          padding: 0,
-          textAlign: "left",
-          cursor: cleanMint ? "pointer" : "default",
-        }}
-      >
-        <span style={{
           display: "flex",
           alignItems: "baseline",
           gap: 5,
           minWidth: 0,
-          width: "100%",
+          padding: 0,
+          textAlign: "left",
           color: "var(--paper)",
-        }}>
-          <span
-            className="ellipsis"
-            style={{
-              // The symbol keeps its width while the name beside it gives way;
-              // past the whole row it is cut with an ellipsis instead of
-              // running under the actions.
-              minWidth: 0,
-              maxWidth: "100%",
-              flexShrink: symbolFirst ? 0 : 1,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              fontSize: metrics.primary,
-              fontWeight: 600,
-              fontFamily: mutedName ? "var(--font-mono)" : "var(--font-ui)",
-            }}
-          >
-            {display.primary}
-          </span>
-          {display.ticker && (
-            <span
-              className="mono ellipsis"
-              style={{
-                minWidth: symbolFirst ? 0 : "auto",
-                flexShrink: symbolFirst ? 1 : 0,
-                fontSize: metrics.secondary,
-                color: "var(--paper-3)",
-              }}
-            >
-              {display.ticker}
-            </span>
-          )}
-          {copyMintOnNameClick && copied && (
-            <span style={{
-              display: "inline-flex",
-              alignItems: "center",
-              color: "var(--accent)",
-              flexShrink: 0,
-            }}>
-              {Icon.check(metrics.secondary)}
-            </span>
-          )}
+          cursor: "pointer",
+        }}
+      >
+        <span
+          className="ellipsis"
+          style={{
+            // The symbol keeps its width while the name beside it gives way;
+            // past the whole row it is cut with an ellipsis instead of
+            // running under the actions.
+            minWidth: 0,
+            maxWidth: "100%",
+            flexShrink: 0,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            fontSize: metrics.primary,
+            fontWeight: 600,
+            fontFamily: "var(--font-ui)",
+          }}
+        >
+          {primary}
         </span>
-        {/* Secondary line: only the short-address fallback when the token has
-            no name/symbol. The `platform` prop is intentionally not rendered
-            here — every parent surface already shows the DEX in its own row. */}
-        {display.fallback && (
+        {secondary && (
           <span
             className="mono ellipsis"
-            style={{
-              marginTop: 1,
-              maxWidth: "100%",
-              fontSize: metrics.secondary,
-              color: "var(--paper-4)",
-              letterSpacing: "0.04em",
-            }}
+            style={{ minWidth: 0, flexShrink: 1, fontSize: metrics.secondary, color: "var(--paper-3)" }}
           >
-            {display.fallback}
+            {secondary}
           </span>
         )}
       </button>
-      </ConditionalTooltip>
 
       {hasActions && (
         <span
@@ -294,14 +181,7 @@ export function TokenIdentity({
             marginLeft: "auto",
           }}
         >
-          {showWatch && (
-            <WatchStarButton
-              mint={cleanMint}
-              symbol={display.symbol}
-              name={display.name}
-              image={display.image}
-            />
-          )}
+          {showWatch && <WatchStarButton mint={mint} symbol={shownSymbol} name={shownName} image={shownImage} />}
           {showCopy && (
             <IconButton
               onClick={copy}
@@ -312,41 +192,17 @@ export function TokenIdentity({
               {copied ? Icon.check(12) : Icon.copy(12)}
             </IconButton>
           )}
-          {showHide && (
-            <HideTokenButton
-              mint={cleanMint}
-              symbol={display.symbol}
-              name={display.name}
-            />
-          )}
+          {showHide && <HideTokenButton mint={mint} symbol={shownSymbol} name={shownName} />}
         </span>
       )}
     </div>
   );
-  if (chartToken) {
-    return (
-      <TokenChartHover
-        token={chartToken}
-        block
-        className={className}
-        style={style}
-      >
-        {inner}
-      </TokenChartHover>
-    );
-  }
-  return inner;
-}
-
-function ConditionalTooltip({
-  content,
-  children,
-}: {
-  content: string | null;
-  children: React.ReactElement;
-}) {
-  if (!content) return children;
-  return <Tooltip content={content}>{children}</Tooltip>;
+  if (!chart) return inner;
+  return (
+    <TokenChartHover token={{ mint_address: mint, name: shownName, symbol: shownSymbol, image: shownImage, dex: "", created_at: "" }} block>
+      {inner}
+    </TokenChartHover>
+  );
 }
 
 /* Small icon-button shared by the copy/hide actions inside TokenIdentity.

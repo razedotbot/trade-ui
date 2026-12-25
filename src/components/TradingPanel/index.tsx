@@ -29,6 +29,7 @@ import { defaultQuoteMint, findQuoteMint } from "../../lib/quoteMints";
 import { PresetButton } from "./PresetButton";
 import { InstantTradePanel } from "./InstantTradePanel";
 import { TokenMetricsGrid } from "./TokenMetricsGrid";
+import { isEvmAddress } from "../../lib/address";
 import { SOL_MINT, toRaw, toUi, viaLabel } from "../../lib/swap/quote";
 import { useDocumentHidden, useMintDecimals, useSwapQuote } from "../../lib/swap/useSwapQuote";
 import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
@@ -223,7 +224,7 @@ export function TradingPanel({ mint }: Props) {
   // EVM: the EVM router's quote for one wallet's trade. It quotes exact
   // amounts in only: buying a token amount or selling for a quote amount
   // says so instead.
-  const evmToken = !onSol && /^0x[0-9a-fA-F]{40}$/.test(mint) ? mint.toLowerCase() : null;
+  const evmToken = !onSol && isEvmAddress(mint) ? mint.toLowerCase() : null;
   const evmTokenDecimals = useEvmDecimals(chainId, evmToken);
   const evmExactOut = !onSol && (side === "buy") === (previewDenom === "token");
   const evmQuoteToken = activeQuote.mint ? activeQuote.mint.toLowerCase() : "native";

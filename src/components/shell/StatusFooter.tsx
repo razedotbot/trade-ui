@@ -1,17 +1,15 @@
 "use client";
 import { withBasePath } from "../../lib/basePath";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
-import { queueBatchEnrich } from "../../lib/batchEnrichCoordinator";
-
 import { ChainHealthPopup } from "./ChainHealthPopup";
 import { useChainSentiment } from "../../hooks/useChainSentiment";
 import { useNativeSpots, useSolPrice, type NativeSpots } from "../../hooks/useSolPrice";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useChain } from "../../contexts/ChainContext";
-import { CHAIN_CHANGED_EVENT, CHAINS, type ChainId, nativeSymbol } from "../../lib/chains";
+import { CHAINS, type ChainId, nativeSymbol } from "../../lib/chains";
 import { ChainIcon, Icon, PlatformLogo, TokenIcon, Tooltip } from "../atoms";
-import { TokenChartPopup } from "../TokenRow/TokenChartPopup";
+import { TokenChartHover } from "../atoms/TokenChartHover";
 import { useApp } from "../../contexts/AppContext";
 import { useTickerBar } from "../../hooks/useTickerBar";
 import { useHeldTokens } from "../../hooks/useUserWallets";
@@ -19,7 +17,7 @@ import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
 import { tokenHref } from "../../lib/tokenHref";
 import { fmtUsd } from "../../lib/format";
 import type { LivePrice } from "../../hooks/useLiveTradePrices";
-import type { TokenEvent, TokenHolding } from "../../types";
+import type { TokenHolding } from "../../types";
 
 export function StatusFooter() {
   const solPrice = useSolPrice();
@@ -468,37 +466,12 @@ function PlatformStack() {
 function HoldingsCarousel({ solPrice }: { solPrice: number | null }) {
   const { navigate } = useClientNav();
   const holdings = useHeldTokens();
-  const [pausedBy, setPausedBy] = useState(0);
-  const pauseCarousel = useCallback(() => setPausedBy((n) => n + 1), []);
-  const unpauseCarousel = useCallback(() => setPausedBy((n) => Math.max(0, n - 1)), []);
+  // The strip stands still while a chart popup is open on it.
+  const [paused, setPaused] = useState(false);
 
   const mintsKey = holdings.map((h) => h.mint).join(",");
   const mints = useMemo(() => holdings.map((h) => h.mint), [mintsKey]);
   const liveMap = useLiveTradePrices(mints);
-
-  useEffect(() => {
-    if (holdings.length === 0) return;
-    queueBatchEnrich(
-      holdings.map((h) => h.mint).slice(0, 24),
-      (data) => {
-        for (const [mint, row] of Object.entries(data)) {
-          const vol =
-            typeof row.total_sol_volume === "number"
-              ? row.total_sol_volume
-              : typeof row.volume_24h === "number"
-              ? row.volume_24h
-              : undefined;
-          const meta: HoldingMeta = holdingMetaCache.get(mint) ?? {};
-          if (vol != null && solPrice != null && solPrice > 0) {
-            meta.volumeUsd = vol * solPrice;
-          }
-          if (typeof row.holders === "number") meta.holders = row.holders;
-          if (row.name) meta.name = row.name;
-          holdingMetaCache.set(mint, meta);
-        }
-      },
-    );
-  }, [holdings, solPrice]);
 
   // Measure the rendered segment vs the available track width so we can
   // duplicate enough copies that the marquee never shows an empty stretch
@@ -548,7 +521,7 @@ function HoldingsCarousel({ solPrice }: { solPrice: number | null }) {
         alignItems: "center",
       }}
     >
-      <div className="marquee-track" style={{ animationDuration: `${durationSec}s`, animationPlayState: pausedBy > 0 ? "paused" : "running" }}>
+      <div className="marquee-track" style={{ animationDuration: `${durationSec}s`, animationPlayState: paused ? "paused" : "running" }}>
         {Array.from({ length: totalCopies }, (_, copyIdx) => (
           <span
             key={copyIdx}
@@ -562,8 +535,7 @@ function HoldingsCarousel({ solPrice }: { solPrice: number | null }) {
                 live={liveMap.get(h.mint)}
                 solPrice={solPrice}
                 onClick={() => navigate(tokenHref(h.mint))}
-                onPopupOpen={pauseCarousel}
-                onPopupClose={unpauseCarousel}
+                onPopup={setPaused}
               />
             ))}
           </span>
@@ -574,135 +546,32 @@ function HoldingsCarousel({ solPrice }: { solPrice: number | null }) {
   );
 }
 
-interface HoldingMeta {
-  marketCap?: number;
-  priceChange?: number;
-  volumeUsd?: number;
-  holders?: number;
-  name?: string;
-}
-
-const holdingMetaCache = new Map<string, HoldingMeta>();
-// Keyed by address, and one 0x address can be a token on several EVM chains.
-if (typeof window !== "undefined") {
-  window.addEventListener(CHAIN_CHANGED_EVENT, () => holdingMetaCache.clear());
-}
-
-function loadHoldingMeta(mint: string, _solPrice: number | null): Promise<HoldingMeta> {
-  const cached = holdingMetaCache.get(mint);
-  if (cached) return Promise.resolve(cached);
-  return new Promise((resolve) => {
-    queueBatchEnrich([mint], (data) => {
-      const row = data[mint];
-      const meta: HoldingMeta = holdingMetaCache.get(mint) ?? {};
-      if (row) {
-        const vol =
-          typeof row.total_sol_volume === "number"
-            ? row.total_sol_volume
-            : typeof row.volume_24h === "number"
-            ? row.volume_24h
-            : undefined;
-        if (vol != null && _solPrice != null && _solPrice > 0) {
-          meta.volumeUsd = vol * _solPrice;
-        }
-        if (typeof row.holders === "number") meta.holders = row.holders;
-        if (row.name) meta.name = row.name;
-        holdingMetaCache.set(mint, meta);
-      }
-      resolve(meta);
-    });
-  });
-}
-
 function HoldingItem({
   holding: h,
   live,
   solPrice,
   onClick,
-  onPopupOpen,
-  onPopupClose,
+  onPopup,
 }: {
   holding: TokenHolding;
   live: LivePrice | undefined;
   solPrice: number | null;
   onClick: () => void;
-  onPopupOpen?: () => void;
-  onPopupClose?: () => void;
+  onPopup: (open: boolean) => void;
 }) {
-  const [meta, setMeta] = useState<HoldingMeta | undefined>(() =>
-    holdingMetaCache.get(h.mint),
-  );
-  const [chartOpen, setChartOpen] = useState(false);
-  const anchorRef = useRef<HTMLButtonElement | null>(null);
-  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const livePrice = live?.price ?? 0;
-  const liveUsdPerToken =
-    livePrice > 0 && solPrice && solPrice > 0 ? livePrice * solPrice : 0;
-  const liveUsdValue =
-    liveUsdPerToken > 0 ? liveUsdPerToken * h.amount : h.usdValue ?? 0;
-
+  const usd = live && live.price > 0 && solPrice ? live.price * solPrice * h.amount : h.usdValue ?? 0;
   const flashColor =
-    live?.flash === "up"
-      ? "var(--buy)"
-      : live?.flash === "down"
-      ? "var(--sell)"
-      : "var(--paper-4)";
-
-  useEffect(() => () => {
-    if (openTimer.current) clearTimeout(openTimer.current);
-    if (closeTimer.current) clearTimeout(closeTimer.current);
-  }, []);
-
-  useEffect(() => {
-    if (chartOpen) {
-      onPopupOpen?.();
-      return () => onPopupClose?.();
-    }
-  }, [chartOpen, onPopupOpen, onPopupClose]);
-
-  const cancelClose = useCallback(() => {
-    if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    cancelClose();
-    closeTimer.current = setTimeout(() => setChartOpen(false), 120);
-  }, [cancelClose]);
-
-  const onMouseEnter = useCallback(() => {
-    void loadHoldingMeta(h.mint, solPrice).then(setMeta).catch(() => {});
-    cancelClose();
-    if (openTimer.current) clearTimeout(openTimer.current);
-    openTimer.current = setTimeout(() => setChartOpen(true), 200);
-  }, [h.mint, solPrice, cancelClose]);
-
-  const onMouseLeave = useCallback(() => {
-    if (openTimer.current) { clearTimeout(openTimer.current); openTimer.current = null; }
-    scheduleClose();
-  }, [scheduleClose]);
-
-  const chartToken = useMemo<TokenEvent>(() => ({
-    mint_address: h.mint,
-    name: h.name ?? meta?.name ?? "",
-    symbol: h.symbol ?? "",
-    dex: "",
-    created_at: "",
-    image: h.image ?? undefined,
-    marketCap: meta?.marketCap,
-    priceChange: meta?.priceChange,
-    volume24h: meta?.volumeUsd,
-    holders: meta?.holders,
-  }), [h.mint, h.name, h.symbol, h.image, meta]);
+    live?.flash === "up" ? "var(--buy)" : live?.flash === "down" ? "var(--sell)" : "var(--paper-4)";
 
   return (
-    <>
+    <TokenChartHover
+      token={{ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", image: h.image, dex: "", created_at: "" }}
+      holdingAmount={h.amount}
+      holdingUsd={usd}
+      onOpenChange={onPopup}
+    >
       <button
-        ref={anchorRef}
         onClick={onClick}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
         style={{
           display: "inline-flex",
           alignItems: "center",
@@ -726,23 +595,13 @@ function HoldingItem({
         <span style={{ color: "var(--paper-2)" }}>
           {h.symbol || h.mint.slice(0, 4)}
         </span>
-        {liveUsdValue > 0 && (
+        {usd > 0 && (
           <span style={{ color: flashColor, transition: "color 400ms" }}>
-            {fmtUsd(liveUsdValue)}
+            {fmtUsd(usd)}
           </span>
         )}
       </button>
-      {chartOpen && (
-        <TokenChartPopup
-          anchorRef={anchorRef}
-          token={chartToken}
-          holdingAmount={h.amount}
-          holdingUsd={liveUsdValue > 0 ? liveUsdValue : undefined}
-          onMouseEnter={cancelClose}
-          onMouseLeave={scheduleClose}
-        />
-      )}
-    </>
+    </TokenChartHover>
   );
 }
 

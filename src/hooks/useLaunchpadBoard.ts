@@ -7,7 +7,7 @@ import { useClientPageVisible } from "../contexts/ClientPageVisibility";
 import { mergeLiveFrame } from "../lib/streamMerge";
 import { isFiltering, passesFilters, type ColumnFilters } from "../lib/tokenFilters";
 import { noteRows } from "../lib/columnSeen";
-import { useMetaEnrichment } from "./useMetaEnrichment";
+import { useMissingIdentity } from "./useMissingIdentity";
 import type { TokenEvent } from "../types";
 
 /** Rows a column renders at first, and how many more each scroll to the
@@ -71,7 +71,6 @@ export function useLaunchpadBoard({ event, fetch, order, filters, extra }: Board
   const [tokens, setTokens] = useState<TokenEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [enrichKey, setEnrichKey] = useState(0);
 
   const boardRef = useRef(new Map<string, TokenEvent>());
   /** The `extra` board, whole; `render` admits its rows. */
@@ -84,7 +83,6 @@ export function useLaunchpadBoard({ event, fetch, order, filters, extra }: Board
   const renderedRef = useRef(new Map<string, TokenEvent>());
   const snapshotSeenRef = useRef(false);
   const flushRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const enrichMintsRef = useRef("");
   const orderRef = useRef(order);
   orderRef.current = order;
   const filtersRef = useRef(filters);
@@ -151,7 +149,6 @@ export function useLaunchpadBoard({ event, fetch, order, filters, extra }: Board
     boardRef.current = new Map();
     renderedRef.current = new Map();
     snapshotSeenRef.current = false;
-    enrichMintsRef.current = "";
     limitRef.current = COLUMN_PAGE;
     setLimit(COLUMN_PAGE);
     setTokens([]);
@@ -297,18 +294,10 @@ export function useLaunchpadBoard({ event, fetch, order, filters, extra }: Board
   // A full page may have more behind it; a short one is the whole board.
   const hasMore = tokens.length >= limit && limit < COLUMN_CAP;
 
-  // New rows in view: their metadata (socials a board row may lack). Rendered
-  // rows tell the filter modal what exists.
-  useEffect(() => {
-    noteRows(event, tokens);
-    const mintsKey = tokens.map((t) => t.mint_address).join(",");
-    if (mintsKey === enrichMintsRef.current) return;
-    const before = new Set(enrichMintsRef.current.split(","));
-    enrichMintsRef.current = mintsKey;
-    if (tokens.some((t) => !before.has(t.mint_address))) setEnrichKey((k) => k + 1);
-  }, [event, tokens]);
+  // Rendered rows tell the filter modal what exists.
+  useEffect(() => { noteRows(event, tokens); }, [event, tokens]);
 
-  useMetaEnrichment(tokens, setEnriched, limit, enrichKey);
+  useMissingIdentity(tokens, setEnriched);
 
   return { tokens, loading: pageVisible ? loading : false, error, loadMore, hasMore };
 }

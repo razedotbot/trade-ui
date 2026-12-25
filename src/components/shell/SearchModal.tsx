@@ -5,75 +5,35 @@ import { TokenRow } from "../TokenRow";
 import { useApp } from "../../contexts/AppContext";
 import { useClientNav } from "./ClientPages";
 import { lockNow } from "./LockGate";
-import { fetchSearchWithMetadataFallback, looksLikeSolanaAddress } from "../../api/search";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useSolPrice } from "../../hooks/useSolPrice";
-import type { SearchResult, TokenEvent } from "../../types";
+import { useTokenSearch } from "../../hooks/useTokenSearch";
+import type { TokenEvent } from "../../types";
+import { isEvmAddress, isSolAddress } from "../../lib/address";
 import { tokenHref } from "../../lib/tokenHref";
 import { WalletLabel } from "../../hooks/useWalletLabels";
 import { useIsPhone } from "../../hooks/useMediaQuery";
-
-function searchResultToTokenEvent(r: SearchResult): TokenEvent {
-  return {
-    mint_address: r.mint,
-    chain: r.chain,
-    name: r.name,
-    symbol: r.symbol,
-    dex: r.platform,
-    // The API's search rows carry the image, market cap and price already.
-    image: r.image ?? null,
-    marketCap: r.marketCap,
-    lastPrice: r.lastPrice,
-    created_at: r.created_at ?? r.time ?? "",
-  };
-}
 
 export function SearchModal() {
   const { searchOpen, setSearchOpen, openWalletModal } = useApp();
   const { navigate } = useClientNav();
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [tokens, setTokens] = useState<TokenEvent[]>([]);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
+  // Enter pressed before the answer (a pasted address): it opens on arrival.
+  const enterEarly = useRef(false);
   const solPrice = useSolPrice();
+  const text = q.trim();
+  const { tokens, error, settled } = useTokenSearch(q);
+  // An address no token answers to: a wallet.
+  const wallet = settled && !error && tokens.length === 0 && (isSolAddress(text) || isEvmAddress(text));
 
   useEffect(() => {
+    enterEarly.current = false;
     if (!searchOpen) return;
     setQ("");
-    setResults([]);
-    setTokens([]);
-    setActive(0);
     setTimeout(() => ref.current?.focus(), 50);
   }, [searchOpen]);
-
-  useEffect(() => {
-    if (!q.trim()) { setResults([]); setTokens([]); return; }
-    let cancelled = false;
-    fetchSearchWithMetadataFallback(q).then((r) => {
-      if (!cancelled) {
-        const seen = new Set<string>();
-        const deduped = r.data.filter((x) => {
-          // One address can be a token on several EVM chains.
-          const k = `${x.chain ?? ""}:${x.mint}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        });
-        setResults(deduped);
-        setTokens(deduped.map((x) => x.event ?? searchResultToTokenEvent(x)));
-        setActive(0);
-      }
-    }).catch(() => {
-      if (!cancelled) { setResults([]); setTokens([]); }
-    });
-    return () => { cancelled = true; };
-  }, [q]);
-
-  const hasQuery = q.trim().length > 0;
-  const trimmedQuery = q.trim();
-  const list = hasQuery ? results : [];
-  const walletCandidate = hasQuery && list.length === 0 && looksLikeSolanaAddress(trimmedQuery);
 
   const visibleMints = useMemo(() => tokens.map((t) => t.mint_address), [tokens]);
   const liveMap = useLiveTradePrices(visibleMints);
@@ -90,24 +50,37 @@ export function SearchModal() {
     { id: "lock", icon: Icon.lock(12), label: "Lock Trade UI", hint: "", run: () => { setSearchOpen(false); void lockNow(); } },
   ];
 
-  function pick(mint: string) {
+  // One address can be a token on several EVM chains: the row's chain opens.
+  function pick(t: TokenEvent) {
     setSearchOpen(false);
-    const hit = tokens.find((t) => t.mint_address === mint);
-    navigate(tokenHref(mint, hit?.chain));
+    navigate(tokenHref(t.mint_address, t.chain));
   }
 
-  function pickWallet(address: string) {
+  function pickWallet() {
     setSearchOpen(false);
-    openWalletModal(address);
+    openWalletModal(text);
   }
+
+  useEffect(() => {
+    setActive(0);
+    if (!settled || !enterEarly.current) return;
+    enterEarly.current = false;
+    if (tokens[0]) pick(tokens[0]);
+    else if (wallet) pickWallet();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tokens, settled]);
 
   const isPhone = useIsPhone();
 
   function onKey(e: React.KeyboardEvent) {
-    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, list.length - 1)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.max(0, Math.min(a + 1, tokens.length - 1))); }
     if (e.key === "ArrowUp")   { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-    if (e.key === "Enter" && list[active]) { e.preventDefault(); pick(list[active].mint); }
-    if (e.key === "Enter" && walletCandidate) { e.preventDefault(); pickWallet(trimmedQuery); }
+    if (e.key === "Enter" && text) {
+      e.preventDefault();
+      if (!settled) enterEarly.current = true;
+      else if (tokens[active]) pick(tokens[active]);
+      else if (wallet) pickWallet();
+    }
   }
 
   return (
@@ -121,7 +94,7 @@ export function SearchModal() {
         <input
           ref={ref}
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => { enterEarly.current = false; setQ(e.target.value); }}
           onKeyDown={onKey}
           placeholder="Search tokens, wallets, contracts…"
           style={{
@@ -133,7 +106,7 @@ export function SearchModal() {
       </div>
 
       <div className="app-scroll" style={{ overflow: "auto", maxHeight: isPhone ? "60dvh" : 440 }}>
-        {!hasQuery && (
+        {!text && (
           <div style={{ padding: "6px 10px" }}>
             <div className="eyebrow" style={{ padding: "10px 8px 4px" }}>ACTIONS</div>
             {actions.map((a) => (
@@ -160,9 +133,9 @@ export function SearchModal() {
           </div>
         )}
 
-        {walletCandidate && (
+        {wallet && (
           <button
-            onClick={() => pickWallet(trimmedQuery)}
+            onClick={pickWallet}
             style={{
               display: "flex", alignItems: "center", gap: 12,
               padding: "10px 16px", width: "100%",
@@ -186,20 +159,20 @@ export function SearchModal() {
                 <span style={{ fontSize: 12, color: "var(--paper-2)" }}>Open wallet</span>
               </div>
               <div className="mono" style={{ marginTop: 2, fontSize: 10, color: "var(--paper-3)" }}>
-                <WalletLabel address={trimmedQuery} chars={6} />
+                <WalletLabel address={text} chars={6} />
               </div>
             </div>
             <span style={{ color: "var(--paper-4)" }}>{Icon.arrowUp(10)}</span>
           </button>
         )}
 
-        {hasQuery && list.length === 0 && !walletCandidate && (
+        {text && tokens.length === 0 && !wallet && (
           <div style={{ padding: 24, textAlign: "center", color: "var(--paper-4)", fontSize: 12 }}>
-            No matches for “{q}”
+            {!settled ? "Searching…" : error ?? `No matches for “${text}”`}
           </div>
         )}
 
-        {hasQuery && list.length > 0 && (
+        {tokens.length > 0 && (
           <div className="eyebrow" style={{ padding: "10px 16px 6px" }}>Results</div>
         )}
 
@@ -210,7 +183,7 @@ export function SearchModal() {
             live={liveMap.get(t.mint_address)}
             solPrice={solPrice ?? undefined}
             active={i === active}
-            onClick={pick}
+            onClick={() => pick(t)}
           />
         ))}
       </div>

@@ -4,13 +4,14 @@ import { TVChart, type TradeMark, type MarkKind } from "../TVChart";
 import { prefetchSolanaChartData } from "../SolanaDatafeed";
 import { TokenHeader } from "../TokenHeader";
 import { Icon, PageSpinner, Tooltip } from "../atoms";
-import { fetchTokenSupply, fetchTradesBySignerMint } from "../../api/client";
-import type { Trade } from "../../types";
+import { fetchTokenSupply } from "../../api/client";
 import { useSolPrice } from "../../hooks/useSolPrice";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useTrades } from "../../hooks/useTrades";
+import { useTraders, useTradesOf } from "../../hooks/useTradesOf";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useLastSeen } from "../../contexts/LastSeenContext";
+import { addressKey } from "../../lib/address";
 import { solPriceToChartAxis } from "../../lib/chartAxis";
 import { mergeTradeLists, tradeKey } from "../../lib/trades";
 import { useUserPreference } from "../../hooks/useUserPreference";
@@ -150,83 +151,15 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
   const { info } = useTokenInfo(mint);
   const devSigner = info?.signer ?? null;
   const userWallets = useUserWallets();
-  const userAddrs = useMemo(
-    () => new Set(userWallets.wallets.map((w) => w.pubkey)),
-    [userWallets.wallets],
-  );
-  // Dev trades usually sit at deploy time and fall outside the default
-  // 50-trade live feed. Fetch them by signer directly so the "Dev" marks
-  // show up regardless of token age or activity.
-  const [devTrades, setDevTrades] = useState<Trade[]>([]);
-  useEffect(() => {
-    if (!devSigner || !mint) {
-      setDevTrades([]);
-      return;
-    }
-    let cancelled = false;
-    fetchTradesBySignerMint(devSigner, mint, 100)
-      .then((res) => {
-        if (cancelled) return;
-        setDevTrades(Array.isArray(res?.data) ? res.data : []);
-      })
-      .catch(() => {
-        if (!cancelled) setDevTrades([]);
-      });
-    return () => { cancelled = true; };
-  }, [devSigner, mint]);
+  const userAddrs = useMemo(() => userWallets.wallets.map((w) => addressKey(w.pubkey)), [userWallets.wallets]);
+  const traders = useTraders(mint, userAddrs);
 
-  // Trades for every user-owned wallet on this token. The live feed only
-  // returns the latest 50 trades, so user trades older than that window
-  // would never produce "my wallets" marks/lines without an explicit fetch
-  // per wallet — same pattern as devTrades/filteredTrades.
-  const [userTrades, setUserTrades] = useState<Trade[]>([]);
-  const userPubkeys = useMemo(
-    () => userWallets.wallets.map((w) => w.pubkey),
-    [userWallets.wallets],
-  );
-  const userPubkeysKey = useMemo(
-    () => [...userPubkeys].sort().join(","),
-    [userPubkeys],
-  );
-  useEffect(() => {
-    if (!mint || userPubkeys.length === 0) {
-      setUserTrades([]);
-      return;
-    }
-    let cancelled = false;
-    Promise.all(
-      userPubkeys.map((pubkey) =>
-        fetchTradesBySignerMint(pubkey, mint, 100)
-          .then((res) => (Array.isArray(res?.data) ? res.data : []))
-          .catch(() => [] as Trade[]),
-      ),
-    ).then((lists) => {
-      if (cancelled) return;
-      setUserTrades(lists.flat());
-    });
-    return () => { cancelled = true; };
-  }, [mint, userPubkeysKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Trades for the wallet currently driving the Transactions filter. Cleared
-  // when the filter is cleared; refetched when it changes. Classified as
-  // kind="filtered" so they render with their own color on the chart.
-  const [filteredTrades, setFilteredTrades] = useState<Trade[]>([]);
-  useEffect(() => {
-    if (!filterSigner || !mint) {
-      setFilteredTrades([]);
-      return;
-    }
-    let cancelled = false;
-    fetchTradesBySignerMint(filterSigner, mint, 100)
-      .then((res) => {
-        if (cancelled) return;
-        setFilteredTrades(Array.isArray(res?.data) ? res.data : []);
-      })
-      .catch(() => {
-        if (!cancelled) setFilteredTrades([]);
-      });
-    return () => { cancelled = true; };
-  }, [filterSigner, mint]);
+  // The live feed holds the newest 50 trades: the dev's (at launch), the
+  // vault's and the filtered wallet's older ones are read by wallet, or their
+  // marks would be missing.
+  const devTrades = useTradesOf(mint, devSigner);
+  const userTrades = useTradesOf(mint, traders);
+  const filteredTrades = useTradesOf(mint, filterSigner);
 
   const chartMarks = useMemo<TradeMark[]>(() => {
     // Merge the live trade feed with the dev-specific and filtered-wallet
@@ -240,7 +173,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
       let kind: MarkKind | null = null;
       if (filterSigner && t.signer === filterSigner) kind = "filtered";
       else if (devSigner && t.signer === devSigner) kind = "dev";
-      else if (userAddrs.has(t.signer)) kind = "user";
+      else if (userAddrs.includes(t.signer)) kind = "user";
       if (!kind) continue;
       const ts = t.timestamp;
       if (!ts) continue;
@@ -311,7 +244,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
   const handleWalletFilterSubmit = useCallback((e?: React.FormEvent) => {
     e?.preventDefault();
     const next = walletQuery.trim();
-    setFilterSigner(next || null);
+    setFilterSigner(next ? addressKey(next) : null);
     if (next) setActiveCat(null);
     setTab("trades");
   }, [walletQuery]);
@@ -649,7 +582,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
               onChange={selectCat}
               isDisabled={(c) =>
                 (c === "dev" && !devSigner) ||
-                (c === "you" && userAddrs.size === 0)
+                (c === "you" && userAddrs.length === 0)
               }
             />
           </div>

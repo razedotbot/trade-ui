@@ -33,6 +33,7 @@ import { usePortfolioScope } from "../../hooks/usePortfolioScope";
 import { useWalletTradeStream, type StreamWallet } from "../../hooks/useWalletTradeStream";
 import { useUserWallets, type UserWallet } from "../../hooks/useUserWallets";
 import { useHiddenMints } from "../../lib/hiddenTokens";
+import { addressKey } from "../../lib/address";
 import { nativeSymbol } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
 import { tokenHref } from "../../lib/tokenHref";
@@ -136,12 +137,11 @@ export default function PortfolioPage() {
   }, [focusId, focus, userWallets.loading]);
   const inView: UserWallet[] = useMemo(() => (focus ? [focus] : wallets), [focus, wallets]);
 
-  const addrKey = useCallback((a: string) => (family === "evm" ? a.toLowerCase() : a), [family]);
   const avatarIndex = useMemo(() => new Map(vaultList.map((w, i) => [w.id, i])), [vaultList]);
   const vaultById = useMemo(() => new Map(vaultList.map((w) => [w.id, w])), [vaultList]);
   const tagByAddress = useMemo(() => new Map<string, WalletTag>(
-    wallets.map((w) => [addrKey(w.pubkey), { label: w.displayLabel, avatarIndex: avatarIndex.get(w.id) ?? 0 }]),
-  ), [wallets, avatarIndex, addrKey]);
+    wallets.map((w) => [addressKey(w.pubkey), { label: w.displayLabel, avatarIndex: avatarIndex.get(w.id) ?? 0 }]),
+  ), [wallets, avatarIndex]);
 
   /* ── Market data for every wallet on this chain ────────────────────── */
 
@@ -243,7 +243,7 @@ export default function PortfolioPage() {
       for (const [m, amt] of Object.entries(balances[w.id]?.tokens ?? {})) {
         if (!(amt > 0) || hiddenMints.has(m) || stableSet.has(m)) continue;
         amounts.set(m, (amounts.get(m) ?? 0) + amt);
-        const tag = tagByAddress.get(addrKey(w.pubkey));
+        const tag = tagByAddress.get(addressKey(w.pubkey));
         if (tag) owners.set(m, [...(owners.get(m) ?? []), tag]);
       }
     }
@@ -252,20 +252,20 @@ export default function PortfolioPage() {
       return { mint: m, amount, decimals: md?.decimals ?? 0, symbol: md?.symbol, name: md?.name, image: md?.image, usdValue: apiValueFor(md, amount) };
     });
     return { viewHoldings: list, holders: owners };
-  }, [inView, balances, hiddenMints, stableSet, holdingMeta, tagByAddress, addrKey]);
+  }, [inView, balances, hiddenMints, stableSet, holdingMeta, tagByAddress]);
 
-  const inViewAddrs = useMemo(() => new Set(inView.map((w) => addrKey(w.pubkey))), [inView, addrKey]);
+  const inViewAddrs = useMemo(() => new Set(inView.map((w) => addressKey(w.pubkey))), [inView]);
   const inViewStreamIds = useMemo(() => new Set(inView.map((w) => `user:${w.id}`)), [inView]);
   const liveAlerts = useMemo(
     () => stream.alerts.filter((a) => !hiddenMints.has(a.tokenMint) && inViewStreamIds.has(a.walletId)),
     [stream.alerts, hiddenMints, inViewStreamIds],
   );
   const visibleTrades = useMemo(
-    () => scope.trades.filter((t) => !hiddenMints.has(t.tokenMint) && inViewAddrs.has(addrKey(t.signer))),
-    [scope.trades, hiddenMints, inViewAddrs, addrKey],
+    () => scope.trades.filter((t) => !hiddenMints.has(t.tokenMint) && inViewAddrs.has(addressKey(t.signer))),
+    [scope.trades, hiddenMints, inViewAddrs],
   );
   const several = inView.length > 1;
-  const walletOf = useCallback((signer: string) => tagByAddress.get(addrKey(signer)), [tagByAddress, addrKey]);
+  const walletOf = useCallback((signer: string) => tagByAddress.get(addressKey(signer)), [tagByAddress]);
 
   /* ── Wallet column ─────────────────────────────────────────────────── */
 

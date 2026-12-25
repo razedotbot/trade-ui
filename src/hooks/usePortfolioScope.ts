@@ -30,7 +30,6 @@ function mergeHolding(map: Map<string, TokenHolding>, holding: TokenHolding) {
   }
   existing.amount += holding.amount;
   existing.usdValue = (existing.usdValue ?? 0) + (holding.usdValue ?? 0);
-  existing.hasBalance = existing.hasBalance || holding.hasBalance;
   existing.symbol = existing.symbol || holding.symbol;
   existing.name = existing.name || holding.name;
   existing.image = existing.image || holding.image;
@@ -57,7 +56,7 @@ export function usePortfolioScope(addresses: string[]) {
             fetchWalletTrades(address, 30),
           ]);
           return {
-            holdings: holdings.status === "fulfilled" ? holdings.value.data ?? [] : [],
+            holdings: holdings.status === "fulfilled" ? holdings.value.holdings : [],
             trades: trades.status === "fulfilled" ? trades.value.data : [],
           };
         }),
@@ -67,9 +66,7 @@ export function usePortfolioScope(addresses: string[]) {
       const holdingsMap = new Map<string, TokenHolding>();
       const trades: Trade[] = [];
       for (const result of results) {
-        for (const holding of result.holdings) {
-          if (!holding.isNative) mergeHolding(holdingsMap, holding);
-        }
+        for (const holding of result.holdings) mergeHolding(holdingsMap, holding);
         trades.push(...result.trades);
       }
 

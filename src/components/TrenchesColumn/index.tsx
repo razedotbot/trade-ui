@@ -118,12 +118,11 @@ function BoardColumn({
         {!loading && displayed.length === 0 && !error && (
           <Empty>{tokens.length > 0 || isFiltering(f) ? "No tokens match filters — adjust to see more" : look.empty}</Empty>
         )}
-        {displayed.map((t, i) => (
+        {displayed.map((t) => (
           <TokenRow
             key={t.mint_address}
             t={t}
             quickBuyScope={kind}
-            rowIndex={i}
             live={liveMap.get(t.mint_address)}
             solPrice={solPrice ?? undefined}
             onClick={onSelect}

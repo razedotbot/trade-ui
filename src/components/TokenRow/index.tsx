@@ -7,8 +7,6 @@ import { useCopy } from "../../lib/clipboard";
 import { useLastSeen } from "../../contexts/LastSeenContext";
 import { useApp } from "../../contexts/AppContext";
 import { hideToken } from "../../lib/hiddenTokens";
-import { fetchPublicMetadata } from "../../api/metadata";
-import { streamSettledDelay } from "../../lib/streamSettle";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
 import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
@@ -26,8 +24,6 @@ interface Props {
   active?: boolean;
   /** Time the row by its migration (the Migrated column) instead of its creation. */
   showMigrated?: boolean;
-  /** Monitor row index — staggers metadata fetches after stream subs. */
-  rowIndex?: number;
   /** Per-column quick-buy scope — routes the hover ⚡ overlay to this column's
    *  own amount (see useQuickBuyAmount). Undefined = legacy global amount. */
   quickBuyScope?: string;
@@ -40,7 +36,6 @@ export const TokenRow = memo(function TokenRow({
   solPrice,
   active,
   showMigrated,
-  rowIndex = 0,
   quickBuyScope,
   onClick,
 }: Props) {
@@ -179,7 +174,7 @@ export const TokenRow = memo(function TokenRow({
       </Tooltip>
 
       <div style={{ minWidth: 0, width: "100%", display: "flex", flexDirection: "column", justifyContent: "center", gap: 4, paddingLeft: 6 }}>
-        <TokenRowIdentity token={t} rowIndex={rowIndex} />
+        <TokenRowIdentity token={t} />
 
         {hasMeta && (
           <div style={{
@@ -261,48 +256,11 @@ export const TokenRow = memo(function TokenRow({
   );
 });
 
-function isProbablyShortenedSymbol(symbol?: string | null, name?: string | null) {
-  const s = symbol?.trim() ?? "";
-  const n = name?.trim() ?? "";
-  return Boolean(n) && (s.length <= 1 || /\.{2,}$/.test(s) || s.endsWith("…"));
-}
-
-function TokenRowIdentity({ token, rowIndex = 0 }: { token: TokenEvent; rowIndex?: number }) {
+function TokenRowIdentity({ token }: { token: TokenEvent }) {
   const [copied, copyText] = useCopy(1100);
-  const [meta, setMeta] = useState<{ symbol?: string; name?: string } | null>(null);
   const mint = token.mint_address;
-  const needsMeta = isProbablyShortenedSymbol(token.symbol, token.name) || !token.symbol?.trim();
-
-  useEffect(() => {
-    if (!mint || !needsMeta) {
-      setMeta(null);
-      return;
-    }
-
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    timer = setTimeout(() => {
-      fetchPublicMetadata(mint)
-        .then((next) => {
-          if (cancelled) return;
-          setMeta({ symbol: next.symbol?.trim(), name: next.name?.trim() });
-        })
-        .catch(() => {
-          if (!cancelled) setMeta(null);
-        });
-    }, streamSettledDelay() + rowIndex * 120);
-
-    return () => {
-      cancelled = true;
-      if (timer != null) clearTimeout(timer);
-    };
-  }, [mint, needsMeta, rowIndex]);
-
-  const symbol = (needsMeta && meta?.symbol ? meta.symbol : token.symbol?.trim()) ||
-    token.name?.trim() ||
-    shortAddr(mint, 4);
-  const name = token.name?.trim() || meta?.name?.trim() || "";
+  const name = token.name?.trim() || "";
+  const symbol = token.symbol?.trim() || name || shortAddr(mint, 4);
 
   const copy = (e: React.MouseEvent) => {
     e.stopPropagation();

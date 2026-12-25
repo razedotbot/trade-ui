@@ -9,22 +9,17 @@ import {
   asRecord,
   msToIso,
   num,
-  platformName,
   usdToNative,
   type Rec,
 } from "./mappers";
 import { nativeUsd, nativeUsdSync } from "./native";
-import type { BatchEnrichEntry } from "../lib/batchEnrichCoordinator";
 import type {
   TokenEvent,
   TokenHolding,
   Trade,
   Holder,
   TopTrader,
-  SearchResult,
-  WalletHoldingsResponse,
-  WalletSummaryResponse,
-  WalletSummaryItem,
+  WalletStats,
   WalletPnlHistoryPoint,
 } from "../types";
 
@@ -96,36 +91,39 @@ async function get<T>(
   return p;
 }
 
+/** `list` in slices of `size`: the most addresses a route takes in one call. */
+function slices<T>(list: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
 /** One wallet's position in a token, as `/tokens/{chain}/{token}/positions`
- *  answers it: USD at the time of each swap, the holding at today's price. */
-interface TokenPosition {
+ *  answers it: USD at the time of each swap, the holding at today's price;
+ *  null where the API could not measure. */
+export interface TokenPosition {
   wallet: string;
-  balance: number | null;
   valueUsd: number | null;
   boughtUsd: number | null;
   soldUsd: number | null;
-  realizedPnlUsd: number | null;
-  unrealizedPnlUsd: number | null;
   totalPnlUsd: number | null;
-  buys: number;
-  sells: number;
+  buys: number | null;
+  sells: number | null;
 }
 
-/** The positions of these wallets in `mint`: one read (no trade paging). */
-export async function fetchPositions(mint: string, wallets: string[], c: string = chain()): Promise<TokenPosition[]> {
-  if (!mint || wallets.length === 0) return [];
-  const { data } = await get<unknown>(tokenPath(mint, "/positions", c), { wallets: wallets.join(",") }, 0);
-  return rows(data).map((r) => ({
+/** The positions of these wallets in `mint`, one call per 10 wallets. `ttlMs`:
+ *  how old an answer already read may be. */
+export async function fetchPositions(mint: string, wallets: string[], c: string = chain(), ttlMs = 0): Promise<TokenPosition[]> {
+  const pages = await Promise.all(slices(wallets, 10).map((page) =>
+    get<unknown>(tokenPath(mint, "/positions", c), { wallets: page.join(",") }, ttlMs)));
+  return pages.flatMap(({ data }) => rows(data)).map((r) => ({
     wallet: String(r.wallet ?? ""),
-    balance: num(r.balance) ?? null,
     valueUsd: num(r.valueUsd) ?? null,
     boughtUsd: num(r.boughtUsd) ?? null,
     soldUsd: num(r.soldUsd) ?? null,
-    realizedPnlUsd: num(r.realizedPnlUsd) ?? null,
-    unrealizedPnlUsd: num(r.unrealizedPnlUsd) ?? null,
     totalPnlUsd: num(r.totalPnlUsd) ?? null,
-    buys: num(r.buys) ?? 0,
-    sells: num(r.sells) ?? 0,
+    buys: num(r.buys) ?? null,
+    sells: num(r.sells) ?? null,
   }));
 }
 
@@ -138,90 +136,22 @@ async function fetchTokenRaw(mint: string, c: string = chain()): Promise<Rec> {
   return data;
 }
 
-const BATCH_IDS = 50;
-
-export const fetchBatchTokenEnrich = async (mints: string[], _sparklineLimit = 0) => {
-  const c = chain();
-  const native = await nativeUsd(c).catch(() => 0);
-  const data: Record<string, BatchEnrichEntry> = {};
-  // The API leaves an id of another chain's family out of the answer.
-  const unique = [...new Set(mints.filter(Boolean))];
-  // One batch call per BATCH_IDS tokens (the API's maximum).
-  const slices: string[][] = [];
-  for (let i = 0; i < unique.length; i += BATCH_IDS) slices.push(unique.slice(i, i + BATCH_IDS));
-  const pages = await Promise.all(slices.map(async (slice) => {
-    try {
-      const res = await get<unknown>("/tokens", { ids: slice.map((m) => `${c}:${m}`).join(",") }, 10_000);
-      return { slice, list: rows(res.data) };
-    } catch {
-      return { slice, list: [] as Rec[] };
-    }
-  }));
-  for (const { slice, list } of pages) {
-    for (const row of list) {
-      const t = apiTokenToEvent(row, native);
-      if (!t.mint_address) continue;
-      // Batch rows answer lowercase EVM addresses; key by what was asked.
-      const asked = slice.find((m) => m.toLowerCase() === t.mint_address.toLowerCase()) ?? t.mint_address;
-      const entry: BatchEnrichEntry = {
-        name: t.name || undefined,
-        symbol: t.symbol || undefined,
-        priceChange: t.priceChange,
-        // USD and native kept apart: `volume_24h` is USD, `total_sol_volume`
-        // is SOL/ETH/BNB.
-        volume_24h: t.volume24h,
-        total_sol_volume: t.totalSolVolume,
-        trade_count: t.tradeCount,
-        holders: t.holders,
-        buy_count: t.buyCount,
-        sell_count: t.sellCount,
-        bundle_percentage: t.bundlePercentage,
-        sniper_percentage: t.sniperPercentage,
-        signer: t.signer,
-        // The launchpad only: without one, the batch read's `dex` is the
-        // pool's venue (on new BSC pairs even the pair's name), not a launchpad.
-        platform: platformName(asRecord(row.launchpad)?.name) || undefined,
-        creatorDeploys: t.creatorDeploys,
-        top10Percent: t.top10Percent,
-        devPercent: t.devPercent,
-        insidersPercent: t.insidersPercent,
-        freshWalletsPercent: t.freshWalletsPercent,
-        botsPercent: t.botsPercent,
-        buyTaxPercent: t.buyTaxPercent,
-        sellTaxPercent: t.sellTaxPercent,
-        honeypot: t.honeypot,
-        mintRenounced: t.mintRenounced,
-        freezeRenounced: t.freezeRenounced,
-        ownershipRenounced: t.ownershipRenounced,
-        twitter: t.twitter ?? undefined,
-        website: t.website ?? undefined,
-        telegram: t.telegram ?? undefined,
-        discord: t.discord ?? undefined,
-      };
-      data[asked] = entry;
-    }
-  }
-  return { success: true, data };
-};
-
 /**
- * Token images from the batch read, keyed by address (EVM lowercase): one
- * call per 50 tokens. A token the API leaves out, or has no image for, is
+ * Tokens by address, one `/tokens?ids=` read per 50, keyed by the address
+ * asked for (EVM rows answer in lowercase). A token the API does not know is
  * absent.
  */
-export async function fetchTokenImages(c: string, addresses: string[]): Promise<Record<string, string>> {
-  const unique = [...new Set(addresses.filter(Boolean))];
-  const out: Record<string, string> = {};
-  for (let i = 0; i < unique.length; i += BATCH_IDS) {
-    const slice = unique.slice(i, i + BATCH_IDS);
-    const res = await get<unknown>("/tokens", { ids: slice.map((m) => `${c}:${m}`).join(",") }, 10 * 60_000);
-    for (const row of rows(res.data)) {
-      const t = apiTokenToEvent(row, 0);
-      if (!t.mint_address || !t.image) continue;
-      const asked = slice.find((m) => m.toLowerCase() === t.mint_address.toLowerCase()) ?? t.mint_address;
-      out[c === "sol" ? asked : asked.toLowerCase()] = t.image;
+export async function fetchTokens(c: string, addresses: string[]): Promise<Record<string, TokenEvent>> {
+  const native = await nativeUsd(c).catch(() => 0);
+  const out: Record<string, TokenEvent> = {};
+  await Promise.all(slices([...new Set(addresses.filter(Boolean))], 50).map(async (page) => {
+    const { data } = await get<unknown>("/tokens", { ids: page.map((a) => `${c}:${a}`).join(",") }, 10_000);
+    for (const row of rows(data)) {
+      const t = apiTokenToEvent(row, native);
+      const asked = page.find((a) => a.toLowerCase() === t.mint_address.toLowerCase());
+      if (asked) out[asked] = t;
     }
-  }
+  }));
   return out;
 }
 
@@ -248,15 +178,17 @@ const finite = (v: number | null | undefined): number | undefined =>
  * Newest first, paged by the API's `next`. A time range is the API's window
  * (`from` inclusive, `to` exclusive, Unix ms; the UI's `toMs` is inclusive):
  * its cursor stays in the window, and the page that reaches `from` has no
- * `next`. The API has no oldest-first order: `sort` only re-orders.
+ * `next`. `wallet` keeps one wallet's trades. The API has no oldest-first
+ * order.
  */
 export const fetchTrades = async (
   mint: string,
-  limit = 50,
-  _sort: "asc" | "desc" = "desc",
-  cursor?: string | null,
-  timeRange?: TimeRange,
-  wallet?: string,
+  { limit = 50, cursor, timeRange, wallet }: {
+    limit?: number;
+    cursor?: string | null;
+    timeRange?: TimeRange | null;
+    wallet?: string | null;
+  } = {},
 ) => {
   const c = chain();
   const to = finite(timeRange?.toMs);
@@ -269,18 +201,8 @@ export const fetchTrades = async (
     to: cursor || to == null ? undefined : to + 1,
   });
   const trades = rows(data).map((r) => apiTradeToTrade(r, mint));
-  return { data: trades, nextCursor, hasMore: Boolean(nextCursor) };
+  return { data: trades, nextCursor };
 };
-
-/** One wallet's trades of one token, filtered by the API (`?wallet=`). */
-export const fetchTradesBySignerMint = async (
-  signer: string,
-  mint: string,
-  limit = 100,
-  cursor?: string | null,
-  sort: "asc" | "desc" = "desc",
-  timeRange?: TimeRange,
-) => fetchTrades(mint, limit, sort, cursor, timeRange, signer);
 
 // ── holders / traders ──────────────────────────────────────────────────────
 
@@ -314,65 +236,30 @@ export async function fetchRanking(interval: RankInterval, sort: RankSort, limit
   return rows(data).map((r) => apiTokenToEvent(r, native)).filter((t) => t.mint_address);
 }
 
-interface SearchOptions {
-  q?: string;
-  creator?: string;
-  limit?: number;
-  page?: number;
+/** The 100 tokens a wallet created with the most recent activity (the screener). */
+export async function fetchCreatedTokens(creator: string): Promise<TokenEvent[]> {
+  const c = chain();
+  const native = await nativeUsd(c).catch(() => 0);
+  const { data } = await get<unknown>("/screener", { chain: c, creator, minLiquidity: 0, limit: 100 }, 30_000);
+  return rows(data).map((r) => apiTokenToEvent(r, native)).filter((t) => t.mint_address);
 }
 
-function toSearchResult(row: Rec, native: number): SearchResult {
-  // `/search` spans every chain: a row's native prices are in its own coin.
-  const own = typeof row.chain === "string" ? nativeUsdSync(row.chain) : 0;
-  const t = apiTokenToEvent(row, own > 0 ? own : native);
-  return {
-    event: t,
-    mint: t.mint_address,
-    chain: t.chain,
-    symbol: t.symbol,
-    name: t.name,
-    platform: t.dex,
-    created_at: t.created_at || undefined,
-    image: t.image ?? null,
-    marketCap: t.marketCap,
-    lastPrice: t.lastPrice,
-  };
+/** The API's `/search`: a token by name, symbol or address, by a pool's
+ *  address (a Uniswap V4 or PancakeSwap Infinity pool id too), or the tokens a
+ *  wallet created, newest first. Rows of every chain, each priced in its own
+ *  coin. */
+export async function fetchSearch(q: string, limit = 20): Promise<TokenEvent[]> {
+  await nativeUsd().catch(() => 0);
+  const { data } = await get<unknown>("/search", { q, limit }, 5_000);
+  return rows(data).map((r) => apiTokenToEvent(r, nativeUsdSync(String(r.chain)))).filter((t) => t.mint_address);
 }
 
-/** Tokens a wallet created, most recent activity first (the screener). */
-async function fetchCreatedTokens(creator: string, limit: number, extra: Params = {}): Promise<Rec[]> {
-  const { data } = await get<unknown>("/screener", {
-    chain: chain(),
-    creator,
-    minLiquidity: 0,
-    limit: Math.min(100, limit),
-    ...extra,
-  }, 30_000);
-  return rows(data);
-}
-
-/** The API's `/search`: name, symbol, address, a pool's address, or a
- *  wallet's created tokens (newest first). */
-export function fetchSearch(opts: SearchOptions): Promise<{ data: SearchResult[] }>;
-export function fetchSearch(q: string, limit?: number): Promise<{ data: SearchResult[] }>;
-export async function fetchSearch(
-  arg: string | SearchOptions,
-  limit = 20,
-): Promise<{ data: SearchResult[] }> {
-  const native = await nativeUsd(chain()).catch(() => 0);
-  const lim = typeof arg === "string" ? limit : (arg.limit ?? 20);
-  const q = typeof arg === "string" ? arg : (arg.q || arg.creator || "");
-  if (!q.trim()) return { data: [] };
-  const { data } = await get<unknown>("/search", { q: q.trim(), limit: Math.min(50, lim) }, 5_000);
-  return { data: rows(data).map((r) => toSearchResult(r, native)).filter((r) => r.mint) };
-}
-
-export const fetchTokenInfo = async (mint: string) => {
+export const fetchTokenInfo = async (mint: string): Promise<TokenEvent> => {
   const c = chain();
   const [data, native] = await Promise.all([fetchTokenRaw(mint, c), nativeUsd(c).catch(() => 0)]);
   const token = apiTokenToEvent(data, native);
   if (!token.mint_address) token.mint_address = mint;
-  return { success: true, data: token };
+  return token;
 };
 
 /** The supply `/tokens` prices the market cap over; null when not known. */
@@ -384,44 +271,25 @@ export const fetchTokenSupply = async (mint: string, c: string = chain()) => {
 
 // ── wallets ────────────────────────────────────────────────────────────────
 
-type WalletPeriod = "1d" | "7d" | "30d" | "1y";
-
-async function fetchWalletStats(address: string, period: WalletPeriod = "30d"): Promise<Rec> {
-  const { data } = await get<Rec>(walletPath(address), { period }, 30_000);
-  return data;
-}
-
 /** A wallet's tokens (identity, decimals, value, liquidity per row) and its
- *  coin (`native`), one `/holdings` read. */
-export const fetchWalletHoldings = async (address: string): Promise<WalletHoldingsResponse> => {
-  const holdings = await get<unknown>(walletPath(address, "/holdings"), { limit: 100 }, 10_000);
-  const data: TokenHolding[] = rows(holdings.data).flatMap((r) => {
+ *  coin, one `/holdings` read. */
+export const fetchWalletHoldings = async (address: string): Promise<{ holdings: TokenHolding[]; native: number | null }> => {
+  const { data, native } = await get<unknown>(walletPath(address, "/holdings"), { limit: 100 }, 10_000);
+  const holdings = rows(data).flatMap((r): TokenHolding[] => {
     const mint = typeof r.token === "string" ? r.token : "";
     if (!mint) return [];
-    const amount = num(r.amount) ?? 0;
     return [{
       mint,
-      amount,
+      amount: num(r.amount) ?? 0,
       decimals: num(r.decimals) ?? 0,
       usdValue: num(r.valueUsd),
       liquidityUsd: num(r.liquidityUsd) ?? null,
       symbol: typeof r.symbol === "string" ? r.symbol : undefined,
       name: typeof r.name === "string" ? r.name : undefined,
       image: imageSrc(typeof r.image === "string" ? r.image : null),
-      hasBalance: amount > 0,
     }];
   });
-  return {
-    success: true,
-    ownerAddress: address,
-    data,
-    count: data.length,
-    summary: {
-      totalSolBalance: num(asRecord(holdings.native)?.amount),
-      tokensWithBalance: data.length,
-      totalTokens: data.length,
-    },
-  };
+  return { holdings, native: num(asRecord(native)?.amount) ?? null };
 };
 
 export type WalletTradeRow = Trade & {
@@ -450,59 +318,29 @@ export const fetchWalletTrades = async (address: string, limit = 50, cursor?: st
   };
 };
 
-/** The API's wallet stats; what it did not measure stays null (shown "—"). */
-function statsToSummary(address: string, s: Rec, native: number): WalletSummaryItem {
+/** A wallet's last 30 days; what the API did not measure is null (shown "—"). */
+export const fetchWalletStats = async (address: string): Promise<WalletStats> => {
+  const [{ data: s }, native] = await Promise.all([
+    get<Rec>(walletPath(address), { period: "30d" }, 30_000),
+    nativeUsd(chain()).catch(() => 0),
+  ]);
   const trades = num(s.trades) ?? null;
-  const volume = num(s.volumeUsd) ?? null;
-  const volumeSol = usdToNative(volume, native) ?? null;
-  const realized = num(s.realizedPnlUsd) ?? null;
-  const winRate = num(s.winRatePercent);
+  const volumeUsd = num(s.volumeUsd) ?? null;
+  const volumeNative = usdToNative(volumeUsd, native) ?? null;
   return {
-    address,
-    totalTrades: trades,
-    totalBuys: num(s.buys) ?? null,
-    totalSells: num(s.sells) ?? null,
-    totalVolumeSol: volumeSol,
-    totalVolumeUsd: volume,
-    avgTradeSizeSol: trades && volumeSol != null ? volumeSol / trades : null,
-    avgTradeSizeUsd: trades && volume != null ? volume / trades : null,
-    realizedPnlSol: usdToNative(realized, native) ?? null,
-    realizedPnlUsd: realized,
-    realizedPnlPct: num(s.realizedPnlPercent) ?? null,
-    uniqueTokensTraded: num(s.tokensTraded) ?? null,
-    // The UI reads a 0–1 ratio.
-    winRate: winRate != null ? winRate / 100 : null,
-    lastTradeAt: msToIso(s.lastTradeAt) ?? null,
+    trades,
+    buys: num(s.buys) ?? null,
+    sells: num(s.sells) ?? null,
+    volumeUsd,
+    volumeNative,
+    avgTradeNative: trades && volumeNative != null ? volumeNative / trades : null,
+    realizedPnlUsd: num(s.realizedPnlUsd) ?? null,
+    realizedPnlNative: usdToNative(s.realizedPnlUsd, native) ?? null,
+    realizedPnlPercent: num(s.realizedPnlPercent) ?? null,
+    winRatePercent: num(s.winRatePercent) ?? null,
+    tokensTraded: num(s.tokensTraded) ?? null,
+    lastTradeAt: num(s.lastTradeAt) ?? null,
   };
-}
-
-function periodFor(fromSec?: number, toSec?: number): WalletPeriod {
-  if (!fromSec) return "30d";
-  const days = ((toSec ?? Date.now() / 1000) - fromSec) / 86_400;
-  if (days <= 1.01) return "1d";
-  if (days <= 7.01) return "7d";
-  if (days <= 30.01) return "30d";
-  return "1y";
-}
-
-export const fetchWalletSummary = async (
-  addresses: string[],
-  options: { from?: number; to?: number } = {},
-) => {
-  const native = await nativeUsd(chain()).catch(() => 0);
-  const period = periodFor(options.from, options.to);
-  const items: WalletSummaryItem[] = [];
-  await Promise.all(addresses.map(async (address) => {
-    try {
-      items.push(statsToSummary(address, await fetchWalletStats(address, period), native));
-    } catch { /* skip */ }
-  }));
-  return {
-    success: true,
-    data: items,
-    count: items.length,
-    solPriceUsd: native,
-  } satisfies WalletSummaryResponse;
 };
 
 /** The API's history: 30 days hourly, 365 days daily (a range starting
@@ -539,35 +377,6 @@ export const fetchWalletPnlHistory = async (
     const usd = num(p.realizedPnlUsd) ?? 0;
     return [{ bucket, realizedPnlUsd: usd, realizedPnlNative: usdToNative(usd, native) ?? 0 }];
   });
-};
-
-interface SignerCountsResponse {
-  success: boolean;
-  data: {
-    signer: string;
-    deployCount: number;
-    migrationCount: number;
-    totalCount: number;
-    deployTokens?: string[];
-    migrationTokens?: string[];
-  };
-  timestamp?: string;
-}
-
-export const fetchSignerCounts = async (signer: string, _withTokens = false) => {
-  const list = await fetchCreatedTokens(signer, 100);
-  const migrated = list.filter((r) => asRecord(r.launchpad)?.graduated === true);
-  return {
-    success: true,
-    data: {
-      signer,
-      deployCount: list.length,
-      migrationCount: migrated.length,
-      totalCount: list.length,
-      deployTokens: list.map((r) => String(r.address ?? "")),
-      migrationTokens: migrated.map((r) => String(r.address ?? "")),
-    },
-  } satisfies SignerCountsResponse;
 };
 
 // ── candles ────────────────────────────────────────────────────────────────

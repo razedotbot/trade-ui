@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { fetchPositions } from "../api/client";
+import { fetchPositions, type TokenPosition } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { useChain } from "../contexts/ChainContext";
+import { addressKey } from "../lib/address";
 import { useUserWallets } from "./useUserWallets";
 
 /** The vault's position in one token, in USD as the API measures it: bought
@@ -16,6 +17,8 @@ export interface TokenPnlData {
   loading: boolean;
 }
 
+const UNKNOWN: TokenPnlData = { bought: null, sold: null, holding: null, pnl: null, loading: false };
+
 /** Wait after a swap or balance change before reading again (several frames
  *  of one transaction make one read). */
 const REREAD_MS = 1_500;
@@ -23,56 +26,65 @@ const REREAD_MS = 1_500;
 const sum = (xs: Array<number | null>): number | null =>
   xs.some((x) => x != null) ? xs.reduce<number>((a, x) => a + (x ?? 0), 0) : null;
 
-/** Per-token PnL on the trading panel: one `/tokens/{chain}/{token}/positions`
- *  read for every wallet of the vault on this chain (not only the active
- *  ones), read again when the wallet channel reports a swap or a balance
- *  change of this token. */
+/** Per-token PnL on the trading panel: the positions of every wallet of the
+ *  vault on this chain (not only the active ones). When the wallet channel
+ *  reports a swap or a balance change of this token, the wallets it moved are
+ *  read again. */
 export function useTokenPnl(mint: string): TokenPnlData {
   const { chainId } = useChain();
   const { wallets } = useUserWallets();
-  const addresses = useMemo(() => wallets.map((w) => w.pubkey), [wallets]);
-  const key = addresses.join(",");
-  const [data, setData] = useState<TokenPnlData>({ bought: null, sold: null, holding: null, pnl: null, loading: false });
+  const all = useMemo(() => wallets.map((w) => addressKey(w.pubkey)).join(","), [wallets]);
+  const [data, setData] = useState<TokenPnlData>(UNKNOWN);
 
   useEffect(() => {
-    if (!mint || addresses.length === 0) {
-      setData({ bought: null, sold: null, holding: null, pnl: null, loading: false });
+    if (!mint || !all) {
+      setData(UNKNOWN);
       return;
     }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const read = () => {
-      fetchPositions(mint, addresses, chainId)
+    const positions = new Map<string, TokenPosition>();
+    const moved = new Set<string>();
+    const read = (addresses: string[], ttlMs = 0) => {
+      fetchPositions(mint, addresses, chainId, ttlMs)
         .then((rows) => {
           if (cancelled) return;
+          for (const r of rows) positions.set(addressKey(r.wallet), r);
+          const held = [...positions.values()];
           setData({
-            bought: sum(rows.map((r) => r.boughtUsd)),
-            sold: sum(rows.map((r) => r.soldUsd)),
-            holding: sum(rows.map((r) => r.valueUsd)),
-            pnl: sum(rows.map((r) => r.totalPnlUsd)),
+            bought: sum(held.map((r) => r.boughtUsd)),
+            sold: sum(held.map((r) => r.soldUsd)),
+            holding: sum(held.map((r) => r.valueUsd)),
+            pnl: sum(held.map((r) => r.totalPnlUsd)),
             loading: false,
           });
         })
         .catch(() => { if (!cancelled) setData((d) => ({ ...d, loading: false })); });
     };
     setData((d) => ({ ...d, loading: true }));
-    read();
+    // The first answer may be the one the chart marks asked for (useTraders).
+    read(all.split(","), 10_000);
 
-    const mine = mint.toLowerCase();
-    const soon = () => {
+    const mine = addressKey(mint);
+    const soon = (wallet: unknown) => {
+      moved.add(addressKey(String(wallet)));
       if (timer) clearTimeout(timer);
-      timer = setTimeout(read, REREAD_MS);
+      timer = setTimeout(() => {
+        const addresses = all.split(",").filter((a) => moved.has(a));
+        moved.clear();
+        if (addresses.length) read(addresses);
+      }, REREAD_MS);
     };
-    // The wallet channel (held by the wallets provider): a swap or a balance
-    // change of this token in one of the vault's wallets.
+    // The wallet channel is held by the wallets provider (and by the tracker,
+    // for wallets that are not ours).
     const ws = RazeWebSocket.getInstance();
     const offTrade = ws.on("wallet_trade", (msg) => {
       const t = msg.trade as { tokenMint?: string } | undefined;
-      if (t && String(t.tokenMint ?? "").toLowerCase() === mine) soon();
+      if (t && addressKey(t.tokenMint ?? "") === mine) soon(msg.wallet);
     });
     const offBalance = ws.on("wallet_balance", (msg) => {
       const row = msg.row as { token?: string } | undefined;
-      if (msg.kind === "balance" && String(row?.token ?? "").toLowerCase() === mine) soon();
+      if (msg.kind === "balance" && addressKey(row?.token ?? "") === mine) soon(msg.wallet);
     });
     return () => {
       cancelled = true;
@@ -80,9 +92,7 @@ export function useTokenPnl(mint: string): TokenPnlData {
       offTrade();
       offBalance();
     };
-    // `key` stands for the address list.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mint, key, chainId]);
+  }, [mint, all, chainId]);
 
   return data;
 }

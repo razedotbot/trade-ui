@@ -10,7 +10,8 @@
  * renders at once, from the browser's cache, with no lookup first.
  */
 import { useEffect, useMemo, useState } from "react";
-import { fetchTokenImages } from "../api/client";
+import { fetchTokens } from "../api/client";
+import { isEvmAddress, isSolAddress } from "../lib/address";
 import type { ChainId } from "../lib/chains";
 import { preloadTokenImage } from "../lib/tokenImages";
 
@@ -59,7 +60,7 @@ function resolve(chain: ChainId, address: string | null | undefined): string | n
   if (!address) return null;
   const a = address === "native" ? WRAPPED_NATIVE[chain] : address;
   if (!a) return null;
-  return chain === "sol" ? (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a) ? a : null) : (/^0x[0-9a-fA-F]{40}$/.test(a) ? a : null);
+  return (chain === "sol" ? isSolAddress(a) : isEvmAddress(a)) ? a : null;
 }
 
 /** The logo of `address` on `chain` if already known (`native` for the coin). */
@@ -80,10 +81,10 @@ export function prefetchTokenImages(chain: ChainId, addresses: Array<string | nu
   const missing = wanted.filter((a) => !known.has(keyOf(chain, a)) && !pending.has(keyOf(chain, a)));
   const waits = wanted.map((a) => pending.get(keyOf(chain, a))).filter((p): p is Promise<void> => Boolean(p));
   if (missing.length) {
-    const p = fetchTokenImages(chain, missing).then(
+    const p = fetchTokens(chain, missing).then(
       (found) => {
         for (const a of missing) {
-          const url = found[chain === "sol" ? a : a.toLowerCase()] ?? null;
+          const url = found[a]?.image ?? null;
           known.set(keyOf(chain, a), url);
           preloadTokenImage(url);
         }

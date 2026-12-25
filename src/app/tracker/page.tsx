@@ -23,6 +23,7 @@ import { fmtUsd, shortAddr } from "../../lib/format";
 import { formatAge, useLiveAge } from "../../lib/ageRegistry";
 import { tokenHref } from "../../lib/tokenHref";
 import { trackedApi, type TrackedWallet } from "../../lib/automation/client";
+import { addressKey, isEvmAddress, isSolAddress } from "../../lib/address";
 import s from "../../components/automation/automation.module.css";
 
 /** Wallet × chain subscriptions the tracker may hold on the browser's socket
@@ -30,8 +31,6 @@ import s from "../../components/automation/automation.module.css";
 const MAX_SUBS = 60;
 const MAX_ROWS = 600;
 const EVM_CHAINS = CHAIN_LIST.filter((c) => c.family === "evm").map((c) => c.id);
-const SOL_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 
 /** What one click buys, in each chain's coin; editable above the feed. */
 const DEFAULT_BUY: Record<ChainId, string> = {
@@ -54,7 +53,7 @@ interface Row {
   signature: string;
 }
 
-const sameWallet = (a: string, b: string) => (EVM_RE.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
+const sameWallet = (a: string, b: string) => addressKey(a) === addressKey(b);
 
 function toRow(chain: ChainId, wallet: string, t: Record<string, unknown>): Row | null {
   const token = String(t.tokenMint ?? "");
@@ -174,7 +173,7 @@ export default function TrackerPage() {
   const [address, setAddress] = useState("");
   const [newLabel, setNewLabel] = useState("");
   const [newChains, setNewChains] = useState<ChainId[]>([]);
-  const addrFamily = SOL_RE.test(address.trim()) ? "sol" : EVM_RE.test(address.trim()) ? "evm" : null;
+  const addrFamily = isSolAddress(address.trim()) ? "sol" : isEvmAddress(address.trim()) ? "evm" : null;
 
   const reload = useCallback((msg?: string) => {
     if (msg) setError(msg);

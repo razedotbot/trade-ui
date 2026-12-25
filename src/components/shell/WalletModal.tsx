@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { tokenHref } from "../../lib/tokenHref";
 import { useCopy } from "../../lib/clipboard";
 import { explorerAccountUrl, explorerName } from "../../lib/chains";
@@ -8,16 +8,18 @@ import { Modal, Icon, Change, SolAmount, TokenIdentity, Tooltip } from "../atoms
 import { WalletTrades } from "../WalletTrades";
 import { useApp } from "../../contexts/AppContext";
 import { useSolPrice } from "../../hooks/useSolPrice";
-import { useWalletHoldings } from "../../hooks/useWalletHoldings";
-import { useWalletSummaryBatch } from "../../hooks/useWalletSummaryBatch";
+import { useRead } from "../../hooks/useRead";
 import { fmtNum, fmtPct, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
 import { formatAge } from "../../lib/ageRegistry";
 import { useWalletLabel } from "../../hooks/useWalletLabels";
-import { fetchSignerCounts } from "../../api/client";
+import { fetchCreatedTokens, fetchWalletHoldings, fetchWalletStats } from "../../api/client";
 import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
 import { fluidColsFit } from "../../lib/responsive";
+import type { TokenHolding, WalletStats } from "../../types";
 
+/** The window of the stats the API is asked for. */
 const WINDOW_DAYS = 30;
+const NO_HOLDINGS: TokenHolding[] = [];
 
 type SpotTab = "holdings" | "activity" | "deployed";
 
@@ -85,54 +87,26 @@ function SpotView({
   onTabChange: (t: SpotTab) => void;
   onTokenClick: (mint: string) => void;
 }) {
-  // fetchWalletSummary takes unix seconds (it picks the API's 30d period).
-  const window = useMemo(() => {
-    const now = Math.floor(Date.now() / 1000);
-    return { from: now - WINDOW_DAYS * 86_400, to: now };
-  }, []);
+  const { data: stats, loading: statsLoading } = useRead(address, fetchWalletStats);
+  const { data: held, error: heldError, loading: heldLoading } = useRead(address, fetchWalletHoldings);
 
-  const addressList = useMemo(() => (address ? [address] : []), [address]);
-  const { summaries, loading: statsLoading } = useWalletSummaryBatch(addressList, window);
-  const stats = summaries[0] ?? null;
-
-  const { holdings, summary: holdingsSummary, loading: holdingsLoading } = useWalletHoldings(address);
-
-  const nativeSol = holdingsSummary?.totalSolBalance ?? 0;
-  const tokensUsd = useMemo(() => {
-    let v = 0;
-    for (const h of holdings) {
-      if (h.isNative) continue;
-      if (typeof h.usdValue === "number") v += h.usdValue;
-    }
-    return v;
-  }, [holdings]);
-  const nativeUsd = solPrice > 0 ? nativeSol * solPrice : 0;
-  const totalValueUsd = nativeUsd + tokensUsd;
-
-  const lastTradeAt = stats?.lastTradeAt ? Date.parse(stats.lastTradeAt) : 0;
+  const native = held?.native ?? null;
+  const holdings = held?.holdings ?? NO_HOLDINGS;
+  const totalValueUsd = holdings.reduce((sum, h) => sum + (h.usdValue ?? 0), (native ?? 0) * solPrice);
 
   return (
     <>
       <StatsRow
-        loading={statsLoading || holdingsLoading}
-        nativeSol={nativeSol}
-        totalValueUsd={totalValueUsd}
-        holdingsCount={holdings.filter((h) => !h.isNative && (h.usdValue ?? 0) > 0).length}
-        pnlSol={stats?.realizedPnlSol ?? null}
-        pnlUsd={stats?.realizedPnlUsd ?? null}
-        pnlPct={stats?.realizedPnlPct ?? null}
-        volumeSol={stats?.totalVolumeSol ?? null}
-        volumeUsd={stats?.totalVolumeUsd ?? null}
-        tradeCount={stats?.totalTrades ?? null}
-        buys={stats?.totalBuys ?? null}
-        sells={stats?.totalSells ?? null}
-        winRate={stats?.winRate ?? null}
-        uniqueTokens={stats?.uniqueTokensTraded ?? null}
+        loading={statsLoading || heldLoading}
+        native={native}
+        totalValueUsd={held ? totalValueUsd : null}
+        holdingsCount={holdings.filter((h) => (h.usdValue ?? 0) > 0).length}
+        stats={stats}
       />
 
       <MetaStrip
-        avgSol={stats?.avgTradeSizeSol ?? 0}
-        lastMs={lastTradeAt}
+        avgSol={stats?.avgTradeNative ?? 0}
+        lastMs={stats?.lastTradeAt ?? 0}
       />
 
       <SpotTabs tab={tab} onChange={onTabChange} />
@@ -140,7 +114,8 @@ function SpotView({
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {tab === "holdings" && (
           <HoldingsList
-            loading={holdingsLoading}
+            loading={heldLoading}
+            error={heldError}
             holdings={holdings}
             solPrice={solPrice}
             onTokenClick={onTokenClick}
@@ -166,65 +141,11 @@ function DeployedList({
   address: string | null;
   onTokenClick: (mint: string) => void;
 }) {
-  const [loading, setLoading] = useState(false);
-  const [deployTokens, setDeployTokens] = useState<string[]>([]);
-  const [migrationSet, setMigrationSet] = useState<Set<string>>(new Set());
+  const { data, error, loading } = useRead(address, fetchCreatedTokens);
+  if (loading) return <ListSkeleton />;
+  if (error || !data?.length) return <ListNote>{error ?? "No tokens deployed by this wallet."}</ListNote>;
 
-  useEffect(() => {
-    if (!address) {
-      setDeployTokens([]);
-      setMigrationSet(new Set());
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    fetchSignerCounts(address, true)
-      .then((r) => {
-        if (cancelled) return;
-        const d = r?.data;
-        // The signer-counts endpoint doesn't dedupe — a wallet that
-        // re-deploys the same mint (or whose deploy lands twice in the
-        // ClickHouse ReplacingMergeTree before merge) shows the mint more
-        // than once. Strip duplicates so the React rows stay keyed.
-        const deploys = Array.isArray(d?.deployTokens) ? [...new Set(d.deployTokens)] : [];
-        const migrations = Array.isArray(d?.migrationTokens) ? d.migrationTokens : [];
-        setDeployTokens(deploys);
-        setMigrationSet(new Set(migrations));
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setDeployTokens([]);
-        setMigrationSet(new Set());
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [address]);
-
-  if (loading) {
-    return (
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 6 }}>
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="skeleton" style={{ height: 36, borderRadius: 4 }} />
-        ))}
-      </div>
-    );
-  }
-
-  if (deployTokens.length === 0) {
-    return (
-      <div style={{
-        padding: 32, textAlign: "center",
-        color: "var(--paper-4)", fontSize: 11,
-        fontFamily: "var(--font-mono)",
-      }}>
-        No tokens deployed by this wallet.
-      </div>
-    );
-  }
-
-  const migratedCount = deployTokens.filter((m) => migrationSet.has(m)).length;
+  const migrated = data.filter((t) => t.graduated).length;
 
   return (
     <div style={{ flex: 1, overflow: "auto" }}>
@@ -234,8 +155,8 @@ function DeployedList({
         background: "var(--ink-1)",
         display: "flex", gap: 14, alignItems: "center",
       }}>
-        <MetaPair k="Deployed" v={fmtNum(deployTokens.length)} />
-        <MetaPair k="Migrated" v={`${fmtNum(migratedCount)} (${deployTokens.length > 0 ? Math.round((migratedCount / deployTokens.length) * 100) : 0}%)`} />
+        <MetaPair k="Deployed" v={fmtNum(data.length)} />
+        <MetaPair k="Migrated" v={`${fmtNum(migrated)} (${Math.round((migrated / data.length) * 100)}%)`} />
       </div>
       <table className="table-cards" style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
         <thead>
@@ -249,46 +170,47 @@ function DeployedList({
           </tr>
         </thead>
         <tbody>
-          {deployTokens.map((mint, i) => {
-            const migrated = migrationSet.has(mint);
-            return (
-              <tr
-                key={mint || i}
-                style={{ cursor: "pointer", borderBottom: "1px dashed var(--line-soft)" }}
-                onClick={() => onTokenClick(mint)}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ink-2)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
-              >
-                <Td label="Token">
-                  <TokenIdentity
-                    mint={mint}
-                    showImage
-                    compact
-                    size="xs"
-                    onOpen={onTokenClick}
-                    chartToken={{ mint_address: mint, name: "", symbol: "", dex: "", created_at: "" }}
-                  />
-                </Td>
-                <Td align="right" label="Status">
-                  <span
-                    className="mono"
-                    style={{
-                      fontSize: 9,
-                      letterSpacing: "0.08em",
-                      textTransform: "uppercase",
-                      padding: "2px 6px",
-                      borderRadius: 3,
-                      border: "1px solid var(--line-soft)",
-                      color: migrated ? "var(--accent)" : "var(--paper-4)",
-                      background: "rgba(255,255,255,0.04)",
-                    }}
-                  >
-                    {migrated ? "Migrated" : "Deployed"}
-                  </span>
-                </Td>
-              </tr>
-            );
-          })}
+          {data.map((t) => (
+            <tr
+              key={t.mint_address}
+              style={{ cursor: "pointer", borderBottom: "1px dashed var(--line-soft)" }}
+              onClick={() => onTokenClick(t.mint_address)}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ink-2)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              <Td label="Token">
+                <TokenIdentity
+                  mint={t.mint_address}
+                  symbol={t.symbol}
+                  name={t.name}
+                  image={t.image}
+                  lookup={false}
+                  showImage
+                  compact
+                  size="xs"
+                  onOpen={onTokenClick}
+                  chart
+                />
+              </Td>
+              <Td align="right" label="Status">
+                <span
+                  className="mono"
+                  style={{
+                    fontSize: 9,
+                    letterSpacing: "0.08em",
+                    textTransform: "uppercase",
+                    padding: "2px 6px",
+                    borderRadius: 3,
+                    border: "1px solid var(--line-soft)",
+                    color: t.graduated ? "var(--accent)" : "var(--paper-4)",
+                    background: "rgba(255,255,255,0.04)",
+                  }}
+                >
+                  {t.graduated ? "Migrated" : "Deployed"}
+                </span>
+              </Td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -308,7 +230,7 @@ function Header({
   onCopy: () => void;
   onClose: () => void;
 }) {
-  const labelInfo = useWalletLabel(address);
+  const label = useWalletLabel(address);
   return (
     <div style={{
       padding: "14px 18px",
@@ -327,9 +249,9 @@ function Header({
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0, flex: 1 }}>
         <span className="eyebrow">
-          {labelInfo ? "Wallet · Yours" : "Wallet"}
+          {label ? "Wallet · Yours" : "Wallet"}
         </span>
-        {labelInfo && (
+        {label && (
           <span
             className="ellipsis"
             style={{
@@ -349,15 +271,15 @@ function Header({
                 flexShrink: 0,
               }}
             />
-            {labelInfo.label}
+            {label}
           </span>
         )}
         <Tooltip content={address ?? null} mono>
           <span
             className="mono ellipsis"
             style={{
-              fontSize: labelInfo ? 11 : 13,
-              color: labelInfo ? "var(--paper-3)" : "var(--paper)",
+              fontSize: label ? 11 : 13,
+              color: label ? "var(--paper-3)" : "var(--paper)",
               letterSpacing: "0.02em",
             }}
           >
@@ -447,40 +369,28 @@ function PillAction({
 
 function StatsRow({
   loading,
-  nativeSol,
+  native,
   totalValueUsd,
   holdingsCount,
-  pnlSol,
-  pnlUsd,
-  pnlPct,
-  volumeSol,
-  volumeUsd,
-  tradeCount,
-  buys,
-  sells,
-  winRate,
-  uniqueTokens,
+  stats,
 }: {
   loading: boolean;
-  nativeSol: number;
-  totalValueUsd: number;
+  native: number | null;
+  totalValueUsd: number | null;
   holdingsCount: number;
-  pnlSol: number | null;
-  pnlUsd: number | null;
-  pnlPct: number | null | undefined;
-  volumeSol: number | null;
-  volumeUsd: number | null;
-  tradeCount: number | null;
-  buys: number | null;
-  sells: number | null;
-  winRate: number | null;
-  uniqueTokens: number | null;
+  stats: WalletStats | null;
 }) {
   const isPhone = useIsPhone();
   // Null: the API measured nothing for the period ("—", never a made-up 0).
-  const pnlColor =
-    pnlSol == null ? "var(--paper-3)" :
-    pnlSol > 0 ? "var(--accent)" : pnlSol < 0 ? "var(--sell)" : "var(--paper-3)";
+  const pnl = stats?.realizedPnlNative ?? null;
+  const pnlUsd = stats?.realizedPnlUsd ?? null;
+  const pnlPct = stats?.realizedPnlPercent ?? null;
+  const volume = stats?.volumeNative ?? null;
+  const trades = stats?.trades ?? null;
+  const buys = stats?.buys ?? 0;
+  const sells = stats?.sells ?? 0;
+  const winRate = stats?.winRatePercent ?? null;
+  const pnlColor = !pnl ? "var(--paper-3)" : pnl > 0 ? "var(--accent)" : "var(--sell)";
 
   return (
     <div style={{
@@ -493,18 +403,18 @@ function StatsRow({
     }}>
       <StatCard
         label="Balance"
-        primary={<SolAmount>{fmtSol(nativeSol, nativeSol < 10 ? 3 : 2)}</SolAmount>}
-        sub={`Portfolio ${fmtUsd(totalValueUsd)}`}
+        primary={native == null ? "—" : <SolAmount>{fmtSol(native, native < 10 ? 3 : 2)}</SolAmount>}
+        sub={totalValueUsd == null ? undefined : `Portfolio ${fmtUsd(totalValueUsd)}`}
         hint={holdingsCount > 0 ? `${holdingsCount} token${holdingsCount === 1 ? "" : "s"}` : undefined}
         loading={loading}
       />
       <StatCard
         label={`Realized PnL · ${WINDOW_DAYS}d`}
-        primary={pnlSol == null ? "—" : (
+        primary={pnl == null ? "—" : (
           <span style={{ color: pnlColor }}>
             <SolAmount>
-              {pnlSol > 0 ? "+" : ""}
-              {fmtSol(pnlSol, Math.abs(pnlSol) < 10 ? 3 : 2)}
+              {pnl > 0 ? "+" : ""}
+              {fmtSol(pnl, Math.abs(pnl) < 10 ? 3 : 2)}
             </SolAmount>
           </span>
         )}
@@ -519,17 +429,16 @@ function StatsRow({
       />
       <StatCard
         label={`Volume · ${WINDOW_DAYS}d`}
-        primary={volumeSol == null ? "—" : <SolAmount>{fmtSol(volumeSol, volumeSol < 10 ? 2 : 1)}</SolAmount>}
-        sub={volumeUsd == null ? undefined : fmtUsd(volumeUsd)}
-        hint={`${fmtNum(tradeCount)} trades`}
+        primary={volume == null ? "—" : <SolAmount>{fmtSol(volume, volume < 10 ? 2 : 1)}</SolAmount>}
+        sub={stats?.volumeUsd == null ? undefined : fmtUsd(stats.volumeUsd)}
+        hint={trades == null ? undefined : `${fmtNum(trades)} trades`}
         loading={loading}
       />
       <StatCard
         label={`Win rate · ${WINDOW_DAYS}d`}
-        primary={winRate == null ? "—" : `${Math.round(winRate * 100)}%`}
-        // Show what the API measured, no made-up 0s.
-        sub={`${uniqueTokens ?? "—"} tokens`}
-        hint={buys != null && sells != null && buys + sells > 0 ? (
+        primary={winRate == null ? "—" : `${Math.round(winRate)}%`}
+        sub={`${stats?.tokensTraded ?? "—"} tokens`}
+        hint={buys + sells > 0 ? (
           <span>
             <span style={{ color: "var(--accent)" }}>{fmtNum(buys)}B</span>
             <span style={{ color: "var(--paper-4)" }}> · </span>
@@ -681,61 +590,27 @@ function SpotTabs({ tab, onChange }: { tab: SpotTab; onChange: (t: SpotTab) => v
 
 function HoldingsList({
   loading,
+  error,
   holdings,
   solPrice,
   onTokenClick,
 }: {
   loading: boolean;
-  holdings: ReturnType<typeof useWalletHoldings>["holdings"];
+  error: string | null;
+  holdings: TokenHolding[];
   solPrice: number;
   onTokenClick: (mint: string) => void;
 }) {
-  const rows = useMemo(() => {
-    // Holdings can include the same mint twice when an account holds the
-    // token across multiple ATAs / wrapped variants — fold duplicates so
-    // the row keys (and the displayed totals) stay unique.
-    const byMint = new Map<string, (typeof holdings)[number]>();
-    let nextEmptyIdx = 0;
-    for (const h of holdings) {
-      if (h.isNative) continue;
-      if ((h.usdValue ?? 0) <= 0 && (h.amount ?? 0) <= 0) continue;
-      const key = h.mint || `__no-mint-${nextEmptyIdx++}`;
-      const existing = byMint.get(key);
-      if (!existing) {
-        byMint.set(key, { ...h });
-      } else {
-        existing.amount = (existing.amount ?? 0) + (h.amount ?? 0);
-        existing.usdValue = (existing.usdValue ?? 0) + (h.usdValue ?? 0);
-      }
-    }
-    return [...byMint.values()].sort(
-      (a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0),
-    );
-  }, [holdings]);
-
+  const rows = useMemo(
+    () => holdings
+      .filter((h) => (h.usdValue ?? 0) > 0 || h.amount > 0)
+      .sort((a, b) => (b.usdValue ?? 0) - (a.usdValue ?? 0)),
+    [holdings],
+  );
   const totalUsd = rows.reduce((s, h) => s + (h.usdValue ?? 0), 0);
 
-  if (loading) {
-    return (
-      <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 6 }}>
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="skeleton" style={{ height: 36, borderRadius: 4 }} />
-        ))}
-      </div>
-    );
-  }
-
-  if (rows.length === 0) {
-    return (
-      <div style={{
-        padding: 32, textAlign: "center",
-        color: "var(--paper-4)", fontSize: 11,
-        fontFamily: "var(--font-mono)",
-      }}>
-        No token holdings.
-      </div>
-    );
-  }
+  if (loading) return <ListSkeleton />;
+  if (error || rows.length === 0) return <ListNote>{error ?? "No token holdings."}</ListNote>;
 
   return (
     <div style={{ flex: 1, overflow: "auto" }}>
@@ -753,15 +628,15 @@ function HoldingsList({
           </tr>
         </thead>
         <tbody>
-          {rows.map((h, i) => {
+          {rows.map((h) => {
             const usd = h.usdValue ?? 0;
             const share = totalUsd > 0 ? (usd / totalUsd) * 100 : 0;
             const solValue = solPrice > 0 ? usd / solPrice : 0;
             return (
               <tr
-                key={h.mint || i}
-                style={{ cursor: h.mint ? "pointer" : "default", borderBottom: "1px dashed var(--line-soft)" }}
-                onClick={() => h.mint && onTokenClick(h.mint)}
+                key={h.mint}
+                style={{ cursor: "pointer", borderBottom: "1px dashed var(--line-soft)" }}
+                onClick={() => onTokenClick(h.mint)}
                 onMouseEnter={(e) => (e.currentTarget.style.background = "var(--ink-2)")}
                 onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
               >
@@ -775,7 +650,7 @@ function HoldingsList({
                     compact
                     size="xs"
                     onOpen={onTokenClick}
-                    chartToken={{ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", created_at: "" }}
+                    chart
                   />
                 </Td>
                 <Td align="right" mono label="Amount">{fmtTokenAmount(h.amount, h.decimals)}</Td>
@@ -795,6 +670,28 @@ function HoldingsList({
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 6 }}>
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="skeleton" style={{ height: 36, borderRadius: 4 }} />
+      ))}
+    </div>
+  );
+}
+
+function ListNote({ children }: { children: React.ReactNode }) {
+  return (
+    <div style={{
+      padding: 32, textAlign: "center",
+      color: "var(--paper-4)", fontSize: 11,
+      fontFamily: "var(--font-mono)",
+    }}>
+      {children}
     </div>
   );
 }

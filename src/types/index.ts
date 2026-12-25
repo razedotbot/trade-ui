@@ -161,30 +161,10 @@ export interface TopTrader {
   pnlFromApi?: boolean;
 }
 
-export interface SearchResult {
-  mint: string;
-  chain?: string;
-  symbol: string;
-  name: string;
-  platform: string;
-  time?: string;
-  created_at?: string;
-  image?: string | null;
-  /** USD. */
-  marketCap?: number;
-  /** Native coin per token. */
-  lastPrice?: number;
-  /** The whole row, as the boards map theirs (`/search` answers token rows). */
-  event?: TokenEvent;
-}
-
-
 export interface TokenHolding {
   mint: string;
   amount: number;
   decimals: number;
-  isNative?: boolean;
-  hasBalance?: boolean;
   symbol?: string;
   name?: string;
   image?: string | null;
@@ -194,51 +174,21 @@ export interface TokenHolding {
   liquidityUsd?: number | null;
 }
 
-export interface WalletHoldingsSummary {
-  totalTokens?: number;
-  tokensWithBalance?: number;
-  totalSolBalance?: number;
-  totalAccounts?: number;
-}
-
-export interface WalletHoldingsResponse {
-  success: boolean;
-  ownerAddress: string;
-  data: TokenHolding[];
-  count: number;
-  summary?: WalletHoldingsSummary;
-  timestamp?: string;
-}
-
 /** A wallet's stats over a period; null where the API measured nothing. */
-export interface WalletSummaryItem {
-  address: string;
-  totalTrades: number | null;
-  totalBuys: number | null;
-  totalSells: number | null;
-  totalVolumeSol: number | null;
-  totalVolumeUsd: number | null;
-  avgTradeSizeSol: number | null;
-  avgTradeSizeUsd: number | null;
-  realizedPnlSol: number | null;
+export interface WalletStats {
+  trades: number | null;
+  buys: number | null;
+  sells: number | null;
+  volumeUsd: number | null;
+  volumeNative: number | null;
+  avgTradeNative: number | null;
   realizedPnlUsd: number | null;
-  realizedPnlPct?: number | null;
-  uniqueTokensTraded: number | null;
-  /** 0–1. */
-  winRate: number | null;
-  /** The wallet's last swap. */
-  lastTradeAt?: string | null;
-}
-
-export interface WalletSummaryResponse {
-  success: boolean;
-  address?: string;
-  data: WalletSummaryItem | WalletSummaryItem[];
-  count?: number;
-  solPriceUsd?: number;
-  from?: string | null;
-  to?: string | null;
-  timestamp?: string;
+  realizedPnlNative: number | null;
+  realizedPnlPercent: number | null;
+  winRatePercent: number | null;
+  tokensTraded: number | null;
+  /** The wallet's last swap, Unix ms. */
+  lastTradeAt: number | null;
 }
 
 /** A wallet's realized PnL earned in one bucket (not cumulative). */

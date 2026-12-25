@@ -1,8 +1,8 @@
 "use client";
 
+import { isEvmAddress, isSolAddress } from "../lib/address";
 import { withBasePath } from "../lib/basePath";
 import { CHAIN_CHANGED_EVENT, getActiveChain } from "../lib/chains";
-import { markStreamOpen } from "../lib/streamSettle";
 import { preloadTokenImage } from "../lib/tokenImages";
 
 /** How many rows of a board snapshot get their logos preloaded. */
@@ -136,12 +136,9 @@ function ssePriority(spec: Spec): number {
     default: return 7;
   }
 }
-const SOLANA_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-
 /** Whether `address` is a wallet of `chain`'s family. */
 function onChain(address: string, chain: string): boolean {
-  return chain === "sol" ? SOLANA_ADDRESS.test(address) : EVM_ADDRESS.test(address);
+  return chain === "sol" ? isSolAddress(address) : isEvmAddress(address);
 }
 
 function sidOf(spec: Spec): string {
@@ -305,7 +302,6 @@ export class RazeWebSocket {
     this.abortAllSse();
     this.socket = socket;
     this.attempts = 0;
-    markStreamOpen();
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op: "ping" }));

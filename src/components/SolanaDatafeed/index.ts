@@ -32,9 +32,8 @@ type MarksProvider = (from: number, to: number) => Mark[];
 /** Snapshot of an all-time high in the chart's current display scale. */
 export interface ATHInfo { price: number; time: number }
 type ATHCallback = (ath: ATHInfo | null) => void;
-import { fetchCandles, type ApiCandle, type OhlcTimeframe } from "../../api/client";
+import { fetchCandles, fetchTokenInfo, type ApiCandle, type OhlcTimeframe } from "../../api/client";
 import { RazeWebSocket } from "../../api/websocket";
-import { fetchPublicMetadata, getCachedPublicMetadata } from "../../api/metadata";
 import { CHAIN_CHANGED_EVENT } from "../../lib/chains";
 
 // ── resolution helpers ────────────────────────────────────────────────────────
@@ -269,15 +268,13 @@ export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
     onError: DatafeedErrorCallback,
   ): Promise<void> {
     try {
-      // Label is cosmetic — fire in background, don't block resolution on it.
-      void this._getTokenLabel(mint);
+      // The label is cosmetic: resolution does not wait for it.
+      void this._readLabel(mint);
       await this._loadBars(mint, "1m", `${mint}-1m`);
 
       const cached     = this._cache.get(`${mint}-1m`);
       const pricescale = this._computePricescale(cached?.data ?? [], this._display);
-      // The seeded/cached label (sync), then the background-fetched one, then
-      // the mint.
-      const label      = this._labelFromCache(mint) ?? this._tokenLabel.get(mint) ?? mint;
+      const label      = this._tokenLabel.get(mint) ?? mint;
 
       onResolve({
         ticker:               mint,
@@ -324,28 +321,14 @@ export class SolanaDatafeed implements IExternalDatafeed, IDatafeedChartApi {
     return 1_000_000_000_000;                       // 12 dp
   }
 
-  /** Build a "SYMBOL NAME" label from a metadata record, or null if it has neither. */
-  private _labelFrom(meta: { name?: string; symbol?: string } | null | undefined): string | null {
-    const name = meta?.name?.trim() ?? "";
-    const symbol = meta?.symbol?.trim() ?? "";
-    if (!name && !symbol) return null;
-    return name && symbol ? `${symbol} ${name}` : symbol || name;
-  }
-
-  /** Synchronous label from already-seeded/cached metadata (no network). Read
-   *  fresh each time so a re-resolve after the deploy form's name changes picks
-   *  up the new value rather than a stale cached label. */
-  private _labelFromCache(mint: string): string | null {
-    return this._labelFrom(getCachedPublicMetadata(mint));
-  }
-
-  private async _getTokenLabel(mint: string): Promise<string> {
-    if (this._tokenLabel.has(mint)) return this._tokenLabel.get(mint)!;
+  /** "SYMBOL NAME" of the token, from the read the page shares. */
+  private async _readLabel(mint: string): Promise<void> {
+    if (this._tokenLabel.has(mint)) return;
     try {
-      const label = this._labelFrom(await fetchPublicMetadata(mint));
-      if (label) { this._tokenLabel.set(mint, label); return label; }
-    } catch { /* fall through */ }
-    return mint;
+      const t = await fetchTokenInfo(mint);
+      const label = [t.symbol.trim(), t.name.trim()].filter(Boolean).join(" ");
+      if (label) this._tokenLabel.set(mint, label);
+    } catch { /* the mint is the label */ }
   }
 
   getBars(

@@ -105,7 +105,7 @@ export function WalletTrades({ address, solPrice = 0, limit = 50, onTokenClick }
                       compact
                       size="xs"
                       onOpen={onTokenClick}
-                      chartToken={{ mint_address: mint, name: "", symbol: "", dex: "", created_at: "" }}
+                      chart
                     />
                   </td>
                   <td data-label="SOL" className={styles.mono}>{fmtSol(t)}</td>

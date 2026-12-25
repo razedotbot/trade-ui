@@ -4,7 +4,6 @@ import { fetchTokenInfo } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { defined, num } from "../api/mappers";
 import { friendlyFetchError } from "../api/chainError";
-import { seedPublicMetadata } from "../api/metadata";
 import type { TokenEvent } from "../types";
 
 /**
@@ -27,22 +26,7 @@ export function useTokenInfo(mint: string | null) {
     setError(null);
 
     fetchTokenInfo(mint)
-      .then((res) => {
-        if (cancelled) return;
-        const token = res.data ?? null;
-        setInfo(token);
-        // Other readers of this token's identity (rows, chart) take it from here.
-        if (token) {
-          seedPublicMetadata(mint, {
-            name: token.name,
-            symbol: token.symbol,
-            image: token.image ?? undefined,
-            twitter: token.twitter ?? undefined,
-            telegram: token.telegram ?? undefined,
-            website: token.website ?? undefined,
-          });
-        }
-      })
+      .then((token) => { if (!cancelled) setInfo(token); })
       .catch((e) => {
         if (!cancelled) {
           setInfo(null);

@@ -134,6 +134,7 @@ export function TokenHeader({
               symbol={symbolText}
               name={nameText}
               image={displayImage}
+              lookup={false}
               compact
               size="md"
               showWatch

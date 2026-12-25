@@ -43,6 +43,7 @@ function alertToTrade(a: WalletTradeAlert): WalletTradeRow {
   return {
     signature: a.signature,
     tokenMint: a.tokenMint,
+    tokenName: a.tokenName,
     tokenSymbol: a.tokenSymbol,
     tokenImage: a.tokenImage,
     signer: a.signer,
@@ -181,7 +182,7 @@ export function HoldingsTab({
                   compact
                   size="xs"
                   onOpen={onTokenClick}
-                  chartToken={{ mint_address: h.mint, name: h.name ?? "", symbol: h.symbol ?? "", dex: "", created_at: "" }}
+                  chart
                 />
               </td>
               {showWallets && (
@@ -321,15 +322,17 @@ export function ActivityTab({
               )}
               <TokenIdentity
                 mint={t.tokenMint}
-                symbol={t.tokenSymbol ?? undefined}
-                image={t.tokenImage ?? undefined}
+                symbol={t.tokenSymbol}
+                name={t.tokenName}
+                image={t.tokenImage}
+                lookup={false}
                 showImage
                 showCopy={false}
                 showHide={false}
                 compact
                 size="xs"
                 onOpen={onTokenClick}
-                chartToken={{ mint_address: t.tokenMint, name: "", symbol: t.tokenSymbol ?? "", dex: "", created_at: "" }}
+                chart
               />
             </td>
             {!phone && <td data-label="Tokens" style={cellRight}>{formatAmount(t.tokensAmount)}</td>}

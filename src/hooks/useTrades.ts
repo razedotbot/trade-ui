@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchTrades, fetchTradesBySignerMint } from "../api/client";
+import { fetchTrades } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { friendlyFetchError } from "../api/chainError";
 import { addLiveTrade, applyTradeTags, dropRetracted, mergeTradeBatch } from "../lib/trades";
@@ -21,27 +21,15 @@ function timeRangeActive(range?: TradeTimeRange | null): boolean {
   );
 }
 
-type TradesResponse = {
-  data?: Trade[];
-  trades?: unknown[];
-  nextCursor?: string | null;
-  hasMore?: boolean;
-};
+/** `incoming` merged into the list: newest first, the newest CAP kept. */
+const merged = (list: Trade[], incoming: Trade[]): Trade[] =>
+  mergeTradeBatch(list, incoming).sort((a, b) => b.timestamp - a.timestamp).slice(0, CAP);
 
-// Solana returns the camelCase contract under { data: [...] }.
-function extractTrades(res: TradesResponse | null | undefined): Trade[] {
-  return Array.isArray(res?.data) ? res!.data : [];
-}
-
-function sortTrades(trades: Trade[], sort: "asc" | "desc"): Trade[] {
-  return [...trades].sort((a, b) =>
-    sort === "asc" ? a.timestamp - b.timestamp : b.timestamp - a.timestamp);
-}
-
+/** A token's trades, newest first (`signer`: one wallet's; `timeRange`: a
+ *  window), paged by `loadMore` and live when neither filter is on. */
 export function useTrades(
   mint: string | null,
   signer?: string | null,
-  sort: "asc" | "desc" = "desc",
   timeRange?: TradeTimeRange | null,
 ) {
   const [trades, setTrades] = useState<Trade[]>([]);
@@ -52,9 +40,11 @@ export function useTrades(
   const [morePaused, setMorePaused] = useState(false);
   const pauseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cursorRef = useRef<string | null>(null);
+  // Counts the first pages asked: an answer (first page or next) that lands
+  // after the wallet or the range changed belongs to another list.
+  const genRef = useRef(0);
   const prevMint = useRef<string | null>(null);
   const timeFilterActive = timeRangeActive(timeRange);
-  const serverTimeFilter = timeFilterActive;
 
   const clearPause = useCallback(() => {
     if (pauseTimer.current) clearTimeout(pauseTimer.current);
@@ -63,10 +53,11 @@ export function useTrades(
   }, []);
   useEffect(() => clearPause, [clearPause]);
 
-  // Initial / filter-change fetch. The API pages newest first only (a time
-  // range is its window): `sort` re-orders what is loaded.
+  // First page, again when a filter changes.
   useEffect(() => {
+    const gen = ++genRef.current;
     clearPause();
+    setLoadingMore(false);
     if (!mint) {
       setTrades([]);
       setLoading(false);
@@ -81,52 +72,35 @@ export function useTrades(
     setError(null);
     cursorRef.current = null;
 
-    const req = signer
-      ? fetchTradesBySignerMint(signer, mint, PAGE, null, sort, serverTimeFilter ? timeRange ?? undefined : undefined)
-      : fetchTrades(mint, PAGE, sort, null, serverTimeFilter ? timeRange ?? undefined : undefined);
-
-    (req as Promise<TradesResponse>)
+    fetchTrades(mint, { limit: PAGE, wallet: signer, timeRange })
       .then((res) => {
-        const incoming = extractTrades(res);
-        setTrades((prev) =>
-          sortTrades(mergeTradeBatch(prev, incoming), sort).slice(0, CAP),
-        );
-        cursorRef.current = res?.nextCursor ?? null;
-        setHasMore(Boolean(res?.hasMore) && !!res?.nextCursor);
+        if (gen !== genRef.current) return;
+        setTrades((prev) => merged(prev, res.data));
+        cursorRef.current = res.nextCursor;
+        setHasMore(!!res.nextCursor);
       })
-      .catch((e) => setError(friendlyFetchError(e)))
-      .finally(() => setLoading(false));
-  }, [mint, signer, sort, serverTimeFilter, timeRange?.fromMs, timeRange?.toMs, clearPause]);
+      .catch((e) => { if (gen === genRef.current) setError(friendlyFetchError(e)); })
+      .finally(() => { if (gen === genRef.current) setLoading(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mint, signer, timeRange?.fromMs, timeRange?.toMs, clearPause]);
 
-  // Page forward with the stored cursor (direction follows current sort)
+  // The next page, older.
   const loadMore = useCallback(async () => {
     if (!mint || loadingMore || morePaused || !hasMore || !cursorRef.current) return;
+    const gen = genRef.current;
     setLoadingMore(true);
     try {
-      const res = await (signer
-        ? fetchTradesBySignerMint(
-            signer,
-            mint,
-            PAGE,
-            cursorRef.current,
-            sort,
-            serverTimeFilter ? timeRange ?? undefined : undefined,
-          )
-        : fetchTrades(
-            mint,
-            PAGE,
-            sort,
-            cursorRef.current,
-            serverTimeFilter ? timeRange ?? undefined : undefined,
-          )) as TradesResponse;
-      const more = extractTrades(res);
+      // A cursor carries its time range.
+      const res = await fetchTrades(mint, { limit: PAGE, wallet: signer, cursor: cursorRef.current });
+      if (gen !== genRef.current) return;
       // The page is the authority for the transactions it names (overlap at
       // the page boundary included).
-      setTrades((prev) => sortTrades(mergeTradeBatch(prev, more), sort).slice(0, CAP));
-      cursorRef.current = res?.nextCursor ?? null;
-      setHasMore(Boolean(res?.hasMore) && !!res?.nextCursor);
+      setTrades((prev) => merged(prev, res.data));
+      cursorRef.current = res.nextCursor;
+      setHasMore(!!res.nextCursor);
       setError(null);
     } catch (e) {
+      if (gen !== genRef.current) return;
       // The cursor is kept: the retry asks for the same page.
       setError(friendlyFetchError(e));
       setMorePaused(true);
@@ -136,14 +110,13 @@ export function useTrades(
         setMorePaused(false);
       }, MORE_RETRY_MS);
     } finally {
-      setLoadingMore(false);
+      if (gen === genRef.current) setLoadingMore(false);
     }
-  }, [mint, signer, sort, loadingMore, morePaused, hasMore, serverTimeFilter, timeRange?.fromMs, timeRange?.toMs]);
+  }, [mint, signer, loadingMore, morePaused, hasMore]);
 
-  // WS live updates — only in the default newest-first view, and never
-  // when a signer or time filter is applied (historical drill-down).
+  // Live updates, except under a wallet or time filter (historical drill-down).
   useEffect(() => {
-    if (!mint || signer || timeFilterActive || sort !== "desc") return;
+    if (!mint || signer || timeFilterActive) return;
 
     const ws = RazeWebSocket.getInstance();
     ws.connect();
@@ -171,7 +144,7 @@ export function useTrades(
       if (msg.tokenMint !== mint || !Array.isArray(msg.trades)) return;
       const incoming = msg.trades as Trade[];
       if (!incoming.length) return;
-      setTrades((prev) => sortTrades(mergeTradeBatch(prev, incoming), "desc").slice(0, CAP));
+      setTrades((prev) => merged(prev, incoming));
     }
 
     // Rows of a slot whose fork was lost go; the copy from the slot where
@@ -202,7 +175,8 @@ export function useTrades(
       ws.unsubscribeToken(mint, ["trades"], { sse: true });
       prevMint.current = null;
     };
-  }, [mint, signer, sort, timeFilterActive]);
+  }, [mint, signer, timeFilterActive]);
 
-  return { trades, loading, loadingMore, hasMore, morePaused, error, loadMore };
+  // At the cap an older page would be cut as it lands: nothing more to ask.
+  return { trades, loading, loadingMore, hasMore: hasMore && trades.length < CAP, morePaused, error, loadMore };
 }

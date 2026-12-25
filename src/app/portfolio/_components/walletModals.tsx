@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Btn, Icon, Modal } from "../../../components/atoms";
 import { Field, ModalNote, ModalShell, TextInput } from "./atoms";
 import { useApp } from "../../../contexts/AppContext";
+import { isSolAddress } from "../../../lib/address";
 import { explorerTxUrl } from "../../../lib/chains";
 import { shortAddr } from "../../../lib/format";
 import { downloadText } from "../../../lib/clipboard";
@@ -404,7 +405,7 @@ export function SendModal({ wallet, balanceSol, onClose, onSent }: {
   }, [wallet]);
 
   const lamports = max ? null : solToLamports(amount);
-  const validTo = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(to.trim());
+  const validTo = isSolAddress(to.trim());
   const ready = validTo && (max || lamports !== null) && password.length > 0 && !busy;
 
   async function submit() {

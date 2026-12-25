@@ -12,6 +12,7 @@ import { demoBlocked, isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
+import { isEvmAddress } from "../../lib/address";
 import { CHAINS, explorerTxUrl, type ChainId } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
 import { quoteMints } from "../../lib/quoteMints";
@@ -24,7 +25,6 @@ import { QuoteAssetIcon, TokenIcon } from "../atoms";
 import type { SwapStage } from "../../lib/swap/execute";
 import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SLIPPAGE_PRESETS, STAGE_LABEL, useDebounced } from "./parts";
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const CUSTOM = "custom";
 
 const field: React.CSSProperties = {
@@ -70,7 +70,7 @@ function TokenSelect({ chain, choice, address, onChoice, onAddress }: {
           spellCheck={false}
           style={{
             ...chip, width: 150, fontSize: 11, cursor: "text",
-            color: address && !ADDRESS.test(address) ? "var(--sell)" : "var(--paper)",
+            color: address && !isEvmAddress(address) ? "var(--sell)" : "var(--paper)",
           }}
         />
       )}
@@ -80,13 +80,13 @@ function TokenSelect({ chain, choice, address, onChoice, onAddress }: {
 
 /** The token a side names: `native`, a lowercase address, or null. */
 function tokenOf(chain: ChainId, choice: string, address: string): string | null {
-  if (choice === CUSTOM) return ADDRESS.test(address) ? address.toLowerCase() : null;
+  if (choice === CUSTOM) return isEvmAddress(address) ? address.toLowerCase() : null;
   const m = quoteMints(chain).find((q) => q.label === choice);
   return m ? (m.mint ? m.mint.toLowerCase() : "native") : null;
 }
 
 function labelOf(choice: string, address: string): string {
-  return choice === CUSTOM ? (ADDRESS.test(address) ? shortAddr(address, 4) : "token") : choice;
+  return choice === CUSTOM ? (isEvmAddress(address) ? shortAddr(address, 4) : "token") : choice;
 }
 
 export function EvmSwapCard({ chain }: { chain: ChainId }) {

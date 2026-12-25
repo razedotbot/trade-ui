@@ -82,7 +82,7 @@ export function TradesTable({
     [timestampMinMs, timestampMaxMs],
   );
   const { trades, loading, loadingMore, hasMore, morePaused, error, loadMore } =
-    useTrades(mint ?? null, signer, sortAsc ? "asc" : "desc", timeRange);
+    useTrades(mint ?? null, signer, timeRange);
   const [timeMode, setTimeMode] = useState<TimeMode>("age");
   const [timestampFilterOpen, setTimestampFilterOpen] = useState(false);
   const timestampFilterRef = useRef<HTMLSpanElement>(null);

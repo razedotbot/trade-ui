@@ -6,18 +6,22 @@ import type { TokenEvent } from "../../types";
 interface Props {
   token: TokenEvent;
   children: React.ReactNode;
-  /** Render as display:block instead of inline-flex — use when wrapping block-level displays like TokenIdentity */
+  /** Render as display:block instead of inline-flex: for block-level children like TokenIdentity. */
   block?: boolean;
-  style?: React.CSSProperties;
-  className?: string;
+  /** What the vault holds of the token, shown in the popup. */
+  holdingAmount?: number;
+  holdingUsd?: number;
+  /** Called as the popup opens and closes; must be the same function at every render. */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function TokenChartHover({
   token,
   children,
   block = false,
-  style,
-  className,
+  holdingAmount,
+  holdingUsd,
+  onOpenChange,
 }: Props) {
   const anchorRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -31,6 +35,12 @@ export function TokenChartHover({
     },
     [],
   );
+
+  useEffect(() => {
+    if (!open || !onOpenChange) return;
+    onOpenChange(true);
+    return () => onOpenChange(false);
+  }, [open, onOpenChange]);
 
   const cancelClose = useCallback(() => {
     if (closeTimer.current) {
@@ -64,12 +74,7 @@ export function TokenChartHover({
         ref={(el) => { anchorRef.current = el; }}
         onMouseEnter={onMouseEnter}
         onMouseLeave={onMouseLeave}
-        style={{
-          display: block ? "block" : "inline-flex",
-          ...(block ? undefined : { alignItems: "center" }),
-          ...style,
-        }}
-        className={className}
+        style={block ? { display: "block" } : { display: "inline-flex", alignItems: "center" }}
       >
         {children}
       </span>
@@ -77,6 +82,8 @@ export function TokenChartHover({
         <TokenChartPopup
           anchorRef={anchorRef}
           token={token}
+          holdingAmount={holdingAmount}
+          holdingUsd={holdingUsd}
           onMouseEnter={cancelClose}
           onMouseLeave={scheduleClose}
         />

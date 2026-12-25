@@ -14,6 +14,7 @@ import { fmtMcap, fmtNum, fmtUsd } from "../../lib/format";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickSell } from "../../hooks/useQuickSell";
 import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { swapsOn } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
 
@@ -150,15 +151,19 @@ function TokenChartPopupContent({ token, holdingAmount, holdingUsd, onMouseEnter
   const { run: sell, busy: sellBusy } = useQuickSell(token.mint_address);
   const [quote] = useBuyQuoteMint();
   const canTrade = swapsOn();
-  // The API's market cap, over the token's own supply.
-  const mcap = token.marketCap ?? null;
-  const pct = token.priceChange ?? 0;
+  // The row under the pointer may know only the address: the token's own read
+  // says the rest, live while the popup is open.
+  const { info } = useTokenInfo(token.mint_address);
+  const mcap = info?.marketCap ?? token.marketCap ?? null;
+  const pct = info?.priceChange ?? token.priceChange ?? 0;
+  const volume = info?.volume24h ?? token.volume24h ?? 0;
+  const holders = info?.holders ?? token.holders ?? 0;
   const pctColor = pct > 0 ? "#66d89e" : pct < 0 ? "#e57359" : "#7a776e";
 
-  const symbol = token.symbol?.trim() || token.name?.trim() || "";
-  const name = token.name?.trim() || "";
+  const name = (token.name || info?.name || "").trim();
+  const symbol = (token.symbol || info?.symbol || "").trim() || name;
 
-  const hasStats = holdingAmount != null || (token.volume24h != null && token.volume24h > 0) || (token.holders != null && token.holders > 0);
+  const hasStats = holdingAmount != null || volume > 0 || holders > 0;
 
   return (
     <div
@@ -184,7 +189,7 @@ function TokenChartPopupContent({ token, holdingAmount, holdingUsd, onMouseEnter
       }}>
         {/* Icon */}
         <div style={{ flexShrink: 0, paddingTop: 1 }}>
-          <TokenIcon token={token} size={24} />
+          <TokenIcon token={{ ...token, symbol, image: token.image || info?.image }} size={24} />
         </div>
 
         {/* Symbol + name */}
@@ -222,16 +227,16 @@ function TokenChartPopupContent({ token, holdingAmount, holdingUsd, onMouseEnter
                   </span>
                 </span>
               )}
-              {token.volume24h != null && token.volume24h > 0 && (
+              {volume > 0 && (
                 <span style={{ whiteSpace: "nowrap" }}>
                   <span style={{ color: "#4a4844" }}>Vol </span>
-                  <span style={{ color: "#c8c0b0" }}>{fmtUsd(token.volume24h)}</span>
+                  <span style={{ color: "#c8c0b0" }}>{fmtUsd(volume)}</span>
                 </span>
               )}
-              {token.holders != null && token.holders > 0 && (
+              {holders > 0 && (
                 <span style={{ whiteSpace: "nowrap" }}>
                   <span style={{ color: "#4a4844" }}>Hldr </span>
-                  <span style={{ color: "#c8c0b0" }}>{fmtNum(token.holders)}</span>
+                  <span style={{ color: "#c8c0b0" }}>{fmtNum(holders)}</span>
                 </span>
               )}
             </div>

@@ -5,6 +5,7 @@
  * tokens (an amount or a share of the holding). Pure: the chain reads come in
  * through `io`, so the tests drive it with fixed numbers.
  */
+import { isEvmAddress } from "../address.ts";
 import { positive, uiToRaw, type TradeBody } from "../swap/plan.ts";
 
 /** `native`, or a token's 0x address. */
@@ -22,7 +23,6 @@ export interface EvmPlanIo {
   balanceRaw(token: EvmToken): Promise<bigint>;
 }
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 /** The native coin of every chain the EVM router serves has 18 decimals. */
 const NATIVE_DECIMALS = 18;
 
@@ -31,13 +31,13 @@ export const EXACT_OUT_EVM =
 
 function token(address: string | undefined, what: string): EvmToken {
   if (!address) return "native";
-  if (!ADDRESS.test(address)) throw new Error(`${what} is not a token of this chain`);
+  if (!isEvmAddress(address)) throw new Error(`${what} is not a token of this chain`);
   return address.toLowerCase();
 }
 
 export async function planEvmTrade(body: TradeBody, io: EvmPlanIo): Promise<EvmSwapPlan> {
   if (body.swapMode === "exactOut") throw new Error(EXACT_OUT_EVM);
-  if (!ADDRESS.test(body.mint)) throw new Error("This token is not on an EVM chain");
+  if (!isEvmAddress(body.mint)) throw new Error("This token is not on an EVM chain");
   const mint = body.mint.toLowerCase();
 
   if (body.side === "buy") {
