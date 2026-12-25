@@ -1,8 +1,7 @@
 /**
  * The server side of a launch: the form narrowed to the router's body, the
  * vault signing only its own empty slots, the EVM checks, and a whole job
- * against a fake router and RPC (the router's previous Solana build: base58,
- * no `legs`).
+ * against a fake router and RPC.
  */
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +14,6 @@ import {
   launchBody,
   publicRpc,
   signLaunchTx,
-  toB64,
 } from "../server/launch.mjs";
 import { FEE_PROVIDERS } from "../server/launchpads.mjs";
 import { EvmError, evmAddressOfKey } from "../server/evm.mjs";
@@ -105,13 +103,7 @@ describe("signLaunchTx", () => {
     assert.throws(() => signLaunchTx(legacyTx([outsider]).b64, keys), /outside this launch/);
     assert.throws(() => signLaunchTx(legacyTx([creator, outsider]).b64, keys), /not in this launch/);
     assert.throws(() => signLaunchTx("AAAA", keys), /unreadable/);
-  });
-
-  test("reads base58 as the router's previous build sends it", () => {
-    const { b64 } = legacyTx([creator, mint], [mint]);
-    const b58 = toBase58(Buffer.from(b64, "base64"));
-    assert.equal(toB64(b58), b64);
-    assert.equal(toB64(b64), b64);
+    assert.throws(() => signLaunchTx(null, keys), /unreadable/);
   });
 });
 
@@ -158,8 +150,8 @@ describe("a launch job", () => {
     const fetch = async (url, init) => {
       const body = JSON.parse(init.body);
       calls.push({ url, body });
-      // The previous build: base58, no `legs`.
-      const data = { platform: "pump", family: "solana", mint: mint.address, transactions: [create, buy].map((t) => toBase58(Buffer.from(t, "base64"))) };
+      const legs = [{ kind: "create", version: 0, wallet: creator.address, walletIndex: 0 }, { kind: "buy", version: 0, wallet: buyer.address, walletIndex: 1 }];
+      const data = { platform: "pump", family: "solana", mint: mint.address, encoding: "base64", transactions: [create, buy], legs };
       return new Response(JSON.stringify({ ok: true, data, error: null, nextCursor: null }));
     };
     const sent = [];
@@ -191,6 +183,7 @@ describe("a launch job", () => {
     assert.equal(calls[0].url, "https://router.test/launch/sol");
     assert.deepEqual(calls[0].body.wallets, wallets.map((w) => w.address));
     assert.equal(calls[0].body.rpcUrl, "https://rpc.test");
+    assert.equal(calls[0].body.encoding, "base64");
     assert.equal(job.stage, "done", job.error);
     assert.equal(job.mint, mint.address);
     assert.deepEqual(job.legs.map((l) => [l.kind, l.walletId, l.status]), [["create", "w_0", "confirmed"], ["buy", "w_1", "confirmed"]]);

@@ -659,17 +659,12 @@ on the chain and Trade UI does not launch on yet.
      its fee.
 
    The page follows the job (`GET /api/launch/jobs/:id`): each transaction's
-   signature and status, then the mint and a link to its token page. Bags
-   runs in two steps: its fee-share config lands first, then the launch.
+   signature and status, then the mint and a link to its token page.
 
 Not here: Jito bundles (Raze's router can add a tip to the last buy, but
 landing a bundle needs a block engine, which is neither Raze nor an RPC),
 vanity mint grinding (paste a vanity mint's secret under *Advanced*), and
 funding many wallets at once.
-
-As of October 2026 Raze's live launch route still runs its previous Solana
-build (v0 transactions, no `legs`, base58 even when base64 is asked): the
-server reads either.
 
 ## Development
 

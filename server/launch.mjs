@@ -370,7 +370,7 @@ export function createLaunch(config, deps) {
       job.stage = "provision";
       job.mint = data.mint ?? null;
       const stageTxs = data.stages.flatMap((s) => (Array.isArray(s?.transactions) ? s.transactions : []));
-      await landStage(job, stageTxs.map(toB64), keys, stillUnlocked);
+      await landStage(job, stageTxs, keys, stillUnlocked);
       job.stage = "build";
       data = await router("/sol", {
         ...body,
@@ -389,12 +389,12 @@ export function createLaunch(config, deps) {
     if (!stillUnlocked()) throw new LaunchError("locked", "Locked: the launch stopped", 401);
     const legs = Array.isArray(data.legs) ? data.legs : [];
     const signed = txs.map((t, i) => {
-      const s = signLaunchTx(toB64(t), keys);
+      const s = signLaunchTx(t, keys);
       if (legs[i]?.wallet && legs[i].wallet !== s.payer) throw new LaunchError("bad_build", "The router's legs do not match its transactions");
       return s;
     });
     // The mint signs the create: it must be in it.
-    if (job.mint && !signersOf(toB64(txs[0])).includes(job.mint)) {
+    if (job.mint && !signersOf(txs[0]).includes(job.mint)) {
       throw new LaunchError("bad_build", "The create is not signed by the mint the router named");
     }
     job.legs = signed.map((s, i) => ({
@@ -666,19 +666,6 @@ export function createLaunch(config, deps) {
       jobs.clear();
     },
   };
-}
-
-/**
- * A transaction as base64. The router answers base64 when asked, but its
- * previous Solana build ignores `encoding` and answers base58: a transaction's
- * base64 always holds one of `0 O I l + / =`, which base58 never does.
- */
-export function toB64(t) {
-  if (typeof t !== "string" || !t) throw new LaunchError("bad_build", "The router answered a malformed transaction");
-  if (!/^[1-9A-HJ-NP-Za-km-z]+$/.test(t)) return t;
-  const raw = fromBase58(t);
-  if (!raw) throw new LaunchError("bad_build", "The router answered a malformed transaction");
-  return Buffer.from(raw).toString("base64");
 }
 
 function signersOf(b64) {
