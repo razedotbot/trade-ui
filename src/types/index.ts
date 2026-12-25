@@ -97,7 +97,7 @@ export interface Trade {
   solAmount: number | null;
   timestamp: number; // Unix ms
   usdValue?: number;
-  avgPriceUSD?: number | string;
+  avgPriceUSD?: number;
   marketCap?: number;
   isBundle?: boolean;
   isSniper?: boolean;

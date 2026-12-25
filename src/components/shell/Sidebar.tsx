@@ -26,7 +26,7 @@ import {
 } from "../TradingPanel/presets";
 import { Icon, QuoteAssetIcon, TokenIcon, Tooltip } from "../atoms";
 import type { QuoteMint } from "../../lib/quoteMints";
-import { fmtNum, fmtUsd, shortAddr } from "../../lib/format";
+import { fmtCoin, fmtNum, fmtUsd, shortAddr } from "../../lib/format";
 import { useHiddenMints } from "../../lib/hiddenTokens";
 
 type SidebarPage = "holdings" | "wallets";
@@ -256,7 +256,6 @@ function HoldingsPage() {
       <div style={pageHeaderStyle}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span>Total</span>
-          <SortGlyph />
           <span>{fmtUsd(holdingsTotalUsd)}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -338,15 +337,13 @@ function WalletsPage() {
               <QuoteAssetIcon label={quote.label} size={12} />
             </span>
           </Tooltip>
-          <SortGlyph />
-          <span>{fmtQuoteBalance(totalQuote, quote.label)}</span>
+          <span>{fmtCoin(totalQuote)}</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           {hasToken && (
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <span>{tickerLabel}</span>
-              <SortGlyph />
-              <span>{fmtNum(totalToken)}</span>
+                  <span>{fmtNum(totalToken)}</span>
             </div>
           )}
           <RefreshButton
@@ -387,10 +384,7 @@ function WalletsPage() {
   );
 }
 
-/// One aggregated-holding row of the Holdings page.
-/// Resolves symbol / image lazily (cache-first, then a single public
-/// metadata fetch) so a long bag list doesn't fan out a heavy per-row
-/// REST call the way useTokenInfo would.
+/// One token of the Holdings page, summed over the wallets.
 function HoldingRow({
   mint,
   amount,
@@ -565,7 +559,7 @@ function WalletRow({
         }}
         title={loading ? "Loading balance…" : balanceKnown ? `${quoteBalance.toFixed(4)} ${quote.label}` : "Waiting for balance…"}
       >
-        {fmtQuoteBalance(quoteBalance, quote.label)}
+        {fmtCoin(quoteBalance)}
       </span>
 
       {/* Wallet label */}
@@ -777,20 +771,4 @@ function walletQuoteBalance(
   if (!bal) return 0;
   if (quote.mint === null) return bal.sol;
   return bal.tokens[quote.mint] ?? 0;
-}
-
-function fmtQuoteBalance(amount: number, label: string): string {
-  if (amount < 0.001) return "0";
-  if (label === "SOL") return amount >= 1 ? amount.toFixed(2) : amount.toFixed(3);
-  if (amount >= 1000) return amount.toFixed(0);
-  if (amount >= 1) return amount.toFixed(2);
-  return amount.toFixed(amount < 0.01 ? 4 : 2);
-}
-
-function SortGlyph() {
-  return (
-    <svg width={10} height={10} viewBox="0 0 16 16" fill="none" aria-hidden="true" style={{ display: "block", color: "var(--paper-4)" }}>
-      <path d="M5 3v10M2.5 5.5 5 3l2.5 2.5M11 13V3M8.5 10.5 11 13l2.5-2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
 }

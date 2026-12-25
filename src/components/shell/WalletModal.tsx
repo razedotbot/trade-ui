@@ -9,7 +9,7 @@ import { WalletTrades } from "../WalletTrades";
 import { useApp } from "../../contexts/AppContext";
 import { useSolPrice } from "../../hooks/useSolPrice";
 import { useRead } from "../../hooks/useRead";
-import { fmtNum, fmtPct, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
+import { fmtCoin, fmtNum, fmtPct, fmtTokens, fmtUsd, shortAddr } from "../../lib/format";
 import { formatAge } from "../../lib/ageRegistry";
 import { useWalletLabel } from "../../hooks/useWalletLabels";
 import { fetchCreatedTokens, fetchWalletHoldings, fetchWalletStats } from "../../api/client";
@@ -403,7 +403,7 @@ function StatsRow({
     }}>
       <StatCard
         label="Balance"
-        primary={native == null ? "—" : <SolAmount>{fmtSol(native, native < 10 ? 3 : 2)}</SolAmount>}
+        primary={native == null ? "—" : <SolAmount>{fmtCoin(native)}</SolAmount>}
         sub={totalValueUsd == null ? undefined : `Portfolio ${fmtUsd(totalValueUsd)}`}
         hint={holdingsCount > 0 ? `${holdingsCount} token${holdingsCount === 1 ? "" : "s"}` : undefined}
         loading={loading}
@@ -414,7 +414,7 @@ function StatsRow({
           <span style={{ color: pnlColor }}>
             <SolAmount>
               {pnl > 0 ? "+" : ""}
-              {fmtSol(pnl, Math.abs(pnl) < 10 ? 3 : 2)}
+              {fmtCoin(pnl)}
             </SolAmount>
           </span>
         )}
@@ -429,7 +429,7 @@ function StatsRow({
       />
       <StatCard
         label={`Volume · ${WINDOW_DAYS}d`}
-        primary={volume == null ? "—" : <SolAmount>{fmtSol(volume, volume < 10 ? 2 : 1)}</SolAmount>}
+        primary={volume == null ? "—" : <SolAmount>{fmtCoin(volume)}</SolAmount>}
         sub={stats?.volumeUsd == null ? undefined : fmtUsd(stats.volumeUsd)}
         hint={trades == null ? undefined : `${fmtNum(trades)} trades`}
         loading={loading}
@@ -514,7 +514,7 @@ function MetaStrip({
   lastMs: number;
 }) {
   const items: { k: string; v: React.ReactNode }[] = [];
-  if (avgSol > 0) items.push({ k: "Avg", v: <SolAmount>{fmtSol(avgSol, 3)}</SolAmount> });
+  if (avgSol > 0) items.push({ k: "Avg", v: <SolAmount>{fmtCoin(avgSol)}</SolAmount> });
   if (lastMs > 0) items.push({ k: "Last", v: formatAge(lastMs) + " ago" });
 
   return (
@@ -653,13 +653,13 @@ function HoldingsList({
                     chart
                   />
                 </Td>
-                <Td align="right" mono label="Amount">{fmtTokenAmount(h.amount, h.decimals)}</Td>
+                <Td align="right" mono label="Amount">{fmtTokens(h.amount)}</Td>
                 <Td align="right" label="Value">
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
                     <span className="mono" style={{ color: "var(--paper)" }}>{fmtUsd(usd)}</span>
                     {solValue > 0 && (
                       <span className="mono" style={{ color: "var(--paper-4)", fontSize: 10 }}>
-                        <SolAmount iconSize={10}>{fmtSol(solValue, solValue < 10 ? 3 : 2)}</SolAmount>
+                        <SolAmount iconSize={10}>{fmtCoin(solValue)}</SolAmount>
                       </span>
                     )}
                   </div>
@@ -739,14 +739,4 @@ function Td({
       {children}
     </td>
   );
-}
-
-function fmtTokenAmount(amount: number, decimals = 0): string {
-  const n = decimals > 0 ? amount / 10 ** decimals : amount;
-  if (!isFinite(n)) return "–";
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-  if (n >= 1) return n.toFixed(2);
-  return n.toFixed(Math.min(4, Math.max(2, decimals)));
 }

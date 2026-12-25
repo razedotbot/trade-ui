@@ -7,7 +7,7 @@ import { useUserPreference } from "../../hooks/useUserPreference";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { PREF_KEYS } from "../TradingPanel/presets";
 import { quoteMints } from "../../lib/quoteMints";
-import { shortAddr } from "../../lib/format";
+import { fmtCoin, shortAddr } from "../../lib/format";
 import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
 import { useClientNav } from "./ClientPages";
 import { ConnectionPanel, SecurityPanel } from "../vault/SecurityPanel";
@@ -441,7 +441,7 @@ function WalletsPanel({ onManage }: { onManage: () => void }) {
                 <span className="mono" style={{
                   fontSize: 11, color: "var(--paper)", minWidth: 70, textAlign: "right",
                 }}>
-                  {bal?.loading ? "…" : (bal?.sol ?? 0).toFixed(3)}
+                  {bal?.loading ? "…" : fmtCoin(bal?.sol ?? 0)}
                 </span>
               </div>
             );

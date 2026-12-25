@@ -17,13 +17,12 @@ import type { WalletTradeRow } from "../../../api/client";
 import { TokenIdentity } from "../../../components/atoms";
 import { useSolPrice } from "../../../hooks/useSolPrice";
 import { useIsPhone } from "../../../hooks/useMediaQuery";
-import { fmtUsd } from "../../../lib/format";
+import { fmtCoin, fmtTokens, fmtUsd } from "../../../lib/format";
 import { formatAge } from "../../../lib/ageRegistry";
-import { tradeIdentityKey, tradeKeyAcrossTokens } from "../../../lib/trades";
+import { tradeIdentityKey, tradeKeyAcrossTokens, tradeUsd } from "../../../lib/trades";
 import { walletAvatarColor } from "../../../lib/walletAvatar";
 import { Tooltip } from "../../../components/atoms";
 import { DataTable, dataCell, dataCellRight, PillSearch, MiniToggle, EmptyRow } from "./ui";
-import { fmtNative } from "./money";
 
 /** A wallet as a table shows it. */
 export interface WalletTag {
@@ -54,16 +53,6 @@ function alertToTrade(a: WalletTradeAlert): WalletTradeRow {
     timestamp: a.timestamp,
     usdValue: a.usdValue,
   };
-}
-
-function formatAmount(n: number): string {
-  if (!Number.isFinite(n) || n === 0) return "0";
-  if (n < 0.0001) return n.toExponential(2);
-  if (n < 1) return n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "");
-  if (n < 1_000) return n.toFixed(2);
-  if (n < 1_000_000) return (n / 1_000).toFixed(2) + "K";
-  if (n < 1_000_000_000) return (n / 1_000_000).toFixed(2) + "M";
-  return (n / 1_000_000_000).toFixed(2) + "B";
 }
 
 /* ── Shared table chrome: muted-header tables (DataTable in ./ui) ─────── */
@@ -130,7 +119,7 @@ export function HoldingsTab({
   const valueText = (usd: number) =>
     ccy === "SOL"
       ? (solPrice > 0
-        ? `${fmtNative(usd / solPrice)} ${native}`
+        ? `${fmtCoin(usd / solPrice)} ${native}`
         : usd === 0 ? `0 ${native}` : "—")
       : fmtUsd(usd);
   const showWallets = !!holders && !phone;
@@ -190,11 +179,11 @@ export function HoldingsTab({
                   <AvatarStack wallets={holders!.get(h.mint) ?? []} />
                 </td>
               )}
-              {!phone && <td data-label="Amount" style={cellRight}>{formatAmount(h.amount)}</td>}
+              {!phone && <td data-label="Amount" style={cellRight}>{fmtTokens(h.amount)}</td>}
               <td data-label="Value" style={cellRight}>
                 {valueText(usd)}
                 {phone ? (
-                  <div style={{ fontSize: 10.5, color: "var(--paper-4)", marginTop: 2 }}>{formatAmount(h.amount)}</div>
+                  <div style={{ fontSize: 10.5, color: "var(--paper-4)", marginTop: 2 }}>{fmtTokens(h.amount)}</div>
                 ) : (
                   <span style={{ display: "inline-block", minWidth: 44, color: "var(--paper-4)", fontSize: 11 }}>
                     {pct >= 0.1 ? `${pct.toFixed(1)}%` : ""}
@@ -287,12 +276,7 @@ export function ActivityTab({
       {spotRows.map((row) => {
         const t = row.trade;
         const isBuy = t.transactionType === "buy";
-        const usdValue =
-          typeof t.usdValue === "number" && t.usdValue > 0
-            ? t.usdValue
-            : solPrice > 0 && t.solAmount != null
-            ? t.solAmount * solPrice
-            : null;
+        const usdValue = tradeUsd(t, solPrice);
         return (
           <tr
             key={tradeIdentityKey(t)}
@@ -335,7 +319,7 @@ export function ActivityTab({
                 chart
               />
             </td>
-            {!phone && <td data-label="Tokens" style={cellRight}>{formatAmount(t.tokensAmount)}</td>}
+            {!phone && <td data-label="Tokens" style={cellRight}>{fmtTokens(t.tokensAmount)}</td>}
             <td data-label="Value" style={cellRight}>
               {usdValue != null ? fmtUsd(usdValue) : "—"}
               {phone && row.ms > 0 && (

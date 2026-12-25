@@ -2,12 +2,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useTrades, type TradeTimeRange } from "../../hooks/useTrades";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
+import { useDismiss } from "../../hooks/useDismiss";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { useApp } from "../../contexts/AppContext";
 import { formatAge, useLiveAge } from "../../lib/ageRegistry";
 import { Icon, Tooltip, SolSymbol } from "../atoms";
 import { WalletLabel } from "../../hooks/useWalletLabels";
-import { mergeTradeLists, tradeKey, tradeNative } from "../../lib/trades";
+import { fmtTradeNative, mergeTradeLists, tradeKey, tradeNative, tradePriceUsd, tradeUsd } from "../../lib/trades";
 import { fmtClock, fmtPrice, fmtTokens, fmtUsd } from "../../lib/format";
 import {
   formatTimestampRangeShort,
@@ -91,16 +92,7 @@ export function TradesTable({
     (timestampMinMs != null && isFinite(timestampMinMs)) ||
     (timestampMaxMs != null && isFinite(timestampMaxMs));
 
-  useEffect(() => {
-    if (!timestampFilterOpen) return;
-    function onDocClick(e: MouseEvent) {
-      if (!timestampFilterRef.current?.contains(e.target as Node)) {
-        setTimestampFilterOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [timestampFilterOpen]);
+  useDismiss(timestampFilterOpen, () => setTimestampFilterOpen(false), timestampFilterRef);
 
   // One row per id, sorted; then the category / amount filters apply. A
   // time range is the API's window (useTrades sends it).
@@ -365,26 +357,15 @@ const TradeRow = React.memo(function TradeRow({
   const shown = flags.length > MAX_FLAGS ? flags.slice(0, MAX_FLAGS - 1) : flags;
   const folded = flags.slice(shown.length);
 
-  const avgP = trade.avgPrice || 0;
-  let mcapOrPrice = "–";
-  if (display === "mcap") {
-    const mc = avgP * solPrice * supply;
-    if (mc > 0) mcapOrPrice = fmtUsd(mc);
-  } else {
-    const price = avgP * solPrice;
-    if (price > 0) mcapOrPrice = fmtPrice(price);
-  }
+  const price = tradePriceUsd(trade, solPrice);
+  const mcapOrPrice = price == null ? "–"
+    : display === "price" ? fmtPrice(price)
+    : supply > 0 ? fmtUsd(price * supply) : "–";
 
   // Unknown volume renders "–" (never "0"), with no bar and the lightest tint.
   const native = tradeNative(trade);
   const solAmt = native ?? 0;
-  const usd = native != null && solPrice > 0
-    ? native * solPrice
-    : typeof trade.usdValue === "number" && Number.isFinite(trade.usdValue) ? trade.usdValue : null;
-  const totalLabel =
-    currency === "usd" && solPrice > 0
-      ? usd != null ? fmtUsd(usd) : "–"
-      : native != null ? native.toFixed(native >= 100 ? 1 : native >= 1 ? 2 : 3) : "–";
+  const totalLabel = currency === "usd" ? fmtUsd(tradeUsd(trade, solPrice)) : fmtTradeNative(trade);
 
   const pct = volumeBarPct(solAmt);
   const tintPct = rowTintOpacity(solAmt);

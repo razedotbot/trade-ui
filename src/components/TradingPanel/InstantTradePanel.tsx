@@ -17,7 +17,7 @@ import { useUserPreference } from "../../hooks/useUserPreference";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import type { TokenPnlData } from "../../hooks/useTokenPnl";
-import { fmtNum, fmtUsd } from "../../lib/format";
+import { fmtCoin, fmtNum, fmtUsd } from "../../lib/format";
 import {
   defaultInstantPresets, PREF_KEYS, PRESET_KEYS,
   type InstantPresets,
@@ -362,7 +362,7 @@ export function InstantTradePanel({ isOpen, onClose, mint, quote, pnl, onTrade }
         {tradeError && (
           <div style={{ fontSize: 10, color: "#f87171", background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: 4, padding: "4px 8px", fontFamily: "var(--font-mono, monospace)" }}>{tradeError}</div>
         )}
-        <SectionHeader label="Buy" ticker={quote.label} value={quoteBalance.toFixed(2)} />
+        <SectionHeader label="Buy" ticker={quote.label} value={fmtCoin(quoteBalance)} />
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
           {currentPreset.buyAmounts.slice(0, 4).map((val, i) => (
             <PresetSlot key={`buy-${i}`} value={val} busy={tradingButton === `buy-${i}`} disabled={!!tradingButton} variant="buy" editing={editing} btnH={btnH} onClick={() => handleTrade("buy", val, `buy-${i}`)} onChange={(v) => editPreset("buy", i, v)} />

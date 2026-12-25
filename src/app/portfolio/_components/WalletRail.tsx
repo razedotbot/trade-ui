@@ -16,9 +16,8 @@ import React, { useState } from "react";
 import { Icon, Tooltip } from "../../../components/atoms";
 import { WalletAvatar } from "../../../components/WalletAvatar";
 import { explorerAccountUrl, type ChainId } from "../../../lib/chains";
-import { shortAddr } from "../../../lib/format";
+import { fmtCoin, fmtUsd, shortAddr } from "../../../lib/format";
 import type { RuntimeConfig, VaultWallet, WalletFamily } from "../../../lib/vault/client";
-import { fmtNative, fmtValue } from "./money";
 
 export interface RailWallet {
   wallet: VaultWallet;
@@ -275,10 +274,10 @@ function Values({ usd, native, symbol }: { usd: number | null; native: number | 
       {usd == null ? (
         <span className="skeleton" style={{ width: 48, height: 11, borderRadius: 3 }} />
       ) : (
-        <span style={{ fontSize: 12.5, color: usd > 0 ? "var(--paper)" : "var(--paper-4)" }}>{fmtValue(usd)}</span>
+        <span style={{ fontSize: 12.5, color: usd > 0 ? "var(--paper)" : "var(--paper-4)" }}>{fmtUsd(usd)}</span>
       )}
       {native != null && (
-        <span style={{ fontSize: 10.5, color: "var(--paper-4)", whiteSpace: "nowrap" }}>{fmtNative(native)} {symbol}</span>
+        <span style={{ fontSize: 10.5, color: "var(--paper-4)", whiteSpace: "nowrap" }}>{fmtCoin(native)} {symbol}</span>
       )}
     </div>
   );

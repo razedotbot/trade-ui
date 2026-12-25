@@ -1,6 +1,6 @@
 "use client";
 import { isDemo } from "../../lib/demo";
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientNav } from "./ClientPages";
 import { BrandMark, ChainIcon, Icon, QuoteAssetIcon, Tooltip } from "../atoms";
 import type { BrandMarkHandle } from "../atoms/BrandMark";
@@ -11,15 +11,13 @@ import { useUserWallets } from "../../hooks/useUserWallets";
 import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
 import { quoteMints } from "../../lib/quoteMints";
+import { fmtCoin } from "../../lib/format";
+import { useDismiss } from "../../hooks/useDismiss";
 import { SettingsModal } from "./SettingsModal";
 import { WalletSelectorPopup } from "../TradingPanel/WalletSelectorPopup";
 import { lockNow } from "./LockGate";
 import { UpdateButton } from "../update/Updates";
 import { checkForUpdates, openUpdateScreen } from "../../lib/update";
-
-function QuoteMintIcon({ label, size }: { label: string; size: number }) {
-  return <QuoteAssetIcon label={label} size={size} />;
-}
 
 // What the desktop header needs beside the navigation and the account
 // cluster: the sidebar chevron and logo, the grid gaps and padding, and the
@@ -38,16 +36,16 @@ type HeaderFit = "full" | "icon" | "menu";
 // (Sidebar re-reads this every time it opens).
 const SIDEBAR_PAGE_KEY = "spool.sidebar.page";
 
-type NavItem = { id: string; label: string; path: string; icon: React.ReactNode };
+type NavItem = { id: string; label: string; path: string };
 
 const NAV: NavItem[] = [
-  { id: "discover", label: "Discover", path: "/discover", icon: Icon.trend(12) },
-  { id: "monitor", label: "Trenches", path: "/trenches", icon: Icon.eyeLine(12) },
-  { id: "portfolio", label: "Portfolio", path: "/portfolio", icon: Icon.portfolio(12) },
-  { id: "swap", label: "Swap", path: "/swap", icon: Icon.swap(12) },
-  { id: "deploy", label: "Deploy", path: "/deploy", icon: Icon.rocket(12) },
-  { id: "orders", label: "Orders", path: "/orders", icon: Icon.clock(12) },
-  { id: "tracker", label: "Tracker", path: "/tracker", icon: Icon.eye(12) },
+  { id: "discover", label: "Discover", path: "/discover" },
+  { id: "monitor", label: "Trenches", path: "/trenches" },
+  { id: "portfolio", label: "Portfolio", path: "/portfolio" },
+  { id: "swap", label: "Swap", path: "/swap" },
+  { id: "deploy", label: "Deploy", path: "/deploy" },
+  { id: "orders", label: "Orders", path: "/orders" },
+  { id: "tracker", label: "Tracker", path: "/tracker" },
 ];
 
 export function TopBar() {
@@ -103,7 +101,6 @@ export function TopBar() {
   };
 
   const isActive = (p: string) => p === "/" ? pathname === "/" : pathname?.startsWith(p);
-  const nav = NAV;
   const openSearch = () => setSearchOpen(true);
 
   if (isMobile || fit === "menu") {
@@ -144,7 +141,7 @@ export function TopBar() {
         <MobileNavSheet
           open={navOpen}
           onClose={() => setNavOpen(false)}
-          nav={nav}
+          nav={NAV}
           isActive={isActive}
           onNavigate={(p) => { navigate(p); setNavOpen(false); }}
           sidebarOpen={sidebarOpen}
@@ -196,7 +193,7 @@ export function TopBar() {
           />
         </div>
         <ScrollableNav
-          items={nav}
+          items={NAV}
           pathname={pathname}
           isActive={isActive}
           onNavigate={navigate}
@@ -333,19 +330,7 @@ function SettingsButton() {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useDismiss(open, () => setOpen(false), rootRef);
 
   return (
     <div ref={rootRef} style={{ position: "relative", display: "inline-flex" }}>
@@ -470,13 +455,6 @@ function SettingsMenuItem({
   );
 }
 
-function formatQuoteBalance(v: number): string {
-  if (!isFinite(v)) return "–";
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(2)}K`;
-  return v.toFixed(2);
-}
-
 function useActiveWalletBalances() {
   const userWallets = useUserWallets();
   const wallets = userWallets.activeWallets;
@@ -504,23 +482,6 @@ function useActiveWalletBalances() {
   return { quoteBalances };
 }
 
-/** Close a popover on a click outside `ref` or on Escape. */
-function useDismiss(ref: React.RefObject<HTMLElement | null>, open: boolean, close: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [ref, open, close]);
-}
-
 const popover: React.CSSProperties = {
   position: "absolute",
   top: "calc(100% + 6px)",
@@ -537,8 +498,7 @@ function ChainPicker() {
   const { chain, chainId, setChain, chains } = useChain();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(rootRef, open, close);
+  useDismiss(open, () => setOpen(false), rootRef);
 
   return (
     <div ref={rootRef} style={{ position: "relative" }}>
@@ -627,7 +587,7 @@ function WalletBalanceMenu() {
   const [activeQuote, setQuote] = useQuoteMint();
   const quotes = quoteMints(chainId);
   const bal = quoteBalances[activeQuote.label];
-  const balText = bal?.loading ? "…" : formatQuoteBalance(bal?.value ?? 0);
+  const balText = bal?.loading ? "…" : fmtCoin(bal?.value ?? 0);
 
   const payWith = quotes.length > 1 ? (
     <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
@@ -638,7 +598,7 @@ function WalletBalanceMenu() {
         const active = q.label === activeQuote.label;
         const b = quoteBalances[q.label];
         return (
-          <Tooltip key={q.label} content={`${q.label}: ${b?.loading ? "…" : formatQuoteBalance(b?.value ?? 0)}`} placement="top">
+          <Tooltip key={q.label} content={`${q.label}: ${b?.loading ? "…" : fmtCoin(b?.value ?? 0)}`} placement="top">
             <button
               type="button"
               aria-pressed={active}
@@ -654,7 +614,7 @@ function WalletBalanceMenu() {
                 fontSize: 10.5, cursor: "pointer",
               }}
             >
-              <QuoteMintIcon label={q.label} size={12} />
+              <QuoteAssetIcon label={q.label} size={12} />
               {q.label}
             </button>
           </Tooltip>
@@ -688,7 +648,7 @@ function WalletBalanceMenu() {
         onMouseLeave={(e) => { if (!open) e.currentTarget.style.borderColor = "var(--line-soft)"; }}
       >
         <span style={{ color: "var(--paper-3)", display: "inline-flex" }}>{Icon.wallet(13)}</span>
-        <QuoteMintIcon label={activeQuote.label} size={14} />
+        <QuoteAssetIcon label={activeQuote.label} size={14} />
         {balText}
         <ChainChevron open={open} />
       </button>

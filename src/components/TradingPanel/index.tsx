@@ -17,7 +17,7 @@ import { clampSlippageBps, type TradeBody } from "../../api/localTrade";
 import { useTradeSettings, useWalletTrade } from "../../hooks/useWalletTrade";
 import { useTokenPnl } from "../../hooks/useTokenPnl";
 import { Icon, PriorityFeeInput, SlippageInput, Tooltip, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
-import { fmtNum, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
+import { fmtCoin, fmtNum, fmtUsd, shortAddr } from "../../lib/format";
 import { explorerAccountUrl, explorerName, getActiveChain, isEvmChain } from "../../lib/chains";
 import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useUserPreference } from "../../hooks/useUserPreference";
@@ -37,11 +37,6 @@ import { evmRouteLabel } from "../../lib/vault/client";
 import { EXACT_OUT_EVM } from "../../lib/evm/plan";
 import { OrderPanel } from "../automation/OrderPanel";
 import { AlertPanel } from "../automation/AlertPanel";
-
-function fmtNativeBalance(amount: number, label: string): string {
-  if (label === "SOL") return fmtSol(amount, amount < 10 ? 3 : 2);
-  return amount.toFixed(amount < 10 ? 3 : 2);
-}
 
 interface Props {
   mint: string;
@@ -329,7 +324,7 @@ export function TradingPanel({ mint }: Props) {
                 iconSize={10}
                 style={{ color: "var(--paper)", fontWeight: 600 }}
               >
-                {fmtNativeBalance(effectiveQuote, activeQuote.label)}
+                {fmtCoin(effectiveQuote)}
               </QuoteAmount>
             ) : (
               // Sell: the held balance of the token being traded, tagged with

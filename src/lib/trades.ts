@@ -30,6 +30,26 @@ export function tradeNative(t: Pick<Trade, "solAmount">): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+/** `tradeNative` as text, "–" when the API has none. */
+export function fmtTradeNative(t: Pick<Trade, "solAmount">): string {
+  const v = tradeNative(t);
+  return v == null ? "–" : v.toFixed(v >= 100 ? 1 : v >= 1 ? 2 : 3);
+}
+
+/** What a row was worth in USD at its time; without the API's figure, its
+ *  native volume at the coin's price now. */
+export function tradeUsd(t: Pick<Trade, "solAmount" | "usdValue">, nativeUsd: number): number | null {
+  if (typeof t.usdValue === "number" && Number.isFinite(t.usdValue)) return t.usdValue;
+  const native = tradeNative(t);
+  return native != null && nativeUsd > 0 ? native * nativeUsd : null;
+}
+
+/** The same for one token's price in the row. */
+export function tradePriceUsd(t: Pick<Trade, "avgPrice" | "avgPriceUSD">, nativeUsd: number): number | null {
+  if (t.avgPriceUSD != null && t.avgPriceUSD > 0) return t.avgPriceUSD;
+  return t.avgPrice != null && t.avgPrice > 0 && nativeUsd > 0 ? t.avgPrice * nativeUsd : null;
+}
+
 /**
  * Merges an API answer (a REST page or a WS snapshot) into a list: a row the
  * list holds is replaced by the answer's copy (its tags and amounts are the

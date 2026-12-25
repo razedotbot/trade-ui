@@ -39,6 +39,17 @@ export function fmtTokens(raw?: number | null): string {
   return Number(v.toPrecision(3)).toString();
 }
 
+/** An amount of a coin held or paid with (SOL, ETH, USDC): four decimals under
+ *  10, two up to ten thousand, then compact. */
+export function fmtCoin(raw?: number | null): string {
+  const v = asNum(raw);
+  if (v == null) return "–";
+  if (v < 0) return `-${fmtCoin(-v)}`;
+  if (v >= 1e4) return fmtNum(v);
+  if (v > 0 && v < 1e-4) return "<0.0001";
+  return v.toLocaleString("en-US", { maximumFractionDigits: v < 10 ? 4 : 2 });
+}
+
 /** A time of day, HH:MM:SS (local). */
 export function fmtClock(tsMs: number): string {
   const d = new Date(tsMs);
@@ -88,7 +99,7 @@ export function fmtUsd(raw?: number | null): string {
   if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
   if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
-  if (v >= 0.01) return `$${v.toFixed(2)}`;
+  if (v >= 0.01 || v === 0) return `$${v.toFixed(2)}`;
   return `$${v.toFixed(4)}`;
 }
 

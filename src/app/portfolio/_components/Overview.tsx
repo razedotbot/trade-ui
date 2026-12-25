@@ -9,24 +9,17 @@ import { WalletAvatar } from "../../../components/WalletAvatar";
 import { PnlAreaChart } from "./PnlAreaChart";
 import { PnlCalendarModal } from "./PnlCalendarModal";
 import { usePnlSeries, type PnlTimeframe } from "./usePnlSeries";
-import { fmtNative, fmtValue } from "./money";
+import { fmtCoin, fmtUsd } from "../../../lib/format";
 
 export interface CashLine {
   /** SOL / ETH / BNB / USDC / USD1 */
   label: string;
   amount: number;
-  stable: boolean;
 }
 
 export type ViewScope =
   | { kind: "all" }
   | { kind: "wallet"; label: string; avatarIndex: number };
-
-function fmtStable(v: number): string {
-  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  return v.toLocaleString("en-US", { maximumFractionDigits: 2 });
-}
 
 export function Overview({
   scope, onShowAll, addresses, native, totalValueUsd, cash, loading, balanceError, wide, phone,
@@ -69,7 +62,7 @@ export function Overview({
         }}>
           {loading
             ? <span className="skeleton" style={{ display: "inline-block", width: 180, height: 38, borderRadius: 6 }} />
-            : fmtValue(totalValueUsd)}
+            : fmtUsd(totalValueUsd)}
         </div>
 
         <div className="mono" style={{
@@ -79,7 +72,7 @@ export function Overview({
           {shownCash.map((c) => (
             <span key={c.label} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <QuoteAssetIcon label={c.label} size={12} />
-              {c.stable ? fmtStable(c.amount) : fmtNative(c.amount)}
+              {fmtCoin(c.amount)}
               <span style={{ color: "var(--paper-4)" }}>{c.label}</span>
             </span>
           ))}

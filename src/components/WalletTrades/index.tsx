@@ -3,11 +3,11 @@ import React, { useCallback, useRef } from "react";
 import { useWalletTrades } from "../../hooks/useWalletTrades";
 import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { TokenIdentity } from "../atoms";
-import { tradeKeyAcrossTokens, tradeNative } from "../../lib/trades";
-import { fmtTokens } from "../../lib/format";
+import { fmtTradeNative, tradeKeyAcrossTokens, tradeUsd } from "../../lib/trades";
+import { fmtTokens, fmtUsd } from "../../lib/format";
 import { formatAge } from "../../lib/ageRegistry";
+import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import type { WalletTradeRow } from "../../api/client";
-import type { Trade } from "../../types";
 import styles from "../TradesTable/styles.module.css";
 
 interface Props {
@@ -17,21 +17,10 @@ interface Props {
   onTokenClick?: (mint: string) => void;
 }
 
-// Unknown volume is "–", never "0".
-function fmtSol(t: Trade): string {
-  const sol = tradeNative(t);
-  return sol != null ? sol.toFixed(3) : "–";
-}
-
-function fmtUsd(t: Trade, solPrice: number): string {
-  const sol = tradeNative(t);
-  const usd = sol != null ? sol * solPrice : typeof t.usdValue === "number" ? t.usdValue : null;
-  return usd != null && Number.isFinite(usd) ? `$${usd.toFixed(2)}` : "–";
-}
-
 export function WalletTrades({ address, solPrice = 0, limit = 50, onTokenClick }: Props) {
   const { trades, loading, loadingMore, hasMore, autoMore, error, moreError, loadMore } =
     useWalletTrades(address, limit);
+  const native = nativeSymbol(getActiveChain());
 
   // Pages load on scroll only: a list that does not overflow its box would keep
   // the sentinel in view and walk every page unasked, so it gets the button.
@@ -62,7 +51,7 @@ export function WalletTrades({ address, solPrice = 0, limit = 50, onTokenClick }
               <th>Time</th>
               <th>Type</th>
               <th>Token</th>
-              <th>SOL</th>
+              <th>{native}</th>
               <th>Tokens</th>
               {solPrice > 0 && <th>USD</th>}
             </tr>
@@ -108,10 +97,10 @@ export function WalletTrades({ address, solPrice = 0, limit = 50, onTokenClick }
                       chart
                     />
                   </td>
-                  <td data-label="SOL" className={styles.mono}>{fmtSol(t)}</td>
+                  <td data-label={native} className={styles.mono}>{fmtTradeNative(t)}</td>
                   <td data-label="Tokens" className={styles.mono}>{fmtTokens(t.tokensAmount)}</td>
                   {solPrice > 0 && (
-                    <td data-label="USD" className={styles.mono}>{fmtUsd(t, solPrice)}</td>
+                    <td data-label="USD" className={styles.mono}>{fmtUsd(tradeUsd(t, solPrice))}</td>
                   )}
                 </tr>
               );

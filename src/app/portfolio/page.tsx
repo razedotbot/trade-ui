@@ -226,11 +226,10 @@ export default function PortfolioPage() {
 
   const viewTotal = useMemo(() => inView.reduce((s, w) => s + (sums.get(w.id)?.valueUsd ?? 0), 0), [inView, sums]);
   const cash = useMemo<CashLine[]>(() => [
-    { label: native, amount: inView.reduce((s, w) => s + (sums.get(w.id)?.native ?? 0), 0), stable: false },
+    { label: native, amount: inView.reduce((s, w) => s + (sums.get(w.id)?.native ?? 0), 0) },
     ...stables.map((q) => ({
       label: q.label,
       amount: inView.reduce((s, w) => s + (sums.get(w.id)?.stable[q.mint as string] ?? 0), 0),
-      stable: true,
     })),
   ], [native, inView, sums, stables]);
 

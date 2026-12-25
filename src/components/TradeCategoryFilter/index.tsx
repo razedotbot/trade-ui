@@ -1,6 +1,7 @@
 "use client";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Icon } from "../atoms";
+import { useDismiss } from "../../hooks/useDismiss";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { viewportMaxWidth } from "../../lib/popover";
 
@@ -56,21 +57,7 @@ export function TradeCategoryFilter<C extends string>({
   const isPhone = useIsPhone();
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  useDismiss(open, () => setOpen(false), rootRef);
 
   const pick = (cat: C | null) => {
     onChange(cat);

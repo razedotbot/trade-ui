@@ -5,7 +5,7 @@ import { formatAge, useLiveAge } from "../../lib/ageRegistry";
 import { SolSymbol } from "../atoms";
 import { getActiveChain, nativeSymbol } from "../../lib/chains";
 import { useIsMobile } from "../../hooks/useMediaQuery";
-import { tradeKey, tradeNative } from "../../lib/trades";
+import { fmtTradeNative, tradeKey, tradeNative, tradePriceUsd, tradeUsd } from "../../lib/trades";
 import { fmtClock, fmtUsd } from "../../lib/format";
 
 /// Compact live trade tape pinned to the right of the chart on the token page:
@@ -19,26 +19,6 @@ const TOKEN_TRADES_SIDEBAR_WIDTH = 240;
 function AgeCell({ tsMs, frozen }: { tsMs: number; frozen?: boolean }) {
   const ref = useLiveAge<HTMLSpanElement>(tsMs, frozen);
   return <span ref={ref}>{frozen ? fmtClock(tsMs) : formatAge(tsMs)}</span>;
-}
-
-function priceUsd(t: Trade, solPrice: number): number {
-  if (t.avgPriceUSD != null) {
-    const p = typeof t.avgPriceUSD === "number" ? t.avgPriceUSD : Number(t.avgPriceUSD);
-    if (isFinite(p) && p > 0) return p;
-  }
-  return (Number(t.avgPrice) || 0) * solPrice;
-}
-
-const fmtUsdIfAny = (n: number) => (n > 0 ? fmtUsd(n) : "–");
-
-// Unknown volume is "–", never "0".
-function fmtAmountLabel(t: Trade, currency: "usd" | "sol", solPrice: number): string {
-  const sol = tradeNative(t);
-  if (currency === "usd" && solPrice > 0) {
-    if (sol != null) return fmtUsdIfAny(sol * solPrice);
-    return typeof t.usdValue === "number" ? fmtUsdIfAny(t.usdValue) : "–";
-  }
-  return sol != null ? sol.toFixed(sol >= 100 ? 1 : sol >= 1 ? 2 : 3) : "–";
 }
 
 export function TokenTradesSidebar({
@@ -109,7 +89,7 @@ export function TokenTradesSidebar({
           </div>
           {trades.map((t) => {
             const isBuy = t.transactionType === "buy";
-            const mcap = priceUsd(t, solPrice) * supply;
+            const price = tradePriceUsd(t, solPrice);
             return (
               <div key={tradeKey(t)} style={{
                 display: "grid",
@@ -124,7 +104,7 @@ export function TokenTradesSidebar({
                   textAlign: "right",
                   color: isBuy ? "var(--buy)" : "var(--sell)",
                   fontWeight: 600,
-                }}>{fmtUsdIfAny(mcap)}</span>
+                }}>{price != null && supply > 0 ? fmtUsd(price * supply) : "–"}</span>
                 <span style={{
                   textAlign: "right",
                   display: "inline-flex",
@@ -137,7 +117,7 @@ export function TokenTradesSidebar({
                       <SolSymbol size={9} />
                     </span>
                   )}
-                  {fmtAmountLabel(t, currency, solPrice)}
+                  {currency === "usd" ? fmtUsd(tradeUsd(t, solPrice)) : fmtTradeNative(t)}
                 </span>
               </div>
             );

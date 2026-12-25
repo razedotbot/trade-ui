@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Modal } from "../../../components/atoms";
 import { ModalShell } from "./atoms";
 import { MiniToggle, UiGlyph } from "./ui";
-import { fmtUsd, fmtSol } from "../../../lib/format";
+import { fmtNum, fmtUsd, fmtSol } from "../../../lib/format";
 import { useMonthlyPnl } from "./usePnlSeries";
 
 const MONTHS = [
@@ -211,7 +211,7 @@ export function PnlCalendarModal({
                     whiteSpace: "nowrap", textAlign: "center",
                   }}>
                     {currency === "USD"
-                      ? `${val > 0 ? "+" : "−"}${compactUsd(Math.abs(val))}`
+                      ? `${val > 0 ? "+" : "−"}${Math.abs(val) < 1 ? Math.abs(val).toFixed(2) : fmtNum(Math.abs(val))}`
                       : `${val > 0 ? "+" : "−"}${fmtSol(Math.abs(val), 2)}`}
                   </span>
                 )}
@@ -245,14 +245,6 @@ export function PnlCalendarModal({
       </ModalShell>
     </Modal>
   );
-}
-
-function compactUsd(v: number): string {
-  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  if (v >= 100) return `${Math.round(v)}`;
-  if (v >= 1) return v.toFixed(0);
-  return v.toFixed(2);
 }
 
 function DayCount({ label, value, tone }: { label: string; value: number; tone: string }) {

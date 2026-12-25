@@ -15,6 +15,7 @@ import { addressKey } from "../../lib/address";
 import { solPriceToChartAxis } from "../../lib/chartAxis";
 import { mergeTradeLists, tradeKey } from "../../lib/trades";
 import { useUserPreference } from "../../hooks/useUserPreference";
+import { useDismiss } from "../../hooks/useDismiss";
 import { PREF_KEYS } from "../TradingPanel/presets";
 import { TradeCategoryFilter } from "../TradeCategoryFilter";
 import { TokenTradesSidebar } from "../TokenTradesSidebar";
@@ -269,14 +270,7 @@ export function TokenLayout({ mint }: TokenLayoutProps) {
   const [amountMaxInput, setAmountMaxInput] = useState<string>("");
   const [amountFilterCurrency, setAmountFilterCurrency] = useState<"sol" | "usd">("sol");
   const amountFilterRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!amountFilterOpen) return;
-    function onDocClick(e: MouseEvent) {
-      if (!amountFilterRef.current?.contains(e.target as Node)) setAmountFilterOpen(false);
-    }
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [amountFilterOpen]);
+  useDismiss(amountFilterOpen, () => setAmountFilterOpen(false), amountFilterRef);
   const amountMinSol = useMemo(() => {
     const n = parseFloat(amountMinInput);
     if (!isFinite(n) || n < 0) return null;

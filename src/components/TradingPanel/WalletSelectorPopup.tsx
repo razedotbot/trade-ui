@@ -2,7 +2,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, SolSymbol } from "../atoms";
-import { fmtSol, shortAddr } from "../../lib/format";
+import { useDismiss } from "../../hooks/useDismiss";
+import { fmtCoin, fmtUsd, shortAddr } from "../../lib/format";
 import { getActiveChain } from "../../lib/chains";
 import { useUserWallets, type UserWallet } from "../../hooks/useUserWallets";
 import { WalletAvatar } from "../WalletAvatar";
@@ -43,24 +44,7 @@ export function WalletSelectorPopup({ anchorRef, onClose, inline = false, footer
     setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
   }, [anchorRef, inline]);
 
-  useEffect(() => {
-    function onDoc(e: MouseEvent) {
-      const t = e.target as Node;
-      if (!popupRef.current) return;
-      if (popupRef.current.contains(t)) return;
-      if (anchorRef.current && anchorRef.current.contains(t)) return;
-      onClose();
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDoc);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [anchorRef, onClose]);
+  useDismiss(true, onClose, popupRef, anchorRef);
 
   const platformWallets = userWallets.wallets;
   const activePlatformCount = platformWallets.filter((w) => activeIds.has(w.id)).length;
@@ -361,7 +345,7 @@ function WalletRow({
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {fmtSol(sol, 2)}
+            {fmtCoin(sol)}
           </span>
         </div>
 
@@ -374,14 +358,7 @@ function WalletRow({
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {`$ ${
-            stableBal >= 1e6
-              ? `${(stableBal / 1e6).toFixed(2)}M`
-              : stableBal.toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })
-          }`}
+          {fmtUsd(stableBal)}
         </span>
       </div>
     </button>
