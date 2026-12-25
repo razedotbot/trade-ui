@@ -358,9 +358,10 @@ const TradeRow = React.memo(function TradeRow({
   const folded = flags.slice(shown.length);
 
   const price = tradePriceUsd(trade, solPrice);
+  // No market cap when the trade's price is not the token's market price.
   const mcapOrPrice = price == null ? "–"
     : display === "price" ? fmtPrice(price)
-    : supply > 0 ? fmtUsd(price * supply) : "–";
+    : supply > 0 && !trade.isThinPool ? fmtUsd(price * supply) : "–";
 
   // Unknown volume renders "–" (never "0"), with no bar and the lightest tint.
   const native = tradeNative(trade);
