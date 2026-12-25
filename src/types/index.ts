@@ -104,6 +104,9 @@ export interface Trade {
   isProTrader?: boolean;
   /** The API's maker tags for the row, lowercase (openapi `Trade.tags`). */
   tags?: string[];
+  /** The trade happened, but its price is not the token's market price
+   *  (openapi `Trade.isThinPool`): listed, never a last price or market cap. */
+  isThinPool?: boolean;
   /** Set on a row the UI took from a single live frame; rows from an API
    *  answer (REST page, WS snapshot) leave it unset. */
   live?: boolean;

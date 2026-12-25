@@ -84,6 +84,7 @@ export function useLiveTradePrices(
     const unsub = ws.on("trade", (msg) => {
       const mint = String(msg.tokenMint ?? "");
       if (!mint || !wantedRef.current.has(mint)) return;
+      if (msg.isThinPool) return; // not the token's market price
       const price = toNum(msg.avgPrice);
       if (!isFinite(price) || price <= 0) return;
       pendingRef.current.set(mint, { price, ts: Date.now() });
@@ -132,7 +133,8 @@ export function useLiveTradePrices(
     const unsubSnapshot = ws.on("trade_snapshot", (msg) => {
       const mint = String(msg.tokenMint ?? "");
       if (!mint || !wantedRef.current.has(mint) || !Array.isArray(msg.trades)) return;
-      const prices = (msg.trades as Array<{ avgPrice?: number }>)
+      const prices = (msg.trades as Array<{ avgPrice?: number; isThinPool?: boolean }>)
+        .filter((t) => !t.isThinPool)
         .map((t) => toNum(t.avgPrice))
         .filter((p) => isFinite(p) && p > 0)
         .reverse()
