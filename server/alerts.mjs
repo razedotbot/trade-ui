@@ -7,35 +7,21 @@
  */
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
+import { AppError, cleanText } from "./common.mjs";
+import { tokenAddress } from "./keys.mjs";
 import { FeedError, MAX_FEED_TOKENS, tokenKey } from "./market-feed.mjs";
 
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
-
-export class AlertError extends Error {
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class AlertError extends AppError {}
 
 const bad = (m) => new AlertError("bad_request", m);
 const newId = () => `a_${crypto.randomBytes(8).toString("hex")}`;
-
-function cleanText(v, max) {
-  if (v == null) return null;
-  const s = String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
-  return s || null;
-}
 
 /** An alert request → the alert to keep. Throws a 400. */
 export function checkAlert(body, chains) {
   const chain = String(body?.chain ?? "");
   if (!chains.includes(chain)) throw bad("Unknown chain");
-  let token = String(body.token ?? "").trim();
-  if (chain === "sol" ? !MINT_RE.test(token) : !EVM_RE.test(token)) throw bad("Not a token address of this chain");
-  if (chain !== "sol") token = token.toLowerCase();
+  const token = tokenAddress(chain, body.token);
+  if (!token) throw bad("Not a token address of this chain");
   const metric = String(body.metric ?? "");
   if (metric !== "price" && metric !== "mcap") throw bad("Alert on price or market cap");
   const op = String(body.op ?? "");

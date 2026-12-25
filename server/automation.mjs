@@ -18,18 +18,14 @@
  *   GET  /api/automation/events      session: server-sent events — `orders`,
  *                                    `alerts`, `alert` (one that just fired), `status`
  */
+import { AppError } from "./common.mjs";
+
 const ORDER_ROUTE = /^\/api\/orders\/(o_[0-9a-f]{16})\/(cancel|rearm|delete)$/;
 const ALERT_ROUTE = /^\/api\/alerts\/(a_[0-9a-f]{16})\/(rearm|delete)$/;
 const TRACKED_ROUTE = /^\/api\/tracked\/(t_[0-9a-f]{16})(?:\/(delete))?$/;
 const HEARTBEAT_MS = 25_000;
 
-export class AutomationError extends Error {
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class AutomationError extends AppError {}
 
 /** Whether server/automation.mjs answers `pathname`. */
 export function isAutomationPath(pathname) {

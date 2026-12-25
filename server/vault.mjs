@@ -40,6 +40,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import { constants as fsc } from "node:fs";
 import path from "node:path";
+import { AppError, cleanText } from "./common.mjs";
 import { decodeSecret, encodeSecret, generateKey, KeyError, parseSecret } from "./keys.mjs";
 
 export const VAULT_FILE = "vault.json";
@@ -56,14 +57,7 @@ const MAX_LABEL = 64;
 export const AUTO_LOCK_CHOICES = Object.freeze([0, 5, 15, 30, 60, 240]);
 const DEFAULT_SETTINGS = Object.freeze({ autoLockMinutes: 15 });
 
-export class VaultError extends Error {
-  /** @param {string} code @param {string} message @param {number} [status] */
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class VaultError extends AppError {}
 
 /** Password rules: long enough to resist guessing, NFKC so the same text typed
  *  on another keyboard derives the same key. */
@@ -82,11 +76,7 @@ function normalizePassword(password) {
   return password.normalize("NFKC");
 }
 
-function cleanLabel(label) {
-  if (label == null) return null;
-  const s = String(label).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_LABEL);
-  return s || null;
-}
+const cleanLabel = (label) => cleanText(label, MAX_LABEL);
 
 function newId() {
   return `w_${crypto.randomBytes(8).toString("hex")}`;

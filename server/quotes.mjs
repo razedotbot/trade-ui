@@ -9,19 +9,18 @@
  * a quote may ask for is capped (SWAP_MAX_SLIPPAGE_BPS, default 50 %).
  */
 import crypto from "node:crypto";
+import { AppError } from "./common.mjs";
+import { isSolanaAddress } from "./keys.mjs";
 
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** Venue labels as `GET /venues` spells them ("Raydium AMM V4", "SolFi V2"). */
 const DEX_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
 const U64_MAX = (1n << 64n) - 1n;
 const TTL_MS = 60_000;
 const MAX_KEPT = 2000;
 
-export class QuoteError extends Error {
+export class QuoteError extends AppError {
   constructor(status, code, message) {
-    super(message);
-    this.status = status;
-    this.code = code;
+    super(code, message, status);
   }
 }
 
@@ -34,7 +33,7 @@ export function quoteQuery(sp, { allowSplit = false, maxSlippageBps = 5000 } = {
   const inputMint = sp.get("inputMint") || "";
   const outputMint = sp.get("outputMint") || "";
   const amount = sp.get("amount") || "";
-  if (!MINT_RE.test(inputMint) || !MINT_RE.test(outputMint)) throw bad("bad mint");
+  if (!isSolanaAddress(inputMint) || !isSolanaAddress(outputMint)) throw bad("bad mint");
   if (inputMint === outputMint) throw bad("input and output are the same token");
   if (!/^[1-9][0-9]{0,19}$/.test(amount) || BigInt(amount) > U64_MAX) throw bad("bad amount");
   const q = new URLSearchParams({ inputMint, outputMint, amount });

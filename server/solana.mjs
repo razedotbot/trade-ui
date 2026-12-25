@@ -13,9 +13,9 @@
  *   transfer: a legacy System transfer with a small priority fee, built here.
  */
 import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
+import { AppError } from "./common.mjs";
 import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 /** JSON-RPC: sendTransaction's preflight simulation failed (nothing forwarded). */
 const PREFLIGHT_FAILURE = -32002;
 /**
@@ -39,12 +39,9 @@ const HISTORY_RANGE_MAX_SLOTS = 500_000;
 /** Priority fee a trader may set by hand, in lamports (0.1 SOL). */
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
-export class SolanaError extends Error {
-  /** @param {string} code @param {string} message @param {number} [status] */
+export class SolanaError extends AppError {
   constructor(code, message, status = 502) {
-    super(message);
-    this.code = code;
-    this.status = status;
+    super(code, message, status);
   }
 }
 
@@ -62,7 +59,7 @@ export function swapRequestBody(owner, quote, { priorityFeeLamports, priorityMax
   const bad = () => new SolanaError("bad_request", "Malformed quote", 400);
   if (!q || typeof q !== "object" || Array.isArray(q)) throw bad();
   for (const k of ["inputMint", "outputMint"]) {
-    if (typeof q[k] !== "string" || !MINT_RE.test(q[k])) throw bad();
+    if (!isSolanaAddress(q[k])) throw bad();
   }
   for (const k of ["inAmount", "outAmount", "otherAmountThreshold"]) {
     if (typeof q[k] !== "string" || !/^[0-9]{1,20}$/.test(q[k])) throw bad();
@@ -333,7 +330,7 @@ export function createSolana(config, deps = {}) {
      * (either token program), which is the one a swap spends from.
      */
     async tokenBalance(owner, mint) {
-      if (!isSolanaAddress(owner) || !MINT_RE.test(mint)) throw new SolanaError("bad_request", "Bad address", 400);
+      if (!isSolanaAddress(owner) || !isSolanaAddress(mint)) throw new SolanaError("bad_request", "Bad address", 400);
       const r = await rpc("getTokenAccountsByOwner", [owner, { mint }, { encoding: "jsonParsed", commitment: "confirmed" }]);
       if (!Array.isArray(r?.value)) throw new SolanaError("rpc", "The RPC answered malformed token accounts");
       let best = 0n;
@@ -439,7 +436,7 @@ export function createSolana(config, deps = {}) {
 
     /** A mint's decimals, from the chain (kept: they never change). */
     async mintDecimals(mint) {
-      if (!MINT_RE.test(mint)) throw new SolanaError("bad_request", "Bad mint", 400);
+      if (!isSolanaAddress(mint)) throw new SolanaError("bad_request", "Bad mint", 400);
       if (mintDecimalsKept.has(mint)) return mintDecimalsKept.get(mint);
       const r = await rpc("getTokenSupply", [mint, { commitment: "confirmed" }]);
       const d = r?.value?.decimals;

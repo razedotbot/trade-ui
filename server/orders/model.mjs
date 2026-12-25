@@ -50,6 +50,8 @@
  *   - A level of a group never fires while another of its levels is
  *     triggered or sending; a group closes when its wallet holds none.
  */
+import { AppError, cleanText } from "../common.mjs";
+import { tokenAddress } from "../keys.mjs";
 
 export const KINDS = Object.freeze(["limit_buy", "limit_sell", "take_profit", "stop_loss"]);
 export const METRICS = Object.freeze(["price", "mcap"]);
@@ -79,17 +81,9 @@ export const MAX_ORDER_WALLETS = 25;
 const PRIORITY_FEE_MAX_LAMPORTS = 100_000_000;
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
-export class OrderError extends Error {
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class OrderError extends AppError {}
 
 export const isBuy = (kind) => kind === "limit_buy";
 /** Which way the metric must move: down to the value, or up to it. */
@@ -300,12 +294,6 @@ export function swapSides(order) {
   return isBuy(order.kind) ? { input: coin, output: order.token } : { input: order.token, output: coin };
 }
 
-function cleanText(v, max) {
-  if (v == null) return null;
-  const s = String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
-  return s || null;
-}
-
 /**
  * A request to place orders → the legs to create, checked. Throws an
  * OrderError (400) on anything off.
@@ -321,9 +309,8 @@ export function checkOrderRequest(body, { chains, wallets, maxSlippageBps }) {
   const chain = String(body?.chain ?? "");
   if (!chains.includes(chain)) throw bad("Unknown chain");
   const sol = chain === "sol";
-  let token = String(body.token ?? "").trim();
-  if (sol ? !MINT_RE.test(token) : !EVM_RE.test(token)) throw bad("Not a token address of this chain");
-  if (!sol) token = token.toLowerCase();
+  const token = tokenAddress(chain, body.token);
+  if (!token) throw bad("Not a token address of this chain");
   if (token === SOL_MINT || token === EVM_NATIVE) throw bad("Pick a token, not the chain's coin");
 
   const ids = Array.isArray(body.walletIds) ? body.walletIds : [];

@@ -15,7 +15,7 @@ export function friendlyFetchError(e: unknown): string {
       : "";
   const msg = e instanceof Error ? e.message : String(e);
   if (code === "upstream_timeout" || ABORT_MSG_RE.test(msg) || /^upstream_50[234]$/i.test(code)) {
-    return "The Raze API timed out — retrying";
+    return "The Raze API did not answer in time";
   }
   if (code === "not_served_on_chain") {
     return `The Raze API does not serve this on ${CHAINS[getActiveChain()].name} yet`;

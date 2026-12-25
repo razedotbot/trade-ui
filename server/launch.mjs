@@ -23,6 +23,7 @@
 import crypto from "node:crypto";
 import net from "node:net";
 import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
+import { AppError } from "./common.mjs";
 import { fromBase58, isEvmAddress, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 import { EVM_CHAINS, evmAddressOfKey } from "./evm.mjs";
 import { EvmLaunchError, MAX_ROUNDS, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound } from "./launchEvm.mjs";
@@ -44,12 +45,9 @@ const SOL_PLATFORMS = new Set(["pump", "raydium", "usd1", "meteora"]);
 const BONK_TYPES = new Set(["standard", "bonkers", "balanced", "stonkfun", "stonkfun-reward"]);
 const FEE_PROVIDERS = new Set(["twitter", "tiktok", "kick", "github", "instagram", "onlyfans", "solana"]);
 
-export class LaunchError extends Error {
-  /** @param {string} code @param {string} message @param {number} [status] */
+export class LaunchError extends AppError {
   constructor(code, message, status = 502) {
-    super(message);
-    this.code = code;
-    this.status = status;
+    super(code, message, status);
   }
 }
 

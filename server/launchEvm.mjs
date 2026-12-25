@@ -23,6 +23,7 @@
  * published by the router; co-buys that only exist as an EIP-7702 batch
  * (Flap) are not signed here: Trade UI never delegates a wallet's code.
  */
+import { AppError } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
 import { EVM_CHAINS } from "./evm.mjs";
 
@@ -36,14 +37,7 @@ export const MAX_ROUNDS = 3;
 const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 const FLAP_UPLOAD_URL = "https://funcs.flap.sh/api/upload";
 
-export class EvmLaunchError extends Error {
-  /** @param {string} code @param {string} message @param {number} [status] */
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class EvmLaunchError extends AppError {}
 const bad = (m) => new EvmLaunchError("bad_request", m, 400);
 const refuse = (why) => new EvmLaunchError("bad_build", `The launch router built something this Trade UI does not sign (${why})`, 502);
 

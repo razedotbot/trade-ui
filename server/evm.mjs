@@ -23,6 +23,7 @@
  */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
+import { AppError } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
 import { QuoteBook } from "./quotes.mjs";
 
@@ -77,12 +78,9 @@ const RECEIPT_ERRORS_MAX = 3;
 /** How far back nonceProof looks for the block that used a nonce. */
 const NONCE_PROOF_MAX_BLOCKS = 65_536;
 
-export class EvmError extends Error {
-  /** @param {string} code @param {string} message @param {number} [status] */
+export class EvmError extends AppError {
   constructor(code, message, status = 502) {
-    super(message);
-    this.code = code;
-    this.status = status;
+    super(code, message, status);
   }
 }
 

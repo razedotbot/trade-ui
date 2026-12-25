@@ -5,33 +5,20 @@
  * keeps the list.
  */
 import crypto from "node:crypto";
+import { AppError, cleanText } from "./common.mjs";
+import { isEvmAddress, isSolanaAddress } from "./keys.mjs";
 
-const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
-
-export class TrackedError extends Error {
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class TrackedError extends AppError {}
 
 const bad = (m) => new TrackedError("bad_request", m);
-
-function cleanText(v, max) {
-  if (v == null) return null;
-  const s = String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
-  return s || null;
-}
 
 /** A tracked wallet request → the entry to keep. Throws a 400. */
 export function checkTracked(body, chains, { partial = false } = {}) {
   const out = {};
   if (!partial) {
     const address = String(body?.address ?? "").trim();
-    if (MINT_RE.test(address)) out.family = "sol";
-    else if (EVM_RE.test(address)) out.family = "evm";
+    if (isSolanaAddress(address)) out.family = "sol";
+    else if (isEvmAddress(address)) out.family = "evm";
     else throw bad("Not a wallet address");
     out.address = out.family === "evm" ? address.toLowerCase() : address;
   }

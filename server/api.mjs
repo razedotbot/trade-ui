@@ -20,6 +20,8 @@
  *   POST /api/wallets/:id/swap       session: build a kept quote, sign, send
  *                                    (Solana or EVM, by the wallet's family)
  *   POST /api/wallets/:id/send       session + password: SOL transfer
+ *   GET  /api/update                 session: whether a newer release is out
+ *   POST /api/update/check           session: ask GitHub now
  *   GET  /api/swap/quote             session: the Solana router's quote, kept here
  *   GET  /api/evm/quote              session: the EVM router's quote, kept here
  *   GET  /api/evm/balance            session: an EVM wallet's balance of a token
@@ -36,29 +38,21 @@
  * Every other `/api/*` path needs a session too and goes on to Next.js.
  */
 import crypto from "node:crypto";
-import { KeyError, exportFormats } from "./keys.mjs";
-import { AUTO_LOCK_CHOICES, VaultError, checkNewPassword, parseRecoveryKey } from "./vault.mjs";
-import { SolanaError } from "./solana.mjs";
-import { EvmError } from "./evm.mjs";
+import { AppError } from "./common.mjs";
+import { exportFormats } from "./keys.mjs";
+import { AUTO_LOCK_CHOICES, checkNewPassword, parseRecoveryKey } from "./vault.mjs";
 import { QuoteError } from "./quotes.mjs";
-import { LaunchError, MAX_WALLETS } from "./launch.mjs";
-import { EvmLaunchError } from "./launchEvm.mjs";
-import { MEDIA_MAX_BYTES, MediaError } from "./launchMedia.mjs";
+import { MAX_WALLETS } from "./launch.mjs";
+import { MEDIA_MAX_BYTES } from "./launchMedia.mjs";
 import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
-import { AutomationError, isAutomationPath } from "./automation.mjs";
-import { AlertError } from "./alerts.mjs";
-import { TrackedError } from "./tracked.mjs";
-import { OrderError } from "./orders/model.mjs";
-import { FeedError } from "./market-feed.mjs";
+import { isAutomationPath } from "./automation.mjs";
 
 const JSON_LIMIT = 256 * 1024;
 const LEGACY_COOKIES = ["trade_ui_api_key", "trade_ui_api_base"];
 
-export class HttpError extends Error {
+export class HttpError extends AppError {
   constructor(status, code, message, extra) {
-    super(message);
-    this.status = status;
-    this.code = code;
+    super(code, message, status);
     this.extra = extra;
   }
 }
@@ -326,8 +320,6 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     sendJson(res, 200, out);
   }
 
-  /** The router's quote, kept here; errors in the router's own shape
-   *  (`{ error, reason }`), which the quote panels read. */
   /** Whether a newer release is out (server/update.mjs), and this version's changelog. */
   async function updateState(req, res) {
     requireSession(req);
@@ -342,6 +334,8 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     sendJson(res, 200, await updates.check());
   }
 
+  /** The router's quote, kept here; errors in the router's own shape
+   *  (`{ error, reason }`), which the quote panels read. */
   async function swapQuote(req, res) {
     requireSession(req);
     const url = new URL(req.url || "/", "http://local");
@@ -545,17 +539,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
         res.destroy();
         return true;
       }
-      if (e instanceof HttpError) sendError(res, e.status, e.code, e.message, e.extra);
-      else if (e instanceof VaultError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof KeyError) sendError(res, 400, e.code, e.message);
-      else if (e instanceof SolanaError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof EvmError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof QuoteError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof LaunchError || e instanceof EvmLaunchError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof MediaError) sendError(res, e.status, e.code, e.message);
-      else if (e instanceof OrderError || e instanceof FeedError || e instanceof AutomationError || e instanceof AlertError || e instanceof TrackedError) {
-        sendError(res, e.status, e.code, e.message);
-      }
+      if (e instanceof AppError) sendError(res, e.status, e.code, e.message, e.extra);
       else {
         console.error("[trade-ui] request failed:", e);
         sendError(res, 500, "internal", "Something went wrong on the server");

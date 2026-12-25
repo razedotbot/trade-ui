@@ -15,17 +15,12 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { getBase58Decoder, getBase58Encoder } from "@solana/kit";
+import { AppError } from "./common.mjs";
 
 const b58enc = getBase58Encoder();
 const b58dec = getBase58Decoder();
 
-export class KeyError extends Error {
-  /** @param {string} code @param {string} message */
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
+export class KeyError extends AppError {}
 
 /** @param {Uint8Array} bytes */
 export function toBase58(bytes) {
@@ -56,6 +51,13 @@ export function isSolanaAddress(s) {
 
 export function isEvmAddress(s) {
   return typeof s === "string" && /^0x[0-9a-fA-F]{40}$/.test(s);
+}
+
+/** `v` as the address of a token on `chain` (EVM's in lowercase), or null. */
+export function tokenAddress(chain, v) {
+  const token = String(v ?? "").trim();
+  if (chain === "sol") return isSolanaAddress(token) ? token : null;
+  return isEvmAddress(token) ? token.toLowerCase() : null;
 }
 
 /** EIP-55 mixed-case checksum of a 0x address. */

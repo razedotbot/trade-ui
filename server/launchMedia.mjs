@@ -13,6 +13,7 @@
  *   - Kept in memory 30 minutes, at most 24 at a time; a restart forgets them.
  */
 import crypto from "node:crypto";
+import { AppError } from "./common.mjs";
 
 export const MEDIA_MAX_BYTES = 4 * 1024 * 1024;
 const TTL_MS = 30 * 60_000;
@@ -37,13 +38,7 @@ export function sniffImage(buf) {
   return null;
 }
 
-export class MediaError extends Error {
-  constructor(code, message, status = 400) {
-    super(message);
-    this.code = code;
-    this.status = status;
-  }
-}
+export class MediaError extends AppError {}
 
 export function createLaunchMedia({ now = () => Date.now() } = {}) {
   /** @type {Map<string, { bytes: Buffer, ext: string, expires: number }>} */

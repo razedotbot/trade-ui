@@ -13,16 +13,15 @@
  * price from before (the snapshot of the next connection fills it again).
  */
 import { EventEmitter } from "node:events";
+import { AppError } from "./common.mjs";
 
 /** The API allows 200 subscriptions per socket. */
 export const MAX_FEED_TOKENS = 195;
 const PING_MS = 20_000;
 
-export class FeedError extends Error {
+export class FeedError extends AppError {
   constructor(code, message, status = 409) {
-    super(message);
-    this.code = code;
-    this.status = status;
+    super(code, message, status);
   }
 }
 
