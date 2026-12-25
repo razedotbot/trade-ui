@@ -203,7 +203,7 @@ export function TradingPanel({ mint }: Props) {
     if (!evmReq) return null;
     if (evmPreview.noRoute) return "No route on the EVM router";
     const q = evmPreview.quote;
-    if (!q) return evmPreview.status === "error" ? evmPreview.error : "Quoting…";
+    if (!q) return evmPreview.error ?? "Quoting…";
     const tokDec = evmTokenDecimals;
     const tok = (raw: string) => (tokDec != null ? fmtNum(toUi(BigInt(raw), tokDec)) : "…");
     const qt = (raw: string) => toUi(BigInt(raw), activeQuote.decimals).toLocaleString("en-US", { maximumFractionDigits: 6 });
@@ -218,7 +218,7 @@ export function TradingPanel({ mint }: Props) {
     if (!previewReq) return null;
     if (preview.noRoute) return preview.noRouteText ?? "No route";
     const pq = preview.quote;
-    if (!pq) return preview.status === "error" ? preview.error : "Quoting…";
+    if (!pq) return preview.error ?? "Quoting…";
     const tokenSide = side === "buy" ? pq.outAmount : pq.inAmount;
     const quoteSide = side === "buy" ? pq.inAmount : pq.outAmount;
     const tok = tokenDecimals != null ? fmtNum(toUi(tokenSide, tokenDecimals)) : "…";

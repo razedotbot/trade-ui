@@ -102,6 +102,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const [amountText, setAmountText] = useState("");
   const [debounced, setDebounced] = useDebounced(amountText);
   const [slippageBps, setSlippageBps] = useState(50);
+  const [quotedSlippage] = useDebounced(slippageBps);
   const [signerId, setSignerId] = useState<string | null>(null);
   const [stage, setStage] = useState<SwapStage | null>(null);
   const [held, setHeld] = useState<{ key: string; raw: bigint } | null>(null);
@@ -125,7 +126,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
     tokenIn: same ? null : tokenIn,
     tokenOut: same ? null : tokenOut,
     amountIn: amountRaw,
-    slippageBps,
+    slippageBps: quotedSlippage,
     paused: tabHidden || stage !== null,
   });
 
@@ -149,13 +150,17 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const uiOut = quoteMatches && outDec !== null ? toUi(BigInt(quote!.outAmount), outDec) : 0;
   const minOut = quoteMatches && outDec !== null ? toUi(BigInt(quote!.otherAmountThreshold), outDec) : 0;
   const insufficient = balance !== null && amountRaw !== null && amountRaw > balance;
-  const canSwap = !!chosen && !!tokenIn && !!tokenOut && !same && amountRaw !== null && stage === null && !insufficient && !q.noRoute;
+  const canSwap = !!chosen && !!tokenIn && !!tokenOut && !same && amountRaw !== null && debounced === amountText && stage === null && !insufficient && !q.noRoute;
 
   async function doSwap() {
     if (!chosen || !tokenIn || !tokenOut || amountRaw === null) return;
     const what = `${fmtAmount(uiIn, 8)} ${inLabel} → ${outLabel}`;
     try {
-      let quoteToken = quoteMatches && Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS ? quote!.quoteToken : null;
+      // A swap gets the slippage of the quote it trades: one asked before the
+      // last change is asked again.
+      let quoteToken = quoteMatches && quote!.slippageBps === slippageBps && Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS
+        ? quote!.quoteToken
+        : null;
       if (!quoteToken) {
         setStage("quote");
         quoteToken = (await evmRoutes.quote({ chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountRaw.toString(), slippageBps })).quoteToken;

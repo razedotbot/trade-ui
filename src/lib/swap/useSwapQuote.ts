@@ -69,7 +69,7 @@ export function useSwapQuote(params: SwapQuoteParams): SwapQuoteState {
     setState((s) =>
       pairChanged
         ? { ...IDLE, status: "connecting" }
-        : { ...s, status: s.quote ? s.status : "connecting", seq: 0, noRoute: false, noRouteText: null },
+        : { ...s, status: s.quote ? s.status : "connecting", seq: 0, noRoute: false, noRouteText: null, error: null },
     );
     if (params.paused) return;
 

@@ -3,6 +3,7 @@
  * `routePlan`) and the view the UI renders from it. Pure: the tests import it
  * directly (`src/lib/swap/swap.test.ts`), so only type imports here.
  */
+import type { SwapPlan } from "./plan";
 
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 export const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -158,6 +159,21 @@ export function toQuoteView(q: RouterQuote): QuoteView {
     timeTaken: Number(q.timeTaken) || 0,
     quoteId: typeof q.quoteId === "string" ? q.quoteId : null,
   };
+}
+
+/** Whether `q` answers `req`. After a change the last quote stays on screen
+ *  until the next one lands, and a swap gets the slippage and the venues of the
+ *  quote it trades, not the ones chosen since. */
+export function answersRequest(
+  q: RouterQuote,
+  req: SwapPlan & { slippageBps: number; excludeDexes?: readonly string[] },
+): boolean {
+  return q.inputMint === req.inputMint
+    && q.outputMint === req.outputMint
+    && q.swapMode === req.swapMode
+    && big(req.swapMode === "ExactOut" ? q.outAmount : q.inAmount) === req.amount
+    && q.slippageBps === req.slippageBps
+    && !q.routePlan.some((s) => req.excludeDexes?.includes(s.swapInfo.label));
 }
 
 /** "Meteora DLMM" or "PumpSwap → Raydium CLMM". */

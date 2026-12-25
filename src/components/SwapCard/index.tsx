@@ -96,6 +96,7 @@ export function SwapCard() {
   const [amountText, setAmountText] = useState("0.1");
   const [debounced, setDebounced] = useDebounced(amountText);
   const [slippageBps, setSlippageBps] = useState(50);
+  const [quotedSlippage] = useDebounced(slippageBps);
   const [invertRate, setInvertRate] = useState(false);
   const [venues, setVenues] = useState<VenueInfo[]>([]);
   const [disabledDex, setDisabledDex] = useState<Set<string>>(new Set());
@@ -132,7 +133,7 @@ export function SwapCard() {
     inputMint,
     outputMint,
     amount: amountRaw,
-    slippageBps,
+    slippageBps: quotedSlippage,
     excludeDexes,
     paused: tabHidden || stage !== null,
     everyMs: 800,
@@ -176,8 +177,9 @@ export function SwapCard() {
   const inUsd = usdOf(inputMint, uiIn) ?? usdOf(outputMint, uiOut);
   const outUsd = usdOf(outputMint, uiOut) ?? usdOf(inputMint, uiIn);
 
+  // The quote on screen is for the pair and the amount typed now.
   const quoteMatches =
-    !!quote && quote.inputMint === inputMint && quote.outputMint === outputMint &&
+    !!quote && debounced === amountText && quote.inputMint === inputMint && quote.outputMint === outputMint &&
     amountRaw !== null && quote.inAmount === amountRaw;
   const insufficient = held !== null && amountRaw !== null && amountRaw > held;
   const canSwap = !!signer && quoteMatches && !q.noRoute && uiOut > 0 && stage === null && !insufficient;

@@ -12,6 +12,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
+  answersRequest,
   classifyQuoteError,
   swapErrorText,
   numberToRaw,
@@ -83,6 +84,18 @@ describe("quote", () => {
     assert.equal(classifyQuoteError(422, { reason: "stale" }).kind, "transient");
     assert.equal(classifyQuoteError(503, {}).kind, "transient");
     assert.equal(classifyQuoteError(400, { reason: "zero_amount" }).message, "Amount too small");
+  });
+
+  test("a quote asked with other settings is not the one to trade", () => {
+    const { inputMint, outputMint, swapMode, slippageBps } = quoteFixture;
+    const asked = { inputMint, outputMint, swapMode, slippageBps, amount: BigInt(quoteFixture.inAmount), excludeDexes: [] };
+    assert.equal(answersRequest(quoteFixture, asked), true);
+    assert.equal(answersRequest(quoteFixture, { ...asked, slippageBps: slippageBps + 50 }), false);
+    assert.equal(answersRequest(quoteFixture, { ...asked, amount: asked.amount * 2n }), false);
+    assert.equal(answersRequest(quoteFixture, { ...asked, inputMint: outputMint, outputMint: inputMint }), false);
+    const used = quoteFixture.routePlan[0].swapInfo.label;
+    assert.equal(answersRequest(quoteFixture, { ...asked, excludeDexes: [used] }), false);
+    assert.equal(answersRequest(quoteFixture, { ...asked, excludeDexes: ["Another DEX"] }), true);
   });
 
   test("UI amounts become exact raw units", () => {

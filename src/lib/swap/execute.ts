@@ -8,7 +8,7 @@
  * what the router just built for that wallet.
  */
 import { confirmSignature, fetchQuote } from "./client";
-import { classifyQuoteError, toQuoteView, type QuoteView, type RouterQuote } from "./quote";
+import { answersRequest, classifyQuoteError, toQuoteView, type QuoteView, type RouterQuote } from "./quote";
 export { swapErrorText } from "./quote";
 import type { SwapPlan } from "./plan";
 import { vault } from "../vault/client";
@@ -42,7 +42,7 @@ export async function executeSwap(
 ): Promise<SwapResult> {
   const stage = opts.onStage ?? (() => {});
   let raw = opts.quote;
-  if (!raw) {
+  if (!raw || !answersRequest(raw, req)) {
     stage("quote");
     const r = await fetchQuote({
       inputMint: req.inputMint,

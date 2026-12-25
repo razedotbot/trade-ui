@@ -41,12 +41,12 @@ export function useEvmQuote(params: {
       setState(IDLE);
       return;
     }
-    setState((s) => ({ ...s, status: s.quote ? s.status : "connecting", noRoute: false }));
+    setState((s) => ({ ...s, status: s.quote ? s.status : "connecting", noRoute: false, error: null }));
     if (paused) return;
     return pollQuotes(async (signal, stopped) => {
       try {
         const quote = await evmRoutes.quote(
-          { chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountIn.toString(), slippageBps: Math.min(5000, slippageBps) },
+          { chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountIn.toString(), slippageBps },
           signal,
         );
         if (!stopped()) setState({ status: "live", quote, noRoute: false, error: null, updatedAt: Date.now() });
