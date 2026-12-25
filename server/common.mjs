@@ -17,3 +17,38 @@ export function cleanText(v, max) {
   const s = String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
   return s || null;
 }
+
+/**
+ * Ask a Raze router, with the key: a GET, or a POST of `body`. → its status and
+ * its JSON (null when it sent none). One that does not answer is status 0,
+ * `timedOut` when it was only too slow.
+ *
+ * @param {string} url
+ * @param {{ apiKey?: string, body?: object | null, timeoutMs?: number, fetch?: typeof fetch }} [opts]
+ * @returns {Promise<{ status: number, j: any, timedOut?: boolean }>}
+ */
+export async function askRouter(url, { apiKey, body, timeoutMs = 15_000, fetch: doFetch = fetch } = {}) {
+  const headers = { accept: "application/json" };
+  if (body) headers["content-type"] = "application/json";
+  if (apiKey) headers["x-api-key"] = apiKey;
+  let r;
+  try {
+    r = await doFetch(url, {
+      method: body ? "POST" : "GET",
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      // A redirect would carry the key and the body elsewhere.
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    return { status: 0, j: null, timedOut: e instanceof Error && e.name === "TimeoutError" };
+  }
+  let j = null;
+  try {
+    j = JSON.parse(await r.text());
+  } catch {
+    /* no JSON: the caller says what was missing */
+  }
+  return { status: r.status, j };
+}

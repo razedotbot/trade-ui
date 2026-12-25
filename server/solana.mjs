@@ -13,7 +13,7 @@
  *   transfer: a legacy System transfer with a small priority fee, built here.
  */
 import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
-import { AppError } from "./common.mjs";
+import { AppError, askRouter } from "./common.mjs";
 import { fromBase58, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 
 /** JSON-RPC: sendTransaction's preflight simulation failed (nothing forwarded). */
@@ -270,30 +270,10 @@ export function createSolana(config, deps = {}) {
     /** Build `quote` (the router's own) for `owner` on the router. */
     async build(owner, quote, priorityFeeLamports) {
       const body = swapRequestBody(owner, quote, { priorityFeeLamports, priorityMaxLamports: config.priorityMaxLamports });
-      const headers = { "content-type": "application/json" };
-      if (config.apiKey) headers["x-api-key"] = config.apiKey;
-      let r;
-      try {
-        r = await doFetch(`${config.routerBase}/swap-instructions?chain=sol`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-          // A redirect would carry the key and the body elsewhere.
-          redirect: "error",
-          signal: AbortSignal.timeout(15_000),
-        });
-      } catch {
-        throw new SolanaError("router", "The router is unreachable");
-      }
-      const text = await r.text();
-      let j = null;
-      try {
-        j = JSON.parse(text);
-      } catch {
-        /* handled below */
-      }
-      if (r.status !== 200) {
-        throw new SolanaError("router", describeBuildError(r.status, j), r.status === 409 ? 409 : 502);
+      const { status, j } = await askRouter(`${config.routerBase}/swap-instructions?chain=sol`, { apiKey: config.apiKey, body, fetch: doFetch });
+      if (status === 0) throw new SolanaError("router", "The router is unreachable");
+      if (status !== 200) {
+        throw new SolanaError("router", describeBuildError(status, j), status === 409 ? 409 : 502);
       }
       if (!j || typeof j.swapTransaction !== "string") {
         throw new SolanaError("router", "The router answered without a transaction");

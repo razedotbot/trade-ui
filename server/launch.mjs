@@ -23,7 +23,7 @@
 import crypto from "node:crypto";
 import net from "node:net";
 import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
-import { AppError } from "./common.mjs";
+import { AppError, askRouter } from "./common.mjs";
 import { fromBase58, isEvmAddress, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 import { EVM_CHAINS, evmAddressOfKey } from "./evm.mjs";
 import { EvmLaunchError, MAX_ROUNDS, amount, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound, whole } from "./launchEvm.mjs";
@@ -298,31 +298,16 @@ export function createLaunch(config, deps) {
   const jobs = new Map();
 
   async function router(path, body) {
-    const headers = { accept: "application/json" };
-    if (body) headers["content-type"] = "application/json";
-    if (config.apiKey) headers["x-api-key"] = config.apiKey;
-    let r;
-    try {
-      r = await doFetch(`${config.launchBase}${path}`, {
-        method: body ? "POST" : "GET",
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-        // A redirect would carry the key and the body elsewhere.
-        redirect: "error",
-        signal: AbortSignal.timeout(body ? BUILD_TIMEOUT_MS : 15_000),
-      });
-    } catch (e) {
-      const timedOut = e instanceof Error && e.name === "TimeoutError";
-      throw new LaunchError(timedOut ? "upstream_timeout" : "router", timedOut ? "The launch build timed out: try again" : "The launch router is unreachable", timedOut ? 504 : 502);
+    const { status, j, timedOut } = await askRouter(`${config.launchBase}${path}`, {
+      apiKey: config.apiKey, body, timeoutMs: body ? BUILD_TIMEOUT_MS : 15_000, fetch: doFetch,
+    });
+    if (status === 0) {
+      throw timedOut
+        ? new LaunchError("upstream_timeout", "The launch build timed out: try again", 504)
+        : new LaunchError("router", "The launch router is unreachable");
     }
-    let j = null;
-    try {
-      j = JSON.parse(await r.text());
-    } catch {
-      /* below */
-    }
-    if (r.status !== 200 || !j || j.ok === false) {
-      throw new LaunchError(j?.error?.code || "launch_failed", describeLaunchError(r.status, j), r.status === 400 ? 400 : 502);
+    if (status !== 200 || !j || j.ok === false) {
+      throw new LaunchError(j?.error?.code || "launch_failed", describeLaunchError(status, j), status === 400 ? 400 : 502);
     }
     return j.data;
   }

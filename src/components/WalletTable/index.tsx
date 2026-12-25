@@ -6,7 +6,7 @@ import { useInfiniteScroll } from "../../hooks/useInfiniteScroll";
 import { useApp } from "../../contexts/AppContext";
 import { WalletLabel } from "../../hooks/useWalletLabels";
 import { useCopy } from "../../lib/clipboard";
-import { Icon, Tooltip } from "../atoms";
+import { Icon, SolSymbol, Tooltip } from "../atoms";
 import styles from "./styles.module.css";
 
 export { styles };
@@ -159,5 +159,40 @@ export function WalletCell({
         </span>
       </div>
     </td>
+  );
+}
+
+/** What a wallet put in or took out, in the chain's coin, and in how many trades. */
+export function FlowCell({ side, amount, count }: { side: "buy" | "sell"; amount: number; count: number }) {
+  return (
+    <td data-label={side === "buy" ? "Bought" : "Sold"} className={styles.tdRight}>
+      <div className={styles.stack}>
+        <span className={styles.primary}>
+          {amount > 0 ? (
+            <><span className={styles.sol}><SolSymbol size={10} /></span>{amount.toFixed(2)}</>
+          ) : (
+            <span className={styles.dim}>–</span>
+          )}
+        </span>
+        {count > 0 && (
+          <span className={styles.sub}>
+            <span className={side === "buy" ? styles.buyCount : styles.sellCount}>{count}</span> {side}s
+          </span>
+        )}
+      </div>
+    </td>
+  );
+}
+
+/** A share of the supply, as a bar and a number: over 5% stands out, over 10% warns. */
+export function SupplyShare({ pct }: { pct: number }) {
+  const color = pct > 10 ? "var(--sell)" : pct > 5 ? "var(--warn)" : "var(--accent)";
+  return (
+    <div className={styles.pctWrap}>
+      <div className={styles.pctBarBg}>
+        <div className={styles.pctBar} style={{ width: `${Math.min(pct, 100)}%`, background: color }} />
+      </div>
+      <span className={styles.pctLabel} style={{ color }}>{pct.toFixed(2)}%</span>
+    </div>
   );
 }

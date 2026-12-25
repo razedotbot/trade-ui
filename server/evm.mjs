@@ -23,7 +23,7 @@
  */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
-import { AppError } from "./common.mjs";
+import { AppError, askRouter } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
 import { QuoteBook } from "./quotes.mjs";
 
@@ -345,25 +345,29 @@ export function createEvm(config, deps = {}) {
     return r;
   };
 
-  async function rpc(chain, method, params, timeout = 15_000) {
+  /** One POST to the chain's RPC, a call or a batch of them. → its JSON. */
+  async function post(chain, payload, timeout = 15_000) {
     let r;
     try {
       r = await doFetch(rpcUrls(chain).http, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        body: JSON.stringify(payload),
         redirect: "error",
         signal: AbortSignal.timeout(timeout),
       });
     } catch {
       throw new EvmError("rpc", `The ${chain} RPC is unreachable`);
     }
-    let j;
     try {
-      j = await r.json();
+      return await r.json();
     } catch {
       throw new EvmError("rpc", `The ${chain} RPC answered ${r.status}`);
     }
+  }
+
+  async function rpc(chain, method, params) {
+    const j = await post(chain, { jsonrpc: "2.0", id: 1, method, params });
     if (j?.error) throw new EvmError("rpc", `${chain} RPC: ${j.error.message || "error"}`, 422);
     return j?.result;
   }
@@ -372,25 +376,8 @@ export function createEvm(config, deps = {}) {
    * Several calls in one JSON-RPC batch: one request, so (behind a load
    * balancer, as a rule) one node answers them all, in order. → the results.
    */
-  async function rpcBatch(chain, calls, timeout = 15_000) {
-    let r;
-    try {
-      r = await doFetch(rpcUrls(chain).http, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(calls.map(([method, params], i) => ({ jsonrpc: "2.0", id: i + 1, method, params }))),
-        redirect: "error",
-        signal: AbortSignal.timeout(timeout),
-      });
-    } catch {
-      throw new EvmError("rpc", `The ${chain} RPC is unreachable`);
-    }
-    let j;
-    try {
-      j = await r.json();
-    } catch {
-      throw new EvmError("rpc", `The ${chain} RPC answered ${r.status}`);
-    }
+  async function rpcBatch(chain, calls, timeout) {
+    const j = await post(chain, calls.map(([method, params], i) => ({ jsonrpc: "2.0", id: i + 1, method, params })), timeout);
     if (!Array.isArray(j)) {
       const e = new EvmError("rpc", `The ${chain} RPC does not answer JSON-RPC batches: set EVM_RPC_URL_${chain.toUpperCase()} to an RPC that answers batches`);
       e.noBatches = true;
@@ -428,32 +415,10 @@ export function createEvm(config, deps = {}) {
   }
 
   /** A GET with `query`, or a POST of `body`; the chain is in the URL of both. */
-  async function router(path, chain, { query, body } = {}) {
+  function router(path, chain, { query, body } = {}) {
     const search = new URLSearchParams(query);
     search.set("chain", chain);
-    const headers = { accept: "application/json" };
-    if (body) headers["content-type"] = "application/json";
-    if (config.apiKey) headers["x-api-key"] = config.apiKey;
-    let r;
-    try {
-      r = await doFetch(`${config.routerEvmBase}${path}?${search}`, {
-        method: body ? "POST" : "GET",
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-        // A redirect would carry the key and the body elsewhere.
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch {
-      return { status: 0, j: null };
-    }
-    let j = null;
-    try {
-      j = JSON.parse(await r.text());
-    } catch {
-      /* handled by the callers */
-    }
-    return { status: r.status, j };
+    return askRouter(`${config.routerEvmBase}${path}?${search}`, { apiKey: config.apiKey, body, fetch: doFetch });
   }
 
   function serial(address, fn) {

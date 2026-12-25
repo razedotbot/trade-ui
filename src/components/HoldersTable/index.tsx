@@ -4,9 +4,8 @@ import { useHolders } from "../../hooks/useHolders";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { fmtNum, fmtUsd } from "../../lib/format";
-import { SolSymbol } from "../atoms";
 import type { Holder } from "../../types";
-import { RankCell, styles, WalletCell, WalletTable } from "../WalletTable";
+import { FlowCell, RankCell, styles, SupplyShare, WalletCell, WalletTable } from "../WalletTable";
 
 /** What a holder that is not a person is (the API's `Holder.kind`). */
 const KIND_TAG: Partial<Record<NonNullable<Holder["kind"]>, string>> = {
@@ -80,16 +79,7 @@ const HolderRow = React.memo(function HolderRow({
   isSniper: boolean;
   onAddressClick?: (a: string) => void;
 }) {
-
   const pct = holder.percentage ?? 0;
-  const barColor =
-    pct > 10 ? "var(--sell)" : pct > 5 ? "var(--warn)" : "var(--accent)";
-
-  const buySol    = holder.buySol    ?? 0;
-  const sellSol   = holder.sellSol   ?? 0;
-  const buyCount  = holder.buyCount  ?? 0;
-  const sellCount = holder.sellCount ?? 0;
-
   const currentValueUsd =
     lastPrice > 0 && solPrice > 0
       ? holder.amount * lastPrice * solPrice
@@ -113,39 +103,8 @@ const HolderRow = React.memo(function HolderRow({
         onAddressClick={onAddressClick}
       />
 
-      <td data-label="Bought" className={styles.tdRight}>
-        <div className={styles.stack}>
-          <span className={styles.primary}>
-            {buySol > 0 ? (
-              <><span className={styles.sol}><SolSymbol size={10} /></span>{buySol.toFixed(2)}</>
-            ) : (
-              <span className={styles.dim}>–</span>
-            )}
-          </span>
-          {buyCount > 0 && (
-            <span className={styles.sub}>
-              <span className={styles.buyCount}>{buyCount}</span> buys
-            </span>
-          )}
-        </div>
-      </td>
-
-      <td data-label="Sold" className={styles.tdRight}>
-        <div className={styles.stack}>
-          <span className={styles.primary}>
-            {sellSol > 0 ? (
-              <><span className={styles.sol}><SolSymbol size={10} /></span>{sellSol.toFixed(2)}</>
-            ) : (
-              <span className={styles.dim}>–</span>
-            )}
-          </span>
-          {sellCount > 0 && (
-            <span className={styles.sub}>
-              <span className={styles.sellCount}>{sellCount}</span> sells
-            </span>
-          )}
-        </div>
-      </td>
+      <FlowCell side="buy" amount={holder.buySol ?? 0} count={holder.buyCount ?? 0} />
+      <FlowCell side="sell" amount={holder.sellSol ?? 0} count={holder.sellCount ?? 0} />
 
       <td data-label="U. PnL" className={`${styles.tdRight} ${pnlKnown ? (isProfit ? styles.profit : styles.loss) : styles.mono}`}>
         {pnlKnown ? `${isProfit ? "+" : "−"}${fmtUsd(Math.abs(pnlUsd))}` : <span className={styles.dim}>–</span>}
@@ -156,17 +115,7 @@ const HolderRow = React.memo(function HolderRow({
           <span className={styles.primary}>
             {currentValueUsd > 0 ? fmtUsd(currentValueUsd) : fmtNum(holder.amount)}
           </span>
-          <div className={styles.pctWrap}>
-            <div className={styles.pctBarBg}>
-              <div
-                className={styles.pctBar}
-                style={{ width: `${Math.min(pct, 100)}%`, background: barColor }}
-              />
-            </div>
-            <span className={styles.pctLabel} style={{ color: barColor }}>
-              {pct.toFixed(2)}%
-            </span>
-          </div>
+          <SupplyShare pct={pct} />
         </div>
       </td>
     </tr>

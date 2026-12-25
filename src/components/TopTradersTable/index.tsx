@@ -5,8 +5,7 @@ import { useSelectedToken } from "../../contexts/SelectedTokenContext";
 import { fmtNum } from "../../lib/format";
 import { SolSymbol } from "../atoms";
 import type { TopTrader } from "../../types";
-import { RankCell, styles, WalletCell, WalletTable } from "../WalletTable";
-
+import { FlowCell, RankCell, styles, SupplyShare, WalletCell, WalletTable } from "../WalletTable";
 
 interface Props {
   mint?: string | null;
@@ -52,7 +51,6 @@ const TraderRow = React.memo(function TraderRow({
   supply: number;
   onAddressClick?: (a: string) => void;
 }) {
-
   const buySol        = trader.buySol        ?? 0;
   const sellSol       = trader.sellSol       ?? 0;
   const boughtTokens  = trader.boughtTokens  ?? 0;
@@ -64,8 +62,6 @@ const TraderRow = React.memo(function TraderRow({
 
   // API rows start from the balance held; live swaps add to it.
   const remainingTokens = Math.max(0, (trader.heldTokens ?? 0) + boughtTokens - soldTokens);
-  const remainingPct    = supply > 0 && hasTokenData ? (remainingTokens / supply) * 100 : 0;
-  const barColor        = remainingPct > 10 ? "var(--sell)" : remainingPct > 5 ? "var(--warn)" : "var(--accent)";
 
   const isProfit = pnlSol >= 0;
 
@@ -79,39 +75,8 @@ const TraderRow = React.memo(function TraderRow({
         onAddressClick={onAddressClick}
       />
 
-      <td data-label="Bought" className={styles.tdRight}>
-        <div className={styles.stack}>
-          <span className={styles.primary}>
-            {buySol > 0 ? (
-              <><span className={styles.sol}><SolSymbol size={10} /></span>{buySol.toFixed(2)}</>
-            ) : (
-              <span className={styles.dim}>–</span>
-            )}
-          </span>
-          {trader.totalBuys > 0 && (
-            <span className={styles.sub}>
-              <span className={styles.buyCount}>{trader.totalBuys}</span> buys
-            </span>
-          )}
-        </div>
-      </td>
-
-      <td data-label="Sold" className={styles.tdRight}>
-        <div className={styles.stack}>
-          <span className={styles.primary}>
-            {sellSol > 0 ? (
-              <><span className={styles.sol}><SolSymbol size={10} /></span>{sellSol.toFixed(2)}</>
-            ) : (
-              <span className={styles.dim}>–</span>
-            )}
-          </span>
-          {trader.totalSells > 0 && (
-            <span className={styles.sub}>
-              <span className={styles.sellCount}>{trader.totalSells}</span> sells
-            </span>
-          )}
-        </div>
-      </td>
+      <FlowCell side="buy" amount={buySol} count={trader.totalBuys} />
+      <FlowCell side="sell" amount={sellSol} count={trader.totalSells} />
 
       <td data-label="R. PnL" className={`${styles.tdRight} ${hasSolData ? (isProfit ? styles.profit : styles.loss) : styles.mono}`}>
         {hasSolData
@@ -127,14 +92,7 @@ const TraderRow = React.memo(function TraderRow({
           ) : remainingTokens >= 1 ? (
             <>
               <span className={styles.primary}>{fmtNum(remainingTokens)}</span>
-              {supply > 0 && (
-                <div className={styles.pctWrap}>
-                  <div className={styles.pctBarBg}>
-                    <div className={styles.pctBar} style={{ width: `${Math.min(remainingPct, 100)}%`, background: barColor }} />
-                  </div>
-                  <span className={styles.pctLabel} style={{ color: barColor }}>{remainingPct.toFixed(2)}%</span>
-                </div>
-              )}
+              {supply > 0 && <SupplyShare pct={(remainingTokens / supply) * 100} />}
             </>
           ) : (
             <span className={styles.sub}>exited</span>
