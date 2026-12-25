@@ -115,14 +115,20 @@ if [[ -z "$PUBLISH_ONLY" ]]; then
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || die "HEAD is not origin/main: release from main as pushed"
   [[ -z "$(git tag -l "$TAG")" && -z "$(git ls-remote --tags origin "refs/tags/$TAG")" ]] || die "$TAG exists already: raise the version"
 
+  newest_run() {
+    gh run list -R "$REPO" --workflow release.yml --branch "$TAG" --event push --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true
+  }
+  # A version tagged again still has the run of its first tag.
+  earlier="$(newest_run)"
   git tag -a "$TAG" -m "Trade UI $VERSION"
   git push -q origin "$TAG"
   echo "release: pushed $TAG; waiting for its build"
 
   run=""
   for _ in $(seq 1 60); do
-    run="$(gh run list -R "$REPO" --workflow release.yml --branch "$TAG" --event push --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)"
-    [[ -n "$run" ]] && break
+    run="$(newest_run)"
+    [[ -n "$run" && "$run" != "$earlier" ]] && break
+    run=""
     sleep 5
   done
   [[ -n "$run" ]] || die "no workflow run for $TAG after 5 minutes: see https://github.com/$REPO/actions"
