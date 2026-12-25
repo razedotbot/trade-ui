@@ -133,7 +133,7 @@ export function SecurityPanel({ config, onConfig }: {
       >
         {!rkShown && (
           <button type="button" onClick={() => setRkOpen((v) => !v)} style={noRecovery && !rkOpen
-            ? { ...ghostBtn, borderColor: "color-mix(in oklch, var(--warn) 60%, transparent)", color: "var(--warn)" }
+            ? { ...ghostBtn, border: "1px solid color-mix(in oklch, var(--warn) 60%, transparent)", color: "var(--warn)" }
             : ghostBtn}>
             {Icon.shield(12)} {rkOpen ? "Cancel" : noRecovery ? "Make a recovery key" : "New recovery key"}
           </button>

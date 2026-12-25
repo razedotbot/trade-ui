@@ -104,7 +104,7 @@ export function useSwapQuote(params: SwapQuoteParams): SwapQuoteState {
       } else {
         setState((s) => ({
           ...s,
-          status: "live",
+          status: f.kind === "bad" ? "idle" : "live",
           quote: null,
           noRoute: f.kind === "noroute",
           noRouteText: f.kind === "noroute" ? f.message : null,
@@ -122,7 +122,9 @@ export function useSwapQuote(params: SwapQuoteParams): SwapQuoteState {
       stopPolling = pollQuotes(async (signal, stopped) => {
         try {
           const r = await fetchQuote(req, signal);
-          if (!stopped()) apply(r);
+          if (stopped()) return;
+          apply(r);
+          if (!r.ok && r.status === 400) return "refused";
         } catch (e) {
           if (!stopped()) lost((e as Error)?.name === "AbortError" ? "Router timed out, retrying…" : "Router unreachable, retrying…");
         }

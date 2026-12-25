@@ -23,6 +23,7 @@ import {
   viaLabel,
   type RouterQuote,
 } from "./quote.ts";
+import { pollQuotes } from "./poll.ts";
 import { rpcRequest } from "./validate.ts";
 import { planTrade, type PlanIo } from "./plan.ts";
 
@@ -168,6 +169,19 @@ test("a mint's decimals: the chain's for a trade, the API's in the demo, which h
   assert.equal(await readDecimals(true, { chain: noRpc, api: async () => 5 }), 5);
   assert.equal(await readDecimals(false, { chain: async () => 9, api: unasked }), 9);
   await assert.rejects(readDecimals(true, { chain: noRpc, api: async () => null }), /not a token mint/);
+});
+
+test("quotes asked over and over end when the question is refused, not when an answer fails", async () => {
+  const asked = async (answer: () => Promise<"refused" | void>) => {
+    let n = 0;
+    const stop = pollQuotes(() => { n += 1; return answer(); }, 5);
+    await new Promise((r) => setTimeout(r, 100));
+    stop();
+    return n;
+  };
+  assert.equal(await asked(async () => "refused"), 1);
+  assert.ok(await asked(async () => {}) > 1);
+  assert.ok(await asked(async () => { throw new Error("offline"); }) > 1);
 });
 
 describe("what a failed swap says", () => {

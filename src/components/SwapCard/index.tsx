@@ -7,7 +7,7 @@
  * The quote on screen is the one that is built: the floor shown is the floor
  * the program enforces, and a quote older than 10 s is never built.
  */
-import { demoBlocked, isDemo } from "../../lib/demo";
+import { isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { TokenIcon } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
@@ -33,7 +33,7 @@ import { useClientNav } from "../shell/ClientPages";
 import { TokenPicker } from "./TokenPicker";
 import { STABLES, tokenFor, type SwapToken } from "./tokens";
 import { useTokenImages } from "../../hooks/useTokenImages";
-import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, STAGE_LABEL, useDebounced } from "./parts";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, SwapButton, useDebounced } from "./parts";
 
 /** Left in the wallet by "Max" on SOL: fees and a new token account's rent. */
 const SOL_RESERVE_LAMPORTS = 10_000_000n;
@@ -175,7 +175,7 @@ export function SwapCard() {
     return p && solPrice ? ui * p * solPrice : null;
   };
   const inUsd = usdOf(inputMint, uiIn) ?? usdOf(outputMint, uiOut);
-  const outUsd = usdOf(outputMint, uiOut) ?? usdOf(inputMint, uiIn);
+  const outUsd = usdOf(outputMint, uiOut) ?? (uiOut > 0 ? inUsd : null);
 
   // The quote on screen is for the pair and the amount typed now.
   const quoteMatches =
@@ -239,18 +239,18 @@ export function SwapCard() {
     }
   }
 
-  const ctaText = stage
-    ? STAGE_LABEL[stage]
-    : !signer
-      ? (isDemo() ? "Swap with your own Trade UI" : "Add a wallet to swap")
-      : q.noRoute
-        ? noRouteText
-        : insufficient
-          ? `Not enough ${inTok.symbol}`
-          : uiOut > 0
-            ? `Swap ${inTok.symbol} → ${outTok.symbol}`
-            : q.status === "error"
-              ? "Router unreachable"
+  const ctaText = !signer
+    ? (isDemo() ? "Swap with your own Trade UI" : "Add a wallet to swap")
+    : q.noRoute
+      ? noRouteText
+      : insufficient
+        ? `Not enough ${inTok.symbol}`
+        : uiOut > 0
+          ? `Swap ${inTok.symbol} → ${outTok.symbol}`
+          : q.status === "error"
+            ? "Router unreachable"
+            : q.error
+              ? "No quote"
               : "Enter an amount";
 
   return (
@@ -349,13 +349,13 @@ export function SwapCard() {
             1 {invertRate ? outTok.symbol : inTok.symbol} ≈ <b>{fmtAmount(invertRate ? 1 / rate : rate)}</b> {invertRate ? inTok.symbol : outTok.symbol} ⇄
           </button>
         ) : (
-          <span style={{ color: "var(--paper-4)" }}>
-            {q.noRoute ? `${noRouteText} for this pair` : q.status === "error" && !quote ? (q.error ?? "Router unreachable, retrying…") : quoting ? "Fetching best price…" : "Enter an amount"}
+          <span style={{ minWidth: 0, overflowWrap: "anywhere", color: q.error ? "var(--sell)" : "var(--paper-4)" }}>
+            {q.noRoute ? `${noRouteText} for this pair` : q.error ?? (quoting ? "Fetching best price…" : "Enter an amount")}
           </span>
         )}
-        <span style={{ display: "inline-flex", gap: 4 }}>
+        <span style={{ display: "inline-flex", gap: 4, flexShrink: 0 }}>
           <SlippageChoice bps={slippageBps} onChange={setSlippageBps} />
-          <button type="button" onClick={() => setDetailsOpen((v) => !v)} style={{ ...chip, ...(detailsOpen ? { borderColor: "var(--accent)" } : {}) }} aria-label="Details" aria-expanded={detailsOpen}>⚙</button>
+          <button type="button" onClick={() => setDetailsOpen((v) => !v)} style={{ ...chip, ...(detailsOpen ? { border: "1px solid var(--accent)" } : {}) }} aria-label="Details" aria-expanded={detailsOpen}>⚙</button>
         </span>
       </div>
 
@@ -386,21 +386,7 @@ export function SwapCard() {
         </div>
       )}
 
-      <button
-        type="button"
-        disabled={!canSwap && !isDemo()}
-        onClick={() => (isDemo() ? demoBlocked("To swap") : void doSwap())}
-        style={{
-          width: "100%", padding: "14px 16px", borderRadius: 999, border: 0,
-          fontSize: 15, fontWeight: 700,
-          background: canSwap || stage || isDemo() ? "var(--buy)" : "var(--ink-2)",
-          color: canSwap || stage || isDemo() ? "var(--ink-0)" : "var(--paper-3)",
-          cursor: canSwap ? "pointer" : "not-allowed",
-          opacity: stage ? 0.7 : 1,
-        }}
-      >
-        {ctaText}
-      </button>
+      <SwapButton canSwap={canSwap} stage={stage} onSwap={() => void doSwap()}>{ctaText}</SwapButton>
 
       {!signer && (
         <div style={{ ...box, padding: "10px 12px", fontSize: 12, color: "var(--paper-3)", lineHeight: 1.5 }}>
@@ -463,7 +449,7 @@ export function SwapCard() {
                   type="button"
                   onClick={() => toggleDex(v.dex)}
                   title={v.verdict === "red" ? "Held out by the router's price checks right now" : on ? "Click to exclude from routing" : "Click to include"}
-                  style={{ ...chip, fontFamily: "inherit", ...(on ? { color: "var(--paper)", borderColor: "var(--line)" } : { opacity: 0.45, textDecoration: "line-through" }) }}
+                  style={{ ...chip, fontFamily: "inherit", ...(on ? { color: "var(--paper)", border: "1px solid var(--line)" } : { opacity: 0.45, textDecoration: "line-through" }) }}
                 >
                   {v.dex}
                 </button>
@@ -475,8 +461,6 @@ export function SwapCard() {
           </div>
         )}
       </div>}
-
-      {q.error && q.status !== "error" && <div style={{ fontSize: 11.5, color: "var(--sell)" }}>{q.error}</div>}
 
       <TokenPicker
         open={pickerFor !== null}

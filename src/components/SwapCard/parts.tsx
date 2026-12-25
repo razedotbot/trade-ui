@@ -3,6 +3,7 @@
  *  styles and the detail row. */
 import React, { useEffect, useState, type ReactNode } from "react";
 import { clampSlippageBps } from "../../api/localTrade";
+import { demoBlocked, isDemo } from "../../lib/demo";
 import type { SwapStage } from "../../lib/swap/execute";
 import { DecimalInput } from "../atoms";
 
@@ -10,7 +11,7 @@ const SLIPPAGE_PRESETS = [10, 50, 100]; // bps
 /** A quote older than this is not traded: a fresh one is asked. */
 export const MAX_QUOTE_AGE_MS = 10_000;
 
-export const STAGE_LABEL: Record<SwapStage, string> = {
+const STAGE_LABEL: Record<SwapStage, string> = {
   quote: "Quoting…",
   sign: "Building, signing, sending…",
   confirm: "Confirming…",
@@ -79,7 +80,7 @@ export function SlippageChoice({ bps, onChange }: { bps: number; onChange: (bps:
           type="button"
           aria-pressed={preset === bps}
           onClick={() => onChange(preset)}
-          style={{ ...chip, ...(preset === bps ? { color: "var(--ink-0)", background: "var(--accent)", borderColor: "var(--accent)" } : {}) }}
+          style={{ ...chip, ...(preset === bps ? { color: "var(--ink-0)", background: "var(--accent)", border: "1px solid var(--accent)" } : {}) }}
         >
           {preset / 100}%
         </button>
@@ -92,6 +93,35 @@ export function SlippageChoice({ bps, onChange }: { bps: number; onChange: (bps:
       />
       <span style={{ color: "var(--paper-4)" }}>%</span>
     </span>
+  );
+}
+
+/** A card's button: it swaps, or says (`children`) why it cannot. */
+export function SwapButton({ canSwap, stage, onSwap, children }: {
+  canSwap: boolean;
+  /** The swap under way, null when there is none. */
+  stage: SwapStage | null;
+  onSwap: () => void;
+  children: ReactNode;
+}) {
+  const pressable = canSwap || isDemo();
+  const lit = pressable || stage !== null;
+  return (
+    <button
+      type="button"
+      disabled={!pressable}
+      onClick={() => (isDemo() ? demoBlocked("To swap") : onSwap())}
+      style={{
+        width: "100%", padding: "14px 16px", borderRadius: 999, border: 0,
+        fontSize: 15, fontWeight: 700,
+        background: lit ? "var(--buy)" : "var(--ink-2)",
+        color: lit ? "var(--ink-0)" : "var(--paper-3)",
+        cursor: pressable ? "pointer" : "not-allowed",
+        opacity: stage ? 0.7 : 1,
+      }}
+    >
+      {stage ? STAGE_LABEL[stage] : children}
+    </button>
   );
 }
 

@@ -8,7 +8,7 @@
  *
  * Exact-in only, like the router: you set what you pay.
  */
-import { demoBlocked, isDemo } from "../../lib/demo";
+import { isDemo } from "../../lib/demo";
 import React, { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
@@ -23,7 +23,7 @@ import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { useTokenImages } from "../../hooks/useTokenImages";
 import { QuoteAssetIcon, TokenIcon } from "../atoms";
 import type { SwapStage } from "../../lib/swap/execute";
-import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, STAGE_LABEL, useDebounced } from "./parts";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, SwapButton, useDebounced } from "./parts";
 
 const CUSTOM = "custom";
 
@@ -150,7 +150,9 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const uiOut = quoteMatches && outDec !== null ? toUi(BigInt(quote!.outAmount), outDec) : 0;
   const minOut = quoteMatches && outDec !== null ? toUi(BigInt(quote!.otherAmountThreshold), outDec) : 0;
   const insufficient = balance !== null && amountRaw !== null && amountRaw > balance;
-  const canSwap = !!chosen && !!tokenIn && !!tokenOut && !same && amountRaw !== null && debounced === amountText && stage === null && !insufficient && !q.noRoute;
+  // A question the router refused (`q.error` says why), not one it is asked again.
+  const refused = q.status === "idle" && q.error !== null;
+  const canSwap = !!chosen && !!tokenIn && !!tokenOut && !same && amountRaw !== null && debounced === amountText && stage === null && !insufficient && !q.noRoute && !refused;
 
   async function doSwap() {
     if (!chosen || !tokenIn || !tokenOut || amountRaw === null) return;
@@ -184,20 +186,20 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
     }
   }
 
-  const ctaText = stage
-    ? STAGE_LABEL[stage]
-    : !chosen
-      ? (isDemo() ? "Swap with your own Trade UI" : "Add an EVM wallet to swap")
-      : !tokenIn || !tokenOut
-        ? "Pick both tokens"
-        : same
-          ? "Pick two different tokens"
-          : q.noRoute
-            ? "No route on the EVM router"
-            : insufficient
-              ? `Not enough ${inLabel}`
-              : amountRaw === null
-                ? "Enter an amount"
+  const ctaText = !chosen
+    ? (isDemo() ? "Swap with your own Trade UI" : "Add an EVM wallet to swap")
+    : !tokenIn || !tokenOut
+      ? "Pick both tokens"
+      : same
+        ? "Pick two different tokens"
+        : q.noRoute
+          ? "No route on the EVM router"
+          : insufficient
+            ? `Not enough ${inLabel}`
+            : amountRaw === null
+              ? "Enter an amount"
+              : refused
+                ? "No quote"
                 : `Swap ${inLabel} → ${outLabel}`;
 
   return (
@@ -265,23 +267,12 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
             </select>
           ) : (chosen ? chosen.displayLabel : "none")}
         </DRow>
-        {q.status === "error" && q.error && (
+        {q.error && (
           <div style={{ fontSize: 11, color: "var(--sell)", paddingTop: 4 }}>{q.error}</div>
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={isDemo() ? () => demoBlocked("To swap") : doSwap}
-        disabled={!canSwap && !isDemo()}
-        style={{
-          width: "100%", padding: "14px 16px", fontSize: 15, fontWeight: 700,
-          color: "var(--ink-0)", background: canSwap || isDemo() ? "var(--buy)" : "var(--ink-3, #2a2a2a)",
-          border: 0, borderRadius: 999, cursor: canSwap || isDemo() ? "pointer" : "not-allowed",
-        }}
-      >
-        {ctaText}
-      </button>
+      <SwapButton canSwap={canSwap} stage={stage} onSwap={() => void doSwap()}>{ctaText}</SwapButton>
       <div style={{ fontSize: 10.5, color: "var(--paper-4)", textAlign: "center", lineHeight: 1.5 }}>
         A token you pay with is approved for the exact amount before the swap, in its own transaction.
       </div>

@@ -54,6 +54,9 @@ export function useEvmQuote(params: {
         if (stopped()) return;
         if (e instanceof ApiError && e.code === "no_route") {
           setState({ status: "live", quote: null, noRoute: true, error: null, updatedAt: Date.now() });
+        } else if (e instanceof ApiError && e.status === 400) {
+          setState({ ...IDLE, error: e.message });
+          return "refused";
         } else {
           const aborted = (e as Error)?.name === "AbortError";
           // Keep the last quote on screen: the transport failed, not the pair.

@@ -473,7 +473,7 @@ export function TradingPanel({ mint }: Props) {
               flexShrink: 0,
               ...(editingPresets
                 ? {
-                    borderColor: "var(--accent)",
+                    border: "1px solid var(--accent)",
                     color: "var(--accent)",
                     background: "var(--accent-w)",
                   }
