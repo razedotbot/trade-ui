@@ -46,7 +46,7 @@ before(async () => {
     TRADE_UI_DEMO: "1",
     TRADE_UI_BASE_PATH: "/demo",
     TRADE_UI_DEMO_TRACKED: "Big trader:sol:So1aAddr,Base bot:base|bsc:0xABC0000000000000000000000000000000000001",
-    TRADE_UI_DEMO_RPS: "1",
+    TRADE_UI_DEMO_RPS: "0.01", // nothing comes back while a test runs, however slow the machine
     TRADE_UI_DEMO_BURST: "30",
     TRADE_UI_DEMO_SOCKETS: "2",
     TRADE_UI_DEMO_SUBSCRIPTIONS: "2",

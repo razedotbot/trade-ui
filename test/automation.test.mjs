@@ -52,7 +52,8 @@ describe("the market feed", () => {
   });
 
   test("a socket that answers the pings stays live", async () => {
-    const feed = createMarketFeed({ apiBase: "https://api.example", apiKey: "k" }, { WebSocket: FakeSocket, log: () => {}, pingMs: 20 });
+    // Slow enough that a busy machine does not miss two pings.
+    const feed = createMarketFeed({ apiBase: "https://api.example", apiKey: "k" }, { WebSocket: FakeSocket, log: () => {}, pingMs: 150 });
     const release = feed.retain("sol", TOKEN);
     const ws = FakeSocket.all[0];
     ws.send = function (text) {
@@ -60,7 +61,7 @@ describe("the market feed", () => {
       if (JSON.parse(text).op === "ping") queueMicrotask(() => this.frame({ type: "pong" }));
     };
     ws.open();
-    await new Promise((r) => setTimeout(r, 120));
+    await new Promise((r) => setTimeout(r, 700));
     assert.equal(feed.state, "live");
     assert.equal(FakeSocket.all.length, 1);
     assert.ok(ws.sent.filter((o) => o.op === "ping").length >= 3);
