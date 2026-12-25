@@ -5,6 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { EventEmitter } from "node:events";
 import { createQuotes, quoteQuery, QuoteBook } from "../server/quotes.mjs";
 
 const QUOTE = JSON.parse(fs.readFileSync(new URL("../src/lib/swap/fixtures/quote-sol-usdc.json", import.meta.url), "utf8"));
@@ -105,5 +106,67 @@ describe("the quotes kept", () => {
     assert.deepEqual([out.status, out.body.error], [502, "upstream_unavailable"]);
     out = await ask(async () => { throw new TypeError("fetch failed"); });
     assert.deepEqual([out.status, out.body.error], [502, "upstream_unavailable"]);
+  });
+
+  test("a question kept open: every quote kept with its token, a refusal told, both ends close together", async () => {
+    const cfg = { routerBase: "http://router", apiKey: "k_1", allowSplit: false, maxSlippageBps: 5000 };
+    const asked = sp({ inputMint: SOL, outputMint: USDC, amount: "1000", minIntervalMs: "800" });
+    class Page extends EventEmitter {
+      headersSent = false;
+      sent = "";
+      writeHead(status, headers) { this.status = status; this.headers = headers; this.headersSent = true; }
+      write(text) { this.sent += text; }
+      end() { this.ended = true; }
+    }
+    const frame = (o) => `event: ${o.op}\ndata: ${JSON.stringify({ id: "sse", seq: 1, slot: 7, ...o })}\n\n`;
+    const upstream = frame({ op: "quote", data: QUOTE }) + frame({ op: "no_quote", status: 404, data: { error: "no_route" } }) + frame({ op: "quote", data: QUOTE });
+    let url;
+    // The router's bytes, cut in the middle of a frame.
+    const sse = async (u) => {
+      url = u;
+      const body = new ReadableStream({
+        start(c) {
+          const bytes = new TextEncoder().encode(upstream);
+          c.enqueue(bytes.slice(0, 100));
+          c.enqueue(bytes.slice(100));
+          c.close();
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    };
+    const quotes = createQuotes(cfg, { fetch: sse });
+    const page = new Page();
+    assert.equal(await quotes.stream(asked, page), null);
+    assert.equal(url, `http://router/quote/stream?chain=sol&inputMint=${SOL}&outputMint=${USDC}&amount=1000&minIntervalMs=800`);
+    const events = page.sent.trim().split("\n\n").map((e) => {
+      const [event, data] = e.split("\n");
+      return [event.slice(7), JSON.parse(data.slice(6))];
+    });
+    assert.deepEqual(events.map(([event]) => event), ["quote", "no_quote", "quote"]);
+    assert.deepEqual(events[1][1], { status: 404, body: { error: "no_route" } });
+    assert.deepEqual(quotes.book.get(events[0][1].quoteToken), QUOTE);
+    assert.notEqual(events[0][1].quoteToken, events[2][1].quoteToken);
+    assert.equal(page.ended, true);
+
+    // Not opened: said as JSON, like a single quote's refusal.
+    const full = createQuotes(cfg, { fetch: async () => new Response(JSON.stringify({ error: "stream_capacity" }), { status: 503, headers: { "content-type": "application/json" } }) });
+    const refused = new Page();
+    assert.deepEqual(await full.stream(asked, refused), { status: 503, body: { error: "stream_capacity" } });
+    assert.equal(refused.headersSent, false);
+
+    // The page leaves: the router's end closes too.
+    let signal;
+    const open = createQuotes(cfg, {
+      fetch: async (_url, init) => {
+        signal = init.signal;
+        return new Response(new ReadableStream({ start(c) { signal.addEventListener("abort", () => c.error(signal.reason)); } }), { headers: { "content-type": "text/event-stream" } });
+      },
+    });
+    const leaving = new Page();
+    const done = open.stream(asked, leaving);
+    await new Promise((r) => setTimeout(r, 5));
+    leaving.emit("close");
+    assert.equal(await done, null);
+    assert.equal(signal.aborted, true);
   });
 });

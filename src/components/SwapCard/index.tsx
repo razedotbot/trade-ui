@@ -24,7 +24,6 @@ import {
 } from "../../lib/swap/execute";
 import { legLabel, SOL_MINT, toRaw, toUi, USDC_MINT, viaLabel, type VenueInfo } from "../../lib/swap/quote";
 import {
-  QUOTE_POLL_MS,
   useDocumentHidden,
   useMintDecimals,
   useSwapQuote,
@@ -138,6 +137,7 @@ export function SwapCard() {
     slippageBps,
     excludeDexes,
     paused: tabHidden || stage !== null,
+    everyMs: 800,
   });
 
   // One read of what the paying wallet holds, again after each swap.
@@ -269,7 +269,7 @@ export function SwapCard() {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={{ fontSize: 15, fontWeight: 700, color: "var(--paper)" }}>Swap</span>
         <span
-          title={`Router quotes every ${QUOTE_POLL_MS} ms`}
+          title="A new quote each time the price moves"
           style={{
             display: "inline-flex", alignItems: "center", gap: 6,
             fontSize: 10.5, fontFamily: "var(--font-mono)", color: "var(--paper-3)",
@@ -400,7 +400,6 @@ export function SwapCard() {
           <DRow label="Route">{quote ? viaLabel(quote) : "—"}</DRow>
           {signer && <DRow label="Transaction">v1 · signed by this Trade UI's vault</DRow>}
           <DRow label="Priority fee">router estimate, max 0.0005 SOL</DRow>
-          <DRow label="Transport">{q.status === "live" ? `Router REST · every ${QUOTE_POLL_MS} ms` : "—"}</DRow>
         </div>
       )}
 

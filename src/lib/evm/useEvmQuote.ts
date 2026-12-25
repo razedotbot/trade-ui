@@ -18,8 +18,13 @@ interface EvmQuoteState {
 
 const IDLE: EvmQuoteState = { status: "idle", quote: null, noRoute: false, error: null, updatedAt: 0 };
 
-/** The EVM router's live quote: a fresh one every `pollMs` while the panel is
- *  in use, the first at once on any change (pollQuotes). */
+/** Between two quotes of the same question. The answer moves with the chain's
+ *  blocks: Ethereum writes one every 12 s, the others several a second to one
+ *  every 3 s. */
+const pollMsOn = (chain: ChainId) => (chain === "eth" ? 6_000 : 2_000);
+
+/** The EVM router's live quote: a fresh one every few seconds while the panel
+ *  is in use, the first at once on any change (pollQuotes). */
 export function useEvmQuote(params: {
   chain: ChainId;
   tokenIn: EvmToken | null;
@@ -27,11 +32,9 @@ export function useEvmQuote(params: {
   amountIn: bigint | null;
   slippageBps: number;
   paused?: boolean;
-  pollMs?: number;
 }): EvmQuoteState {
   const [state, setState] = useState<EvmQuoteState>(IDLE);
   const { chain, tokenIn, tokenOut, amountIn, slippageBps, paused } = params;
-  const pollMs = params.pollMs ?? 2_000;
 
   useEffect(() => {
     if (!tokenIn || !tokenOut || !amountIn || amountIn <= 0n) {
@@ -57,8 +60,8 @@ export function useEvmQuote(params: {
           setState((s) => ({ ...s, status: "error", error: aborted ? "Router timed out, retrying…" : (e as Error).message }));
         }
       }
-    }, pollMs);
-  }, [chain, tokenIn, tokenOut, amountIn, slippageBps, paused, pollMs]);
+    }, pollMsOn(chain));
+  }, [chain, tokenIn, tokenOut, amountIn, slippageBps, paused]);
 
   return state;
 }

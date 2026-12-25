@@ -224,7 +224,10 @@ export function parseDemoTracked(raw) {
  *   config: any,
  *   version: string,
  *   launch: { catalog: (chain: string) => Promise<any> },
- *   quotes?: { quote: (params: URLSearchParams) => Promise<{ status: number, body: any }> },
+ *   quotes?: {
+ *     quote: (params: URLSearchParams) => Promise<{ status: number, body: any }>,
+ *     stream: (params: URLSearchParams, res: any) => Promise<{ status: number, body: any } | null>,
+ *   },
  *   evm?: {
  *     quote: (params: URLSearchParams) => Promise<{ status: number, body: any }>,
  *     balance: (chain: string, owner: string, token: string) => Promise<any>,
@@ -397,17 +400,24 @@ export function createDemo({ config, version, launch, quotes = null, evm = null,
     }
     // Quotes, so the swap and trade panels show live routes and prices; they
     // count three times against the visitor's limit, and nothing can build them.
-    if (get && (pathname === "/api/swap/quote" || pathname === "/api/evm/quote")) {
+    const ask = get && {
+      "/api/swap/quote": quotes?.quote,
+      "/api/swap/quote/stream": quotes?.stream,
+      "/api/evm/quote": evm?.quote,
+    }[pathname];
+    if (ask) {
       if (refuseRate(req, res, 2)) return true;
-      const params = new URL(req.url || "/", "http://local").searchParams;
-      const quoter = pathname === "/api/swap/quote" ? quotes : evm;
-      if (!quoter) return sendError(res, 403, "demo", DEMO_MESSAGE), true;
+      if (ask === quotes?.stream) {
+        const release = streams.take(who(req));
+        if (!release) return sendError(res, 429, "rate_limited", "Too many open streams from your address."), true;
+        res.once("close", release);
+      }
       try {
-        const out = await quoter.quote(params);
-        sendJson(res, out.status, out.body);
+        const out = await ask(new URL(req.url || "/", "http://local").searchParams, res);
+        if (out) sendJson(res, out.status, out.body);
       } catch (e) {
         const err = /** @type {any} */ (e);
-        if (pathname === "/api/swap/quote" && err?.code) sendJson(res, err.status || 400, { error: err.code, reason: err.message });
+        if (ask !== evm?.quote && err?.code) sendJson(res, err.status || 400, { error: err.code, reason: err.message });
         else sendError(res, err?.status || 502, err?.code || "upstream", err?.message || "No quote");
       }
       return true;

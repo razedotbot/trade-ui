@@ -30,7 +30,7 @@ type QuoteResult =
   | { ok: true; quote: RouterQuote }
   | { ok: false; status: number; body: ErrorBody };
 
-export async function fetchQuote(req: QuoteRequest, signal?: AbortSignal): Promise<QuoteResult> {
+function quoteParams(req: QuoteRequest): URLSearchParams {
   const q = new URLSearchParams({
     inputMint: req.inputMint,
     outputMint: req.outputMint,
@@ -39,7 +39,37 @@ export async function fetchQuote(req: QuoteRequest, signal?: AbortSignal): Promi
   });
   if (req.swapMode === "ExactOut") q.set("swapMode", "ExactOut");
   if (req.excludeDexes?.length) q.set("excludeDexes", req.excludeDexes.join(","));
-  const r = await fetch(withBasePath(`/api/swap/quote?${q}`), { signal, cache: "no-store" });
+  return q;
+}
+
+/**
+ * The router's quote kept open: `onAnswer` at once and again each time it
+ * changes, at most every `everyMs`, billed by the minute and not by the
+ * quote. `onLost` when the stream drops; it opens again by itself unless it
+ * was `refused`. Returns the function that closes it.
+ */
+export function streamQuote(
+  req: QuoteRequest,
+  everyMs: number,
+  onAnswer: (r: QuoteResult) => void,
+  onLost: (refused: boolean) => void,
+): () => void {
+  const q = quoteParams(req);
+  q.set("minIntervalMs", String(everyMs));
+  const stream = new EventSource(withBasePath(`/api/swap/quote/stream?${q}`));
+  stream.addEventListener("quote", (e) => onAnswer({ ok: true, quote: JSON.parse(e.data) }));
+  stream.addEventListener("no_quote", (e) => {
+    const { status, body } = JSON.parse(e.data);
+    // The router answers a wrong question once: asking again changes nothing.
+    if (status === 400) stream.close();
+    onAnswer({ ok: false, status, body: body ?? {} });
+  });
+  stream.onerror = () => onLost(stream.readyState === EventSource.CLOSED);
+  return () => stream.close();
+}
+
+export async function fetchQuote(req: QuoteRequest, signal?: AbortSignal): Promise<QuoteResult> {
+  const r = await fetch(withBasePath(`/api/swap/quote?${quoteParams(req)}`), { signal, cache: "no-store" });
   let body: unknown = null;
   try {
     body = await r.json();

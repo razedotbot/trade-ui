@@ -1,9 +1,10 @@
 /**
- * The routers have no push stream for quotes, so the quote hooks poll REST:
- * `fetchOnce` now and every `everyMs` after, never two at once, a request
- * still out after 10 s aborted. `fetchOnce` gets the request's signal and
- * whether the loop has stopped (a stopped loop applies nothing), and handles
- * its own errors. Returns the function that stops the loop.
+ * Quotes asked by REST, over and over: the EVM router's, which has no stream,
+ * and the Solana router's when its stream is refused. `fetchOnce` runs now and
+ * every `everyMs` after, never two at once, a request still out after 10 s
+ * aborted. It gets the request's signal and whether the loop has stopped (a
+ * stopped loop applies nothing), and handles its own errors. Returns the
+ * function that stops the loop.
  */
 const QUOTE_TIMEOUT_MS = 10_000;
 

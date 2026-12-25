@@ -55,7 +55,15 @@ before(async () => {
   vault = new Vault({ dir, kdf: { N: 1 << 10, r: 8, p: 1 } });
   const auth = new Auth({ vault, onLock: () => {} });
   const launch = { catalog: async (chain) => ({ chains: [{ id: chain || "sol" }] }) };
-  const quotes = { quote: async () => ({ status: 200, body: { outAmount: "1", quoteToken: "q" } }) };
+  const quotes = {
+    quote: async () => ({ status: 200, body: { outAmount: "1", quoteToken: "q" } }),
+    stream: async (params, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("event: quote\ndata: {}\n\n");
+      await new Promise((r) => res.once("close", r));
+      return null;
+    },
+  };
   const evm = { quote: quotes.quote, balance: async (chain, owner, token) => ({ raw: owner ? "1" : null, decimals: 18, chain, token }) };
   const demo = createDemo({ config, version: "test", launch, quotes, evm });
   const next = (req, res) => res.end(req.headers[GATE_HEADER] === SECRET ? "next gated" : "next");
@@ -498,4 +506,21 @@ test("two SSE streams per visitor by default (the proxy shares 12 upstream)", ()
 test("parseDemoTracked: label:chain|chain:address, bad items skipped", () => {
   assert.deepEqual(parseDemoTracked("a:sol:X, :base:Y,broken,Two words:eth|base:0x1").map((t) => [t.label, t.chains, t.address]),
     [["a", ["sol"], "X"], [null, ["base"], "Y"], ["Two words", ["eth", "base"], "0x1"]]);
+});
+
+test("a quote kept open is one of the visitor's streams", async () => {
+  const ip = "203.0.113.9";
+  const ask = () => call("/demo/api/swap/quote/stream?inputMint=a&outputMint=b&amount=1", { ip });
+  const open = [await ask(), await ask()];
+  assert.deepEqual(open.map((r) => r.headers.get("content-type")), ["text/event-stream", "text/event-stream"]);
+  assert.equal((await ask()).status, 429);
+  await open[0].body.cancel();
+  // The place is free again once the server sees the page leave.
+  let r;
+  for (let i = 0; i < 40 && r?.status !== 200; i++) {
+    await new Promise((done) => setTimeout(done, 25));
+    r = await ask();
+  }
+  assert.equal(r.status, 200);
+  await Promise.all([open[1], r].map((x) => x.body.cancel()));
 });

@@ -171,7 +171,7 @@ export function TradingPanel({ mint }: Props) {
     swapMode: previewReq?.swapMode,
     slippageBps: clampSlippageBps(settings.slippageBps),
     paused: tabHidden || busy,
-    pollMs: 2_000,
+    everyMs: 2_000,
   });
   // EVM: the EVM router's quote for one wallet's trade. It quotes exact
   // amounts in only: buying a token amount or selling for a quote amount

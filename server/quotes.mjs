@@ -7,6 +7,9 @@
  * the quote exactly as the router gave it, so nothing the browser sends can
  * change the route, the amounts or the minimum it must receive. The slippage
  * a quote may ask for is capped (SWAP_MAX_SLIPPAGE_BPS, default 50 %).
+ *
+ * `GET /api/swap/quote/stream` keeps the same question open: the router sends
+ * a new quote when the price moves, billed by the minute and not by the quote.
  */
 import crypto from "node:crypto";
 import { AppError } from "./common.mjs";
@@ -17,6 +20,22 @@ const DEX_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
 const U64_MAX = (1n << 64n) - 1n;
 const TTL_MS = 60_000;
 const MAX_KEPT = 2000;
+const SILENCE_MS = 15_000;
+
+/** The JSON frames of the router's event stream. */
+async function* frames(body) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+    let end;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const data = buffer.slice(0, end).split("\n").find((line) => line.startsWith("data:"));
+      buffer = buffer.slice(end + 2);
+      if (data) yield JSON.parse(data.slice(5));
+    }
+  }
+}
 
 export class QuoteError extends AppError {
   constructor(status, code, message) {
@@ -106,14 +125,36 @@ export function createQuotes(config, deps = {}) {
   const doFetch = deps.fetch ?? fetch;
   const book = deps.book ?? new QuoteBook();
 
+  const headers = { accept: "application/json" };
+  if (config.apiKey) headers["x-api-key"] = config.apiKey;
+  const unreachable = { status: 502, body: { error: "upstream_unavailable", reason: "router unreachable" } };
+  const ask = (searchParams) => quoteQuery(searchParams, { allowSplit: config.allowSplit, maxSlippageBps: config.maxSlippageBps });
+  const keep = (quote) => ({ ...quote, quoteToken: book.put(quote) });
+
+  /** The router's JSON answer as `{ status, body }`; a quote is kept. */
+  async function answer(r) {
+    const text = await r.text();
+    let j;
+    try {
+      j = JSON.parse(text);
+    } catch {
+      return { status: r.status >= 400 ? r.status : 502, body: { error: "upstream_unavailable", reason: `router answered ${r.status}` } };
+    }
+    if (r.status === 401 || r.status === 403) {
+      return { status: 502, body: { error: "upstream_unauthorized", reason: "the router refused the API key: check RAZE_API_KEY" } };
+    }
+    if (r.status !== 200 || !j || typeof j !== "object" || !("outAmount" in j)) {
+      return { status: r.status === 200 ? 502 : r.status, body: j };
+    }
+    return { status: 200, body: keep(j) };
+  }
+
   return {
     book,
 
     /** → router `GET /quote`. Resolves `{ status, body }` to send as JSON. */
     async quote(searchParams) {
-      const query = quoteQuery(searchParams, { allowSplit: config.allowSplit, maxSlippageBps: config.maxSlippageBps });
-      const headers = { accept: "application/json" };
-      if (config.apiKey) headers["x-api-key"] = config.apiKey;
+      const query = ask(searchParams);
       let r;
       try {
         r = await doFetch(`${config.routerBase}/quote?chain=sol&${query}`, {
@@ -122,22 +163,53 @@ export function createQuotes(config, deps = {}) {
           signal: AbortSignal.timeout(10_000),
         });
       } catch {
-        return { status: 502, body: { error: "upstream_unavailable", reason: "router unreachable" } };
+        return unreachable;
       }
-      const text = await r.text();
-      let j;
+      return answer(r);
+    },
+
+    /**
+     * → router `GET /quote/stream`. Writes to `res`, until either side closes,
+     * an event per answer: `quote`, or `no_quote` with `{ status, body }`.
+     * Resolves `{ status, body }` to send as JSON when the stream did not open.
+     */
+    async stream(searchParams, res) {
+      const query = ask(searchParams);
+      const pace = /^[0-9]{1,4}$/.test(searchParams.get("minIntervalMs") || "") ? `&minIntervalMs=${searchParams.get("minIntervalMs")}` : "";
+      const ctl = new AbortController();
+      res.once("close", () => ctl.abort());
+      // The router repeats an unchanged quote every 5 s: silence is a dead link.
+      let silence;
+      const heard = () => {
+        clearTimeout(silence);
+        silence = setTimeout(() => ctl.abort(), SILENCE_MS);
+      };
+      heard();
       try {
-        j = JSON.parse(text);
+        const r = await doFetch(`${config.routerBase}/quote/stream?chain=sol&${query}${pace}`, {
+          headers: { ...headers, accept: "text/event-stream" },
+          redirect: "error",
+          signal: ctl.signal,
+        });
+        if (!String(r.headers.get("content-type")).startsWith("text/event-stream")) return await answer(r);
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-store",
+          "x-accel-buffering": "no",
+          "x-content-type-options": "nosniff",
+        });
+        for await (const { op, status, data } of frames(r.body)) {
+          heard();
+          if (op === "quote") res.write(`event: quote\ndata: ${JSON.stringify(keep(data))}\n\n`);
+          else if (op === "no_quote") res.write(`event: no_quote\ndata: ${JSON.stringify({ status, body: data })}\n\n`);
+        }
       } catch {
-        return { status: r.status >= 400 ? r.status : 502, body: { error: "upstream_unavailable", reason: `router answered ${r.status}` } };
+        if (!res.headersSent) return res.destroyed ? null : unreachable;
+      } finally {
+        clearTimeout(silence);
       }
-      if (r.status === 401 || r.status === 403) {
-        return { status: 502, body: { error: "upstream_unauthorized", reason: "the router refused the API key: check RAZE_API_KEY" } };
-      }
-      if (r.status !== 200 || !j || typeof j !== "object" || !("outAmount" in j)) {
-        return { status: r.status === 200 ? 502 : r.status, body: j };
-      }
-      return { status: 200, body: { ...j, quoteToken: book.put(j) } };
+      res.end();
+      return null;
     },
   };
 }

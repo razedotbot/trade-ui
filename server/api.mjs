@@ -23,6 +23,7 @@
  *   GET  /api/update                 session: whether a newer release is out
  *   POST /api/update/check           session: ask GitHub now
  *   GET  /api/swap/quote             session: the Solana router's quote, kept here
+ *   GET  /api/swap/quote/stream      session: the same, sent again as it changes (SSE)
  *   GET  /api/evm/quote              session: the EVM router's quote, kept here
  *   GET  /api/evm/balance            session: an EVM wallet's balance of a token
  *   POST /api/evm/confirm            session: wait for an EVM transaction's receipt
@@ -334,19 +335,19 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     sendJson(res, 200, await updates.check());
   }
 
-  /** The router's quote, kept here; errors in the router's own shape
-   *  (`{ error, reason }`), which the quote panels read. */
-  async function swapQuote(req, res) {
+  /** A route that asks the Solana router for a quote, kept here; errors in the
+   *  router's own shape (`{ error, reason }`), which the quote panels read. */
+  const swapQuote = (ask) => async (req, res) => {
     requireSession(req);
     const url = new URL(req.url || "/", "http://local");
     try {
-      const out = await quotes.quote(url.searchParams);
-      sendJson(res, out.status, out.body);
+      const out = await ask(url.searchParams, res);
+      if (out) sendJson(res, out.status, out.body);
     } catch (e) {
       if (!(e instanceof QuoteError)) throw e;
       sendJson(res, e.status, { error: e.code, reason: e.message });
     }
-  }
+  };
 
   /** The EVM router's quote, kept here; errors as `{ error: { code, message } }`. */
   async function evmQuote(req, res) {
@@ -501,7 +502,8 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
     "GET /api/config": runtimeConfig,
     "GET /api/update": updateState,
     "POST /api/update/check": updateCheck,
-    "GET /api/swap/quote": swapQuote,
+    "GET /api/swap/quote": swapQuote(quotes.quote),
+    "GET /api/swap/quote/stream": swapQuote(quotes.stream),
     "GET /api/evm/quote": evmQuote,
     "GET /api/evm/balance": evmBalance,
     "POST /api/evm/confirm": evmConfirm,

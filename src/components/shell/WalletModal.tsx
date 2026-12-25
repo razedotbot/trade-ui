@@ -656,7 +656,7 @@ function HoldingsList({
                 <Td align="right" mono label="Amount">{fmtTokens(h.amount)}</Td>
                 <Td align="right" label="Value">
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
-                    <span className="mono" style={{ color: "var(--paper)" }}>{fmtUsd(usd)}</span>
+                    <span className="mono" style={{ color: "var(--paper)" }}>{fmtUsd(h.usdValue)}</span>
                     {solValue > 0 && (
                       <span className="mono" style={{ color: "var(--paper-4)", fontSize: 10 }}>
                         <SolAmount iconSize={10}>{fmtCoin(solValue)}</SolAmount>
