@@ -43,7 +43,7 @@ import { AppError } from "./common.mjs";
 import { exportFormats } from "./keys.mjs";
 import { AUTO_LOCK_CHOICES, checkNewPassword, parseRecoveryKey } from "./vault.mjs";
 import { QuoteError } from "./quotes.mjs";
-import { MAX_WALLETS } from "./launch.mjs";
+import { MAX_WALLETS } from "./launchpads.mjs";
 import { MEDIA_MAX_BYTES } from "./launchMedia.mjs";
 import { Auth, clientAddress, sessionCookie } from "./auth.mjs";
 import { isAutomationPath } from "./automation.mjs";

@@ -618,10 +618,11 @@ the vault signs, your RPC sends.
 | Robinhood Chain | pons.family V2 | The deployer only; the other wallets are exempt from the snipe tax |
 | BNB Chain, Base, Robinhood Chain, X Layer, Monad | Flap (a tax token: buy and sell tax to you, its duration, an anti-farmer window; Flap pins the metadata) | The deployer only |
 | BNB Chain | Genius (BNB, USDT or USDC) | The deployer only |
-| Base | Clanker v4 | Every wallet, inside the deploy, paid by the deployer |
+| Base | Clanker v4 | Every wallet (10 at most), inside the deploy, paid by the deployer |
 | Robinhood Chain, Arc, Ethereum | Raze's own Uniswap V2 / V3 / V4 factory (your liquidity, LP burned or to you) | The deployer in the launch, then each wallet's own buy |
 | Ethereum, Base, Robinhood Chain | Doppler (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
 | Arc | LIFT, in USDC (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
+| Robinhood Chain | LIFT, in ETH (Raze pins the metadata, or give your own URL) | The deployer only |
 
 On the EVM chains the server checks every transaction the router built before
 a key signs it: from a wallet of this launch, on this chain, a plain EIP-1559
@@ -630,11 +631,11 @@ to (plus the launch fee), to a contract the router named, an approve only to
 such a contract. The deployer's transactions go first, each confirmed; a
 launchpad that needs an approve or a wrap first is built again once it
 landed; the other wallets' buys go only after the launch's receipt says it
-succeeded. Not offered, with the reason on the page: Four.meme and IGNIX
-(they need a create signed by their own service and API key), Montra on
-Elysium (the router publishes no request for it yet), co-buys that exist only
-as an EIP-7702 batch (Trade UI never delegates a wallet's code), and
-Ethereum launches that must go through a private relay.
+succeeded. Not offered: Four.meme and IGNIX (they need a create signed by
+their own service and API key), co-buys that exist only as an EIP-7702 batch
+(Trade UI never delegates a wallet's code), and Ethereum launches that must go
+through a private relay. The page names the other launchpads the router builds
+on the chain and Trade UI does not launch on yet.
 
 1. **Token** — name, ticker, an image URL (public http(s) or ipfs: Raze
    downloads it and uploads image and metadata to IPFS), description, links;

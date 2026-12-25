@@ -1,18 +1,11 @@
 "use client";
 
 /**
- * /deploy — deploy a token on a launchpad and bundle the first buys from
+ * /deploy: deploy a token on a launchpad and bundle the first buys from
  * vault wallets, on the Raze router's launch routes (server/launch.mjs).
- *
- * Solana: Pump.fun, Raydium LaunchLab (LetsBonk and its modes, USD1) and
- * Meteora DBC through Bags; the creator buys inside the create, then one buy
- * per bundle wallet. The EVM chains: every launchpad the router builds whose
- * request Trade UI can fill (server/launchEvm.mjs) — pons, Flap, Genius,
- * Clanker, Raze's own Uniswap V2/V3/V4 factory, Doppler, LIFT — with the
- * other wallets' buys inside the launch (Clanker) or right after it (Uniswap,
- * Doppler, LIFT) where the launchpad builds them as plain transactions.
- * Builds come from Raze, keys stay in the vault, sends go through this
- * server's RPC.
+ * The launchpads, and how the other wallets buy on each, are in
+ * server/launchpads.mjs. Builds come from Raze, keys stay in the vault, sends
+ * go through this server's RPC.
  */
 
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,7 +17,9 @@ import { Btn, Icon, Modal, ModalHeader } from "../../components/atoms";
 import { useClientNav } from "../../components/shell/ClientPages";
 import { CHAINS, explorerAccountUrl, explorerTxUrl, type ChainId } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
+import { USDC_MINT } from "../../lib/swap/quote";
 import { tokenHref } from "../../lib/tokenHref";
+import { BONK_TYPES, EVM_REFUSED, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS, evmPad } from "../../../server/launchpads.mjs";
 import {
   ApiError,
   auth,
@@ -36,35 +31,14 @@ import {
   type LaunchLegStatus,
 } from "../../lib/vault/client";
 
-const MAX_WALLETS = 50;
-const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 /** Rough network cost per Solana wallet beyond its buy (fees, token account rent). */
 const SOL_OVERHEAD = 0.005;
 /** The creator also pays the create (mint, curve and metadata rent). */
 const SOL_CREATE_OVERHEAD = 0.03;
 const DRAFT_KEY = "deploy.draft.v1";
-/** Where the draft was kept while the page was called Bundler. */
-const OLD_DRAFT_KEY = "bundler.draft.v1";
 const NO_UPLOAD_NOTE =
   "Uploading works when Trade UI runs on a public address (TRADE_UI_PUBLIC_URL): Raze's server downloads "
   + "the image from Trade UI, and it cannot reach this computer. Paste a public image URL below instead.";
-
-type SolPlatform = "pump" | "raydium" | "usd1" | "meteora";
-
-const SOL_PLATFORMS: Array<{ id: SolPlatform; label: string; note: string }> = [
-  { id: "pump", label: "Pump.fun", note: "Bonding curve, SOL or USDC" },
-  { id: "raydium", label: "LetsBonk", note: "Raydium LaunchLab, SOL" },
-  { id: "usd1", label: "USD1", note: "Raydium LaunchLab, USD1" },
-  { id: "meteora", label: "Bags", note: "Meteora DBC, two steps" },
-];
-
-const BONK_TYPES = [
-  { id: "standard", label: "LetsBonk" },
-  { id: "bonkers", label: "Bonkers" },
-  { id: "balanced", label: "Balanced" },
-  { id: "stonkfun", label: "StonkFun" },
-  { id: "stonkfun-reward", label: "StonkFun reward" },
-];
 
 const PRIORITY = [
   { id: "default", label: "Default", value: undefined },
@@ -72,44 +46,15 @@ const PRIORITY = [
   { id: "turbo", label: "Turbo", value: 1_000_000 },
 ] as const;
 
-const FEE_PROVIDERS = ["twitter", "tiktok", "kick", "github", "instagram", "solana"];
-
-/**
- * The EVM launchpads (server/launchEvm.mjs `EVM_LAUNCHPADS`, plus pons).
- * `coBuys`: `bundled` inside the launch, `after` each wallet's own buy once
- * the launch landed, `exempt` (pons: exempt from the snipe tax only), `none`.
- */
-type EvmPad = {
-  label: string;
-  note: string;
-  coBuys: "bundled" | "after" | "exempt" | "none";
-  quote: "native" | "usdc" | "genius" | "pons";
-  needs: Array<"image" | "description">;
-  /** The launch router pins the metadata JSON unless a URL is given (Advanced). */
-  pins?: true;
-  /** How many transactions, as the summary says it. */
-  txs: string;
-};
-const EVM_PADS: Record<string, EvmPad> = {
-  pons: { label: "pons", note: "pons.family V2 curve: the deployer's launch; other wallets are exempt from the snipe tax", coBuys: "exempt", quote: "pons", needs: ["image", "description"], txs: "1–2 (approve, launch)" },
-  flap: { label: "Flap", note: "Flap bonding curve, a tax token: the buy and sell tax go to you; Flap pins the metadata", coBuys: "none", quote: "native", needs: ["image"], txs: "1 (launch with the dev buy)" },
-  genius: { label: "Genius", note: "Genius bonding curve, quoted in BNB, USDT or USDC", coBuys: "none", quote: "genius", needs: ["image", "description"], txs: "1–2 (approve, launch)" },
-  clanker: { label: "Clanker", note: "Clanker v4 on Uniswap V4: every wallet's buy is inside the deploy, paid by the deployer", coBuys: "bundled", quote: "native", needs: ["image"], txs: "1 (deploy with every buy)" },
-  uniswapv2: { label: "Uniswap V2", note: "Raze's own factory: a V2 pair opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
-  uniswapv3: { label: "Uniswap V3", note: "Raze's own factory: a V3 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
-  uniswapv4: { label: "Uniswap V4", note: "Raze's own factory: a V4 pool opened with your liquidity", coBuys: "after", quote: "native", needs: [], txs: "launch, then one buy per wallet" },
-  doppler: { label: "Doppler", note: "Doppler multicurve on Uniswap V4; Raze pins the metadata", coBuys: "after", quote: "native", needs: ["image"], pins: true, txs: "wrap and approve, launch, then one buy per wallet" },
-  lift: { label: "LIFT", note: "LIFT on Uniswap V4, quoted in USDC; Raze pins the metadata", coBuys: "after", quote: "usdc", needs: ["image"], pins: true, txs: "approve, launch, then one buy per wallet" },
-};
-/** Launchpads the router builds that Trade UI cannot fill, and why. */
-const EVM_UNSUPPORTED: Record<string, string> = {
-  fourmeme: "Four.meme: needs a create signed by Four.meme's own API (their login)",
-  ignix: "IGNIX: needs a launch signed by IGNIX's own service with an IGNIX API key",
-  montra: "Montra: the launch router does not publish its request yet",
-};
-/** The router's launchpad ids on `chain` that this page offers, in the router's order. */
-function evmPadsOn(chain: LaunchChain | null): string[] {
-  return (chain?.platforms ?? []).filter((p) => Object.hasOwn(EVM_PADS, p));
+/** The router's launchpads on `chain`: the ids this page offers, the ones it cannot fill, and the names of the others. */
+function padsOn(chain: LaunchChain | null) {
+  const ids = chain?.platforms ?? [];
+  const known = (id: string) => (chain?.family === "evm" ? evmPad(chain.slug, id) : SOL_PADS.some((p) => (p.router ?? p.id) === id));
+  return {
+    offered: ids.filter(known),
+    refused: Object.entries(EVM_REFUSED).filter(([id]) => ids.includes(id)),
+    others: (chain?.pads ?? []).filter((p) => ids.includes(p.id) && !known(p.id) && !Object.hasOwn(EVM_REFUSED, p.id)).map((p) => p.name),
+  };
 }
 
 // ── styles (the swap card's) ────────────────────────────────────────────
@@ -234,7 +179,8 @@ interface Row {
 }
 
 interface Draft {
-  platform: SolPlatform;
+  /** The launchpad picked on Solana. */
+  platform: string;
   name: string;
   symbol: string;
   description: string;
@@ -294,7 +240,7 @@ const EMPTY_DRAFT: Draft = {
 
 function loadDraft(): Draft {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY) ?? localStorage.getItem(OLD_DRAFT_KEY);
+    const raw = localStorage.getItem(DRAFT_KEY);
     if (raw) return { ...EMPTY_DRAFT, ...(JSON.parse(raw) as Partial<Draft>) };
   } catch {
     /* ignore */
@@ -368,16 +314,18 @@ export default function DeployPage() {
   const [genCount, setGenCount] = useState("5");
   const [generating, setGenerating] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** The launch being followed; null once it is over. */
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<LaunchJob | null>(null);
+  const running = jobId !== null;
 
   const isEvm = chainId !== "sol";
   const launchChain = catalog?.find((c) => c.slug === chainId) ?? null;
-  const evmPads = evmPadsOn(launchChain);
-  const evmPlatform = evmPads.includes(draft.evmPlatform[chainId] ?? "") ? draft.evmPlatform[chainId] : (evmPads[0] ?? "");
-  const pad: EvmPad | null = isEvm ? EVM_PADS[evmPlatform] ?? null : null;
+  const { offered, refused, others } = padsOn(launchChain);
+  const evmPlatform = offered.includes(draft.evmPlatform[chainId] ?? "") ? draft.evmPlatform[chainId] : (offered[0] ?? "");
+  const pad = isEvm ? evmPad(chainId, evmPlatform) : null;
   const isPons = evmPlatform === "pons" && isEvm;
-  const hasBuilder = chainId === "sol" || evmPads.length > 0;
+  const hasBuilder = !isEvm || offered.length > 0;
   const platform: string = isEvm ? evmPlatform : draft.platform;
   /** The other wallets buy in (or right after) the launch: their amounts count. */
   const withBuys = !isEvm || pad?.coBuys === "bundled" || pad?.coBuys === "after";
@@ -417,7 +365,8 @@ export default function DeployPage() {
     return b.sol < need;
   };
 
-  const tooMany = picked.length + 1 > MAX_WALLETS;
+  const maxWallets = pad?.maxWallets ?? MAX_WALLETS;
+  const tooMany = picked.length + 1 > maxWallets;
   const bagsZero = !isEvm && draft.platform === "meteora" && picked.some((w) => !(amountOf(w)! > 0));
   const missing: string[] = [];
   if (!creator) missing.push("a creator wallet");
@@ -428,14 +377,14 @@ export default function DeployPage() {
   if (needs.includes("description") && !draft.description.trim()) missing.push("a description");
   if (liquidity === null || (pad && /^uniswapv/.test(evmPlatform) && !(liquidity > 0))) missing.push("the pool's liquidity");
   if (evmPlatform === "flap" && isEvm && !(Number(draft.flapBuyTaxPct) > 0 || Number(draft.flapSellTaxPct) > 0)) missing.push("a buy or a sell tax");
-  const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !(job && !job.done);
+  const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !running;
 
   const setRow = (id: string, patch: Partial<Row>) =>
     setRows((r) => ({ ...r, [id]: { on: r[id]?.on ?? false, amount: r[id]?.amount ?? bulkAmount, ...patch } }));
   const selectAll = (on: boolean) =>
     setRows((r) => {
       const next = { ...r };
-      bundle.slice(0, MAX_WALLETS - 1).forEach((w) => { next[w.id] = { on, amount: r[w.id]?.amount ?? bulkAmount }; });
+      bundle.slice(0, maxWallets - 1).forEach((w) => { next[w.id] = { on, amount: r[w.id]?.amount ?? bulkAmount }; });
       if (!on) bundle.forEach((w) => { next[w.id] = { on: false, amount: r[w.id]?.amount ?? bulkAmount }; });
       return next;
     });
@@ -457,8 +406,8 @@ export default function DeployPage() {
       return next;
     });
 
-  async function generate() {
-    const n = Math.max(1, Math.min(MAX_WALLETS - 1, Math.floor(Number(genCount) || 0)));
+  async function generate(count: number) {
+    const n = Math.max(1, Math.min(MAX_WALLETS - 1, Math.floor(count || 0)));
     setGenerating(true);
     try {
       const made = await vault.generate(isEvm ? "evm" : "sol", "Bundle", n);
@@ -538,17 +487,18 @@ export default function DeployPage() {
     return f;
   }
 
-  // Follow the job until it is done.
+  // Follow the job until it is done. It runs in the server: an answer that does
+  // not come is asked for again, and says nothing of the launch.
   useEffect(() => {
     if (!jobId) return;
     const ctrl = new AbortController();
-    let stop = false;
-    (async () => {
-      while (!stop) {
+    void (async () => {
+      while (!ctrl.signal.aborted) {
         try {
           const j = await launchApi.job(jobId, ctrl.signal);
           setJob(j);
           if (j.done) {
+            setJobId(null);
             void refreshBalances();
             if (j.stage === "done") pushToast({ title: "TOKEN LAUNCHED", body: j.mint ? shortAddr(j.mint, 6) : "Confirmed", tone: "success", duration: 8000 });
             else if (j.stage === "failed") pushToast({ title: "LAUNCH FAILED", body: j.error ?? "", tone: "error", duration: 8000 });
@@ -556,13 +506,18 @@ export default function DeployPage() {
           }
         } catch (e) {
           if (ctrl.signal.aborted) return;
-          setJob((cur) => cur && { ...cur, done: true, stage: "failed", error: errorText(e) });
-          return;
+          if (e instanceof ApiError && e.status === 404) {
+            const body = "Trade UI's server restarted and no longer knows this launch: look the creator wallet up on the explorer before launching again.";
+            setJobId(null);
+            setJob((cur) => cur && { ...cur, done: true, stage: "lost", error: body });
+            pushToast({ title: "LAUNCH NOT FOLLOWED", body, tone: "error", duration: 12_000 });
+            return;
+          }
         }
         await new Promise((r) => setTimeout(r, 900));
       }
     })();
-    return () => { stop = true; ctrl.abort(); };
+    return () => ctrl.abort();
   }, [jobId, pushToast, refreshBalances]);
 
   // ── unsupported chain ──
@@ -572,13 +527,14 @@ export default function DeployPage() {
         <Header chainId={chainId} />
         <div style={{ ...box, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ fontSize: 13, color: "var(--paper-2)", lineHeight: 1.5 }}>
-            {!catalog && !catalogError
-              ? "Reading the launch router's launchpads…"
+            {catalogError ? <>The launch router did not answer: {catalogError}</>
+              : !catalog ? "Reading the launch router's launchpads…"
               : <>No launchpad on {CHAINS[chainId].name} that Trade UI can launch on.</>}
           </div>
-          {(launchChain?.platforms ?? []).filter((p) => EVM_UNSUPPORTED[p]).map((p) => (
-            <div key={p} style={{ fontSize: 12, color: "var(--paper-3)" }}>{EVM_UNSUPPORTED[p]}.</div>
+          {refused.map(([id, r]) => (
+            <div key={id} style={{ fontSize: 12, color: "var(--paper-3)" }}>{r.label} {r.why}.</div>
           ))}
+          <OtherPads names={others} />
           {launchChain?.unwired?.length ? (
             <div style={{ fontSize: 12, color: "var(--paper-4)" }}>
               Catalogued by the router without a builder yet: {launchChain.unwired.join(", ")}.
@@ -593,12 +549,6 @@ export default function DeployPage() {
       </Page>
     );
   }
-
-  const solPlatforms = SOL_PLATFORMS.map((p) => {
-    const live = !launchChain || launchChain.platforms.length === 0
-      || launchChain.platforms.some((x) => x.toLowerCase() === p.id || (p.id === "meteora" && x.toLowerCase() === "bags") || (p.id === "raydium" && /bonk|launchlab|raydium/i.test(x)));
-    return { id: p.id, label: p.label, title: p.note, disabled: !live && p.id !== "usd1" };
-  });
 
   return (
     <Page>
@@ -618,10 +568,8 @@ export default function DeployPage() {
                 <Seg
                   value={evmPlatform}
                   options={[
-                    ...evmPads.map((id) => ({ id, label: EVM_PADS[id].label, title: EVM_PADS[id].note })),
-                    ...(launchChain?.platforms ?? []).filter((p) => EVM_UNSUPPORTED[p]).map((id) => ({
-                      id, label: id === "fourmeme" ? "Four.meme" : id === "ignix" ? "IGNIX" : "Montra", disabled: true, title: EVM_UNSUPPORTED[id],
-                    })),
+                    ...offered.map((id) => ({ id, label: evmPad(chainId, id)!.label })),
+                    ...refused.map(([id, r]) => ({ id, label: r.label, disabled: true, title: `${r.label} ${r.why}` })),
                   ]}
                   onChange={(v) => setDraft((d) => ({ ...d, evmPlatform: { ...d.evmPlatform, [chainId]: v } }))}
                 />
@@ -629,12 +577,17 @@ export default function DeployPage() {
               </>
             ) : (
               <>
-                <Seg value={draft.platform} options={solPlatforms} onChange={(v) => set("platform", v)} />
+                <Seg
+                  value={draft.platform}
+                  options={SOL_PADS.map((p) => ({ id: p.id, label: p.label, disabled: launchChain !== null && !offered.includes(p.router ?? p.id) }))}
+                  onChange={(v) => set("platform", v)}
+                />
                 <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 8 }}>
-                  {SOL_PLATFORMS.find((p) => p.id === draft.platform)?.note}
+                  {SOL_PADS.find((p) => p.id === draft.platform)?.note}
                 </div>
               </>
             )}
+            <OtherPads names={others} />
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
               {!isEvm && draft.platform === "pump" && (
@@ -672,7 +625,7 @@ export default function DeployPage() {
                       onClick={() => setClaimers((l) => [...l, { provider: "twitter", username: "", pct: "10" }])}>+ Fee claimer</button>
                   )}
                   <span style={{ fontSize: 10.5, color: "var(--paper-4)", lineHeight: 1.5 }}>
-                    Bags reserves a …BAGS mint (irreversible) and its fee-share config lands first; then the launch. Every bundle wallet must buy.
+                    Bags reserves its own mint. Every bundle wallet must buy.
                   </span>
                 </div>
               )}
@@ -832,7 +785,7 @@ export default function DeployPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <Section title={isEvm ? "Deployer" : "Creator (dev buy)"}>
             {wallets.length === 0 ? (
-              <EmptyWallets isEvm={isEvm} onGenerate={() => { setGenCount("1"); void generate(); }} busy={generating} />
+              <EmptyWallets isEvm={isEvm} onGenerate={() => void generate(1)} busy={generating} />
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 130px", gap: 10, alignItems: "end" }}>
                 <Label text="Wallet">
@@ -867,7 +820,7 @@ export default function DeployPage() {
             </Section>
           ) : (
           <Section
-            title={isPons ? `Snipe-tax exempt (${picked.length})` : `Bundle wallets (${picked.length}/${MAX_WALLETS - 1})`}
+            title={isPons ? `Snipe-tax exempt (${picked.length})` : `Bundle wallets (${picked.length}/${maxWallets - 1})`}
             extra={
               <span style={{ display: "inline-flex", gap: 6 }}>
                 <button type="button" style={{ ...chip, padding: "2px 8px" }} onClick={() => selectAll(true)}>All</button>
@@ -887,7 +840,7 @@ export default function DeployPage() {
             )}
             {isEvm && pad?.coBuys === "after" && (
               <div style={{ fontSize: 11, color: "var(--paper-4)", marginBottom: 8, lineHeight: 1.5 }}>
-                Each wallet sends its own buy once the launch has landed and its receipt is checked, with the slippage below as its floor.
+                Each wallet sends its own buy once the launch has landed and its receipt is checked, with the slippage as its floor.
               </div>
             )}
             {withBuys && (
@@ -935,7 +888,7 @@ export default function DeployPage() {
               <span style={{ fontSize: 11, color: "var(--paper-3)" }}>New wallets</span>
               <input value={genCount} inputMode="numeric" onChange={(e) => setGenCount(e.target.value.replace(/[^0-9]/g, ""))}
                 style={{ ...input, ...mono, width: 56 }} aria-label="How many wallets" />
-              <button type="button" style={chip} disabled={generating} onClick={() => void generate()}>{generating ? "Creating…" : "Create"}</button>
+              <button type="button" style={chip} disabled={generating} onClick={() => void generate(Number(genCount))}>{generating ? "Creating…" : "Create"}</button>
               <span style={{ fontSize: 10.5, color: "var(--paper-4)" }}>then fund them from Portfolio</span>
             </div>
           </Section>
@@ -951,7 +904,7 @@ export default function DeployPage() {
             )}
             <SRow label="Transactions">{isEvm ? pad?.txs ?? "—" : `${1 + picked.filter((w) => (amountOf(w) ?? 0) > 0).length}`}</SRow>
             {isEvm && <SRow label="Plus">the launch fee and gas, in {native}</SRow>}
-            {tooMany && <Warn>At most {MAX_WALLETS} wallets, the creator included.</Warn>}
+            {tooMany && <Warn>At most {maxWallets} wallets, the creator included.</Warn>}
             {bagsZero && <Warn>On Bags every bundle wallet must buy more than 0.</Warn>}
             {missing.length > 0 && <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 6 }}>Needs {missing.join(", ")}.</div>}
             <button
@@ -964,14 +917,14 @@ export default function DeployPage() {
                 border: 0, borderRadius: 999, cursor: canLaunch ? "pointer" : "not-allowed",
               }}
             >
-              {job && !job.done ? "Launching…" : `Launch ${draft.symbol.trim() ? `$${draft.symbol.trim().replace(/^\$/, "")}` : "token"}`}
+              {running ? "Launching…" : `Launch ${draft.symbol.trim() ? `$${draft.symbol.trim().replace(/^\$/, "")}` : "token"}`}
             </button>
             <div style={{ fontSize: 10.5, color: "var(--paper-4)", textAlign: "center", lineHeight: 1.5, marginTop: 8 }}>
               Raze builds the transactions; your vault signs them here; your RPC sends them.
             </div>
           </Section>
 
-          {job && <Progress job={job} chainId={chainId} wallets={wallets} />}
+          {job && <Progress job={job} wallets={wallets} />}
         </div>
       </div>
 
@@ -1003,6 +956,16 @@ function Page({ children }: { children: ReactNode }) {
       <div style={{ width: "100%", maxWidth: 1080, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
         {children}
       </div>
+    </div>
+  );
+}
+
+/** Launchpads the router builds that this page does not offer, by the router's names. */
+function OtherPads({ names }: { names: string[] }) {
+  if (!names.length) return null;
+  return (
+    <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 6, lineHeight: 1.5 }}>
+      The launch router also builds {names.join(", ")}: not on this page yet.
     </div>
   );
 }
@@ -1142,6 +1105,9 @@ const STAGES: Array<{ id: LaunchJob["stage"]; label: string }> = [
   { id: "confirm", label: "Confirm" },
 ];
 
+/** Stages the bar shows inside Build, and what they do. */
+const BEFORE_BUILD: Partial<Record<LaunchJob["stage"], string>> = { provision: "Bags config", metadata: "Flap metadata" };
+
 const STATUS_COLOR: Record<LaunchLegStatus, string> = {
   signed: "var(--paper-3)",
   sent: "var(--accent)",
@@ -1151,9 +1117,12 @@ const STATUS_COLOR: Record<LaunchLegStatus, string> = {
   unknown: "var(--paper-3)",
 };
 
-function Progress({ job, chainId, wallets }: { job: LaunchJob; chainId: ChainId; wallets: UserWallet[] }) {
+function Progress({ job, wallets }: { job: LaunchJob; wallets: UserWallet[] }) {
   const { navigate } = useClientNav();
-  const at = job.stage === "provision" ? 0 : STAGES.findIndex((s) => s.id === job.stage);
+  // The launch's own chain: another may be selected by now.
+  const chainId = job.chain;
+  const before = BEFORE_BUILD[job.stage];
+  const at = before ? 0 : STAGES.findIndex((s) => s.id === job.stage);
   const finished = job.done;
   const label = (id: string | null, address: string) =>
     wallets.find((w) => w.id === id)?.displayLabel ?? shortAddr(address, 4);
@@ -1161,7 +1130,12 @@ function Progress({ job, chainId, wallets }: { job: LaunchJob; chainId: ChainId;
 
   return (
     <Section
-      title={finished ? (job.stage === "done" ? "Launched" : job.stage === "partial" ? "Launched, with failures" : "Launch failed") : "Launching"}
+      title={!finished ? "Launching"
+        : job.stage === "done" ? "Launched"
+        : job.stage === "failed" ? "Launch failed"
+        : job.stage === "lost" ? "Launch not followed"
+        : job.legs.some((l) => l.status === "unknown") ? "Sent, not all confirmed"
+        : "Launched, with failures"}
       extra={<span style={{ ...mono, fontSize: 11, color: "var(--paper-3)" }}>{confirmed}/{job.legs.length || "—"} confirmed</span>}
     >
       <div style={{ display: "flex", gap: 4, marginBottom: 12 }}>
@@ -1172,7 +1146,7 @@ function Progress({ job, chainId, wallets }: { job: LaunchJob; chainId: ChainId;
             <div key={s.id} style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={{ height: 3, borderRadius: 2, background: done ? "var(--buy)" : now ? "var(--accent)" : "var(--line-soft)" }} />
               <span style={{ fontSize: 10, color: now ? "var(--paper)" : "var(--paper-4)" }}>
-                {s.label}{now && job.stage === "provision" ? " (Bags config)" : ""}
+                {s.label}{now && before ? ` (${before})` : ""}
               </span>
             </div>
           );

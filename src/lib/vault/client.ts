@@ -11,6 +11,7 @@
  * password: exporting a key. The recovery key comes here once, to be shown:
  * when the vault is made and when a new one is made.
  */
+import type { ChainId } from "../chains";
 import { demoBlocked, isDemo } from "../demo";
 import { withBasePath } from "../basePath";
 
@@ -223,6 +224,8 @@ export interface LaunchChain {
   family: "solana" | "evm";
   /** launchpads with a builder */
   platforms: string[];
+  /** every launchpad catalogued, by name */
+  pads?: Array<{ id: string; name: string }>;
   /** catalogued launchpads without one (the router answers 501) */
   unwired?: string[];
 }
@@ -242,10 +245,11 @@ export interface LaunchLeg {
 
 export interface LaunchJob {
   id: string;
-  chain: string;
+  chain: ChainId;
   platform: string;
   mode: "safe" | "fast";
-  stage: "queued" | "build" | "provision" | "sign" | "create" | "buys" | "confirm" | "done" | "partial" | "failed";
+  /** `lost`: written by the page when the server no longer knows the job. */
+  stage: "queued" | "metadata" | "build" | "provision" | "sign" | "create" | "buys" | "confirm" | "done" | "partial" | "failed" | "lost";
   mint: string | null;
   pool: string | null;
   legs: LaunchLeg[];
@@ -280,11 +284,9 @@ export interface LaunchForm {
   mayhem?: boolean;
   holderReward?: boolean;
   bonkType?: string;
-  rewardTaxBps?: number;
   feeClaimers?: Array<{ provider: string; username: string; bps: number }>;
   pairToken?: string;
   creatorTaxBps?: number;
-  buybackEnabled?: boolean;
   /** Flap: the tax token's terms. */
   flap?: { buyTaxPct: number; sellTaxPct: number; taxDays: number; antiFarmerMinutes: number };
   /** Genius: what the curve is quoted in. */

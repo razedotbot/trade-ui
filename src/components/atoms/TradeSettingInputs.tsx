@@ -1,6 +1,6 @@
 "use client";
-/** The two settings every trade uses, as text fields: Settings → Trading and
- *  the trading panel show the same ones. */
+/** The number field of the trade settings, and the two settings every trade
+ *  uses: Settings → Trading and the trading panel show the same ones. */
 import React, { useState } from "react";
 import { clampSlippageBps } from "../../api/localTrade";
 import { MIN_PRIORITY_FEE_LAMPORTS, usePriorityFee, useSlippage } from "../../hooks/useWalletTrade";
@@ -8,7 +8,7 @@ import { MIN_PRIORITY_FEE_LAMPORTS, usePriorityFee, useSlippage } from "../../ho
 /** A decimal number typed by hand. While the field is edited it shows what was
  *  typed (a value formatted at every key cannot be typed over); each number
  *  goes to `onChange`, and leaving the field shows `value` again. */
-function DecimalInput({ value, onChange, label, style }: {
+export function DecimalInput({ value, onChange, label, style }: {
   value: number;
   onChange: (n: number) => void;
   label: string;

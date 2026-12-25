@@ -1,0 +1,164 @@
+{
+ "answer": {
+  "chainId": 4663,
+  "factory": "0xC739229Dc490EE67f3472604f4ADdd57178489C6",
+  "family": "evm",
+  "launchFee": "0x0",
+  "launchFeeSource": "getter",
+  "legs": [
+   {
+    "kind": "wrap",
+    "nonce": "0",
+    "wallet": "0x1111111111111111111111111111111111111111",
+    "walletIndex": 0
+   },
+   {
+    "kind": "approve",
+    "nonce": "1",
+    "wallet": "0x1111111111111111111111111111111111111111",
+    "walletIndex": 0
+   }
+  ],
+  "lift": {
+   "bundle": null,
+   "coBuyCheck": null,
+   "coBuyDeadline": null,
+   "coBuyers": [],
+   "creatorBaseTo": 0,
+   "creatorTaxBuyBps": 0,
+   "creatorTaxSellBps": 0,
+   "guarded": false,
+   "hook": "0x2c668601193e4A081DD82604785e436AFf6a2aCC",
+   "initialBuyE6": "1000000000000000",
+   "launchFeeWei": "0",
+   "maxCreatorTaxBps": 1000,
+   "minHolderBalance": "0",
+   "minTokensOut": "0",
+   "next": "launch",
+   "poolId": "0x7ccc5feef601c4a59a7be04c1333f3fa8e4c37b015335c0e10f602035c8aeb07",
+   "quote": "weth",
+   "quoteAddress": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+   "quoteDecimals": 18,
+   "saltAttempts": 28274,
+   "snipeExempt": [],
+   "snipeStartBps": null,
+   "split": {
+    "burnBps": 0,
+    "creatorBps": 10000,
+    "dividendBps": 0,
+    "liquidityBps": 0
+   },
+   "termsHash": "0xa2b1d7dbd80ef2f4da21168ec51cdb28bdca9411fc622e51d4003d3abaec1086",
+   "universalRouter": "0x8876789976dEcBfCbBbe364623C63652db8C0904",
+   "windowBlocks": null
+  },
+  "metadataUri": "https://example.com/m.json",
+  "mint": "0xB8684F7d9cCB974716bd39F3dc8eDe3fbE460087",
+  "platform": "lift",
+  "predictedToken": "0xB8684F7d9cCB974716bd39F3dc8eDe3fbE460087",
+  "salt": "0x94e3f35aab37a5e083bbc16db72e93a3e94d50c06a5d681bfc2be0d459151814",
+  "stages": [
+   {
+    "kind": "wrap",
+    "tx": {
+     "chainId": 4663,
+     "data": "0xd0e30db0",
+     "from": "0x1111111111111111111111111111111111111111",
+     "gas": "0xc08a",
+     "gasEstimate": "0xa073",
+     "gasSource": "estimate",
+     "maxFeePerGas": "0x26269a0",
+     "maxPriorityFeePerGas": "0x0",
+     "nonce": "0x0",
+     "stage": "wrap",
+     "to": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+     "type": 2,
+     "value": "0x2e4e67c814b9b"
+    }
+   },
+   {
+    "kind": "approve",
+    "tx": {
+     "chainId": 4663,
+     "data": "0x095ea7b3000000000000000000000000c739229dc490ee67f3472604f4addd57178489c600000000000000000000000000000000000000000000000000038d7ea4c68000",
+     "from": "0x1111111111111111111111111111111111111111",
+     "gas": "0xff2e",
+     "gasEstimate": "0xd4a6",
+     "gasSource": "estimate",
+     "maxFeePerGas": "0x26269a0",
+     "maxPriorityFeePerGas": "0x0",
+     "nonce": "0x1",
+     "stage": "approve",
+     "to": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+     "type": 2,
+     "value": "0x0"
+    }
+   }
+  ],
+  "transactions": [
+   "0xd0e30db0",
+   "0x095ea7b3000000000000000000000000c739229dc490ee67f3472604f4addd57178489c600000000000000000000000000000000000000000000000000038d7ea4c68000"
+  ],
+  "unsignedTxs": [
+   {
+    "chainId": 4663,
+    "data": "0xd0e30db0",
+    "from": "0x1111111111111111111111111111111111111111",
+    "gas": "0xc08a",
+    "gasEstimate": "0xa073",
+    "gasSource": "estimate",
+    "maxFeePerGas": "0x26269a0",
+    "maxPriorityFeePerGas": "0x0",
+    "nonce": "0x0",
+    "stage": "wrap",
+    "to": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    "type": 2,
+    "value": "0x2e4e67c814b9b"
+   },
+   {
+    "chainId": 4663,
+    "data": "0x095ea7b3000000000000000000000000c739229dc490ee67f3472604f4addd57178489c600000000000000000000000000000000000000000000000000038d7ea4c68000",
+    "from": "0x1111111111111111111111111111111111111111",
+    "gas": "0xff2e",
+    "gasEstimate": "0xd4a6",
+    "gasSource": "estimate",
+    "maxFeePerGas": "0x26269a0",
+    "maxPriorityFeePerGas": "0x0",
+    "nonce": "0x1",
+    "stage": "approve",
+    "to": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+    "type": 2,
+    "value": "0x0"
+   }
+  ]
+ },
+ "catalog": {
+  "aliases": [
+   "lift.fun"
+  ],
+  "contracts": {
+   "factory": "0xC739229Dc490EE67f3472604f4ADdd57178489C6",
+   "factoryGeneration": 3,
+   "hook": "0x2c668601193e4A081DD82604785e436AFf6a2aCC",
+   "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+   "poolManager": "0x8366a39CC670B4001A1121B8F6A443A643e40951",
+   "quote": null,
+   "quotes": [
+    {
+     "address": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73",
+     "decimals": 18,
+     "name": "weth",
+     "paidAs": "the wrapped gas coin: what the wallet lacks is wrapped first"
+    },
+    {
+     "address": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+     "decimals": 6,
+     "name": "usdg",
+     "paidAs": "an ERC-20 the wallet holds"
+    }
+   ],
+   "universalRouter": "0x8876789976dEcBfCbBbe364623C63652db8C0904"
+  },
+  "id": "lift"
+ }
+}

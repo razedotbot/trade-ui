@@ -2,7 +2,8 @@
  * EVM launches on the other launchpads (server/launchEvm.mjs): the request
  * each one gets, and the checks every router-built transaction passes before
  * a vault key signs it. Fixtures are real answers of router.raze.bot/launch
- * (11-12-2026) for an empty test wallet: nothing was signed or sent.
+ * (11-12-2026, LIFT on Robinhood Chain 25-12-2026) for a test address: nothing
+ * was signed or sent.
  * Run: `npm test` (or `node --test test/launchEvm.test.mjs`).
  */
 import { describe, test } from "node:test";
@@ -61,6 +62,11 @@ describe("evmLaunchBody", () => {
     const { body } = evmLaunchBody({ chain: "arc", platform: "lift", amounts: [5] }, [D], { name: "A", symbol: "A", metadataUri: "https://example.com/m.json" });
     assert.equal(body.quote, "usdc");
     assert.equal(body.metadataUri, "https://example.com/m.json");
+    // Robinhood's LIFT refuses USDC, and has no co-buys outside an EIP-7702 batch.
+    const hood = evmLaunchBody({ chain: "robinhood", platform: "lift", amounts: [0.001] }, [D], TOKEN);
+    assert.equal(hood.body.quote, "weth");
+    assert.equal(hood.plan.budgets[0], toWei("0.001"));
+    assert.throws(() => evmLaunchBody({ chain: "robinhood", platform: "lift", amounts: [0.001, 0.001] }, [D, B], TOKEN), /only the deployer buys/);
     assert.throws(() => evmLaunchBody({ chain: "bsc", platform: "fourmeme", amounts: [0] }, [D], TOKEN), /Four\.meme's own API/);
     assert.throws(() => evmLaunchBody({ chain: "xlayer", platform: "ignix", amounts: [0] }, [D], TOKEN), /IGNIX/);
   });
@@ -93,6 +99,13 @@ describe("checkedEvmLaunchTxs on real router answers", () => {
     const { answer, catalog } = fx("lift-arc");
     const txs = checkedEvmLaunchTxs(answer, { chain: "arc", platform: "lift", wallets: [D], budgets: [0n], catalog });
     assert.equal(txs[0].stage, "approve");
+    assert.equal(nextRound(answer, "lift"), "launch");
+  });
+
+  test("LIFT on Robinhood: the ETH of the dev buy wrapped and approved, then another build", () => {
+    const { answer, catalog } = fx("lift-robinhood");
+    const txs = checkedEvmLaunchTxs(answer, { chain: "robinhood", platform: "lift", wallets: [B], budgets: [toWei("0.001")], catalog });
+    assert.deepEqual(txs.map((t) => t.stage), ["wrap", "approve"]);
     assert.equal(nextRound(answer, "lift"), "launch");
   });
 

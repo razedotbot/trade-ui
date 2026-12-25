@@ -23,7 +23,7 @@ import { useEvmDecimals, useEvmQuote } from "../../lib/evm/useEvmQuote";
 import { useTokenImages } from "../../hooks/useTokenImages";
 import { QuoteAssetIcon, TokenIcon } from "../atoms";
 import type { SwapStage } from "../../lib/swap/execute";
-import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SLIPPAGE_PRESETS, STAGE_LABEL, useDebounced } from "./parts";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, STAGE_LABEL, useDebounced } from "./parts";
 
 const CUSTOM = "custom";
 
@@ -106,7 +106,6 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
   const [stage, setStage] = useState<SwapStage | null>(null);
   const [held, setHeld] = useState<{ key: string; raw: bigint } | null>(null);
   const [tick, setTick] = useState(0);
-
 
   const signers = userWallets.wallets;
   const defaultId = userWallets.activeWallets[0]?.id ?? signers[0]?.id ?? null;
@@ -251,14 +250,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
           {quote && quoteMatches ? evmRouteLabel(quote) : "—"}
         </DRow>
         <DRow label="Slippage">
-          <span style={{ display: "inline-flex", gap: 4 }}>
-            {SLIPPAGE_PRESETS.map((b) => (
-              <button key={b} type="button" onClick={() => setSlippageBps(b)}
-                style={{ ...chip, padding: "1px 6px", color: slippageBps === b ? "var(--paper)" : "var(--paper-3)", borderColor: slippageBps === b ? "var(--line)" : "var(--line-soft)" }}>
-                {b / 100}%
-              </button>
-            ))}
-          </span>
+          <SlippageChoice bps={slippageBps} onChange={setSlippageBps} />
         </DRow>
         <DRow label="Wallet">
           {signers.length > 1 ? (

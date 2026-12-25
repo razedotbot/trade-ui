@@ -2,9 +2,11 @@
 /** What the Solana and the EVM swap cards share: limits, labels, formats,
  *  styles and the detail row. */
 import React, { useEffect, useState, type ReactNode } from "react";
+import { clampSlippageBps } from "../../api/localTrade";
 import type { SwapStage } from "../../lib/swap/execute";
+import { DecimalInput } from "../atoms";
 
-export const SLIPPAGE_PRESETS = [10, 50, 100]; // bps
+const SLIPPAGE_PRESETS = [10, 50, 100]; // bps
 /** A quote older than this is not traded: a fresh one is asked. */
 export const MAX_QUOTE_AGE_MS = 10_000;
 
@@ -66,6 +68,32 @@ export const micro: React.CSSProperties = {
   textTransform: "uppercase",
   color: "var(--paper-4)",
 };
+
+/** The slippage of a swap card: three presets, or any other typed in percent. */
+export function SlippageChoice({ bps, onChange }: { bps: number; onChange: (bps: number) => void }) {
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+      {SLIPPAGE_PRESETS.map((preset) => (
+        <button
+          key={preset}
+          type="button"
+          aria-pressed={preset === bps}
+          onClick={() => onChange(preset)}
+          style={{ ...chip, ...(preset === bps ? { color: "var(--ink-0)", background: "var(--accent)", borderColor: "var(--accent)" } : {}) }}
+        >
+          {preset / 100}%
+        </button>
+      ))}
+      <DecimalInput
+        label="Slippage in percent"
+        value={bps / 100}
+        onChange={(pct) => onChange(clampSlippageBps(pct * 100))}
+        style={{ ...chip, width: 44, cursor: "text", textAlign: "right" }}
+      />
+      <span style={{ color: "var(--paper-4)" }}>%</span>
+    </span>
+  );
+}
 
 /** A detail line: label, dotted leader, value. */
 export function DRow({ label, children }: { label: string; children: ReactNode }) {

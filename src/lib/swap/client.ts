@@ -82,27 +82,6 @@ export async function fetchQuote(req: QuoteRequest, signal?: AbortSignal): Promi
   return { ok: false, status: r.status, body: (body as ErrorBody) ?? {} };
 }
 
-/** Used until `/api/swap/venues` answers (or if it cannot): the servable
- *  venues of the public router on 2026-10-04. */
-export const FALLBACK_VENUES: VenueInfo[] = [
-  "PumpFun",
-  "PumpSwap",
-  "Raydium AMM V4",
-  "Raydium CPMM",
-  "Raydium CLMM",
-  "RaydiumLaunchpad",
-  "Meteora DAMM V1",
-  "Meteora DAMM V2",
-  "Meteora DLMM",
-  "Meteora DBC",
-  "Orca Whirlpool",
-  "Heaven",
-  "Moonit",
-  "SolFi V2",
-  "ZeroFi",
-  "GoonFi",
-].map((dex) => ({ dex }));
-
 export async function fetchVenues(): Promise<VenueInfo[]> {
   const r = await fetch(withBasePath("/api/swap/venues"));
   const j: { data?: VenueInfo[] } = await r.json();

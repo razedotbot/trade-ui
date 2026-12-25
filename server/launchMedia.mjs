@@ -21,7 +21,7 @@ const MAX_ITEMS = 24;
 
 const MEDIA_ROUTE = /^\/launch-media\/([0-9a-f]{32})\.(png|jpg|gif|webp)$/;
 
-const TYPES = {
+export const IMAGE_TYPES = {
   png: "image/png",
   jpg: "image/jpeg",
   gif: "image/gif",
@@ -74,7 +74,7 @@ export function createLaunchMedia({ now = () => Date.now() } = {}) {
         return true;
       }
       res.writeHead(200, {
-        "content-type": TYPES[it.ext],
+        "content-type": IMAGE_TYPES[it.ext],
         "content-length": it.bytes.length,
         "cache-control": "public, max-age=1800",
         "x-content-type-options": "nosniff",

@@ -26,9 +26,9 @@ import { getTransactionDecoder, getTransactionEncoder } from "@solana/kit";
 import { AppError } from "./common.mjs";
 import { fromBase58, isEvmAddress, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 import { EVM_CHAINS, evmAddressOfKey } from "./evm.mjs";
-import { EvmLaunchError, MAX_ROUNDS, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound } from "./launchEvm.mjs";
+import { EvmLaunchError, MAX_ROUNDS, amount, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound, whole } from "./launchEvm.mjs";
+import { BONK_TYPES, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS } from "./launchpads.mjs";
 
-export const MAX_WALLETS = 50;
 const BUILD_TIMEOUT_MS = 95_000;
 const CONFIRM_TIMEOUT_MS = 75_000;
 const JOB_TTL_MS = 30 * 60_000;
@@ -40,10 +40,6 @@ const WEI = 10n ** 18n;
 
 /** Chains with a launch builder on the router, and the wallet family each takes. */
 const LAUNCH_CHAINS = Object.fromEntries([["sol", "sol"], ...Object.keys(EVM_CHAINS).map((c) => [c, "evm"])]);
-
-const SOL_PLATFORMS = new Set(["pump", "raydium", "usd1", "meteora"]);
-const BONK_TYPES = new Set(["standard", "bonkers", "balanced", "stonkfun", "stonkfun-reward"]);
-const FEE_PROVIDERS = new Set(["twitter", "tiktok", "kick", "github", "instagram", "onlyfans", "solana"]);
 
 export class LaunchError extends AppError {
   constructor(code, message, status = 502) {
@@ -61,19 +57,6 @@ function text(v, what, { max, required = false } = {}) {
   if (required && !s) throw bad(`${what} is required`);
   if (s.length > max) throw bad(`${what}: at most ${max} characters`);
   return s;
-}
-
-function int(v, what, min, max, fallback) {
-  if (v == null || v === "") return fallback;
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < min || n > max) throw bad(`${what} must be a whole number from ${min} to ${max}`);
-  return n;
-}
-
-function amount(v, what) {
-  const n = Number(v ?? 0);
-  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw bad(`${what} is not an amount`);
-  return n;
 }
 
 /** An `http(s)` or `ipfs` URL, or empty. */
@@ -128,14 +111,14 @@ export function launchBody(form, addresses) {
   if (amounts.length !== addresses.length) throw bad("One amount per wallet");
   if (isGenericEvm(form)) return evmLaunchBody(form, addresses, tokenOf(form.token, { image: false })).body;
   const token = tokenOf(form.token);
-  const slippageBps = int(form.slippageBps, "Slippage", 0, 10_000, undefined);
+  const slippageBps = whole(form.slippageBps, "Slippage", 0, 10_000, undefined);
 
   if (chain === "robinhood") {
     if (token.description == null) throw bad("pons needs a description");
     if (!token.image) throw bad("pons needs an image URL");
     const pairToken = text(form.pairToken, "Pair token", { max: 42 }) || "eth";
     if (!/^(eth|native|[A-Za-z]{2,6}|0x[0-9a-fA-F]{40})$/.test(pairToken)) throw bad("Pair token: eth, a pons pair symbol or a 0x address");
-    const creatorTaxBps = int(form.creatorTaxBps, "Creator tax", 0, 1000, 0);
+    const creatorTaxBps = whole(form.creatorTaxBps, "Creator tax", 0, 1000, 0);
     const body = {
       platform: "pons",
       wallets: addresses,
@@ -143,17 +126,16 @@ export function launchBody(form, addresses) {
       pairToken,
       devBuyEth: amounts[0],
       creatorTaxBps,
-      buybackEnabled: form.buybackEnabled === true,
     };
     if (slippageBps != null) body.slippageBps = Math.min(slippageBps, 9000);
     return body;
   }
 
   const platform = String(form.platform || "pump");
-  if (!SOL_PLATFORMS.has(platform)) throw bad("Unknown launchpad");
+  if (!SOL_PADS.some((p) => p.id === platform)) throw bad("Unknown launchpad");
   const body = { platform, wallets: addresses, amounts, token, encoding: "base64" };
   if (slippageBps != null) body.slippageBps = slippageBps;
-  const cuPrice = int(form.computeUnitPrice, "Priority price", 0, 50_000_000, undefined);
+  const cuPrice = whole(form.computeUnitPrice, "Priority price", 0, 50_000_000, undefined);
   if (cuPrice != null) body.computeUnitPrice = cuPrice;
   const mintKey = text(form.mintKey, "Mint key", { max: 100 });
   if (mintKey) {
@@ -172,9 +154,8 @@ export function launchBody(form, addresses) {
     if (form.holderReward === true) body.holderReward = true;
   } else if (platform === "raydium") {
     const bonkType = String(form.bonkType || "standard");
-    if (!BONK_TYPES.has(bonkType)) throw bad("Unknown LaunchLab mode");
+    if (!BONK_TYPES.some((t) => t.id === bonkType)) throw bad("Unknown LaunchLab mode");
     body.bonkType = bonkType;
-    if (bonkType === "stonkfun-reward") body.rewardTaxBps = int(form.rewardTaxBps, "Reward tax", 100, 300, 100);
   } else if (platform === "meteora") {
     if (amounts.slice(1).some((a) => a <= 0)) throw bad("On Bags every wallet after the creator must buy");
     const claimers = Array.isArray(form.feeClaimers) ? form.feeClaimers : [];
@@ -182,9 +163,9 @@ export function launchBody(form, addresses) {
     let total = 0;
     body.feeClaimers = claimers.map((c, i) => {
       const provider = String(c?.provider || "");
-      if (!FEE_PROVIDERS.has(provider)) throw bad(`Fee claimer ${i + 1}: unknown provider`);
+      if (!FEE_PROVIDERS.includes(provider)) throw bad(`Fee claimer ${i + 1}: unknown provider`);
       const username = text(c?.username, `Fee claimer ${i + 1}`, { max: 64, required: true });
-      const bps = int(c?.bps, `Fee claimer ${i + 1} share`, 1, 10_000, undefined);
+      const bps = whole(c?.bps, `Fee claimer ${i + 1} share`, 1, 10_000, undefined);
       if (bps == null) throw bad(`Fee claimer ${i + 1}: a share is required`);
       total += bps;
       return { provider, username, bps };
@@ -486,6 +467,42 @@ export function createLaunch(config, deps) {
     await confirmAll(pending, bySig, stillUnlocked);
   }
 
+  /**
+   * Wait for one wallet's EVM transactions, in nonce order, and write on each
+   * leg what came of it. → whether all of them landed. One whose receipt does
+   * not come in time is `unknown`, not `failed`: it may still land.
+   */
+  async function landed(chain, legs) {
+    for (const [i, leg] of legs.entries()) {
+      try {
+        await evm.confirm(chain, leg.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
+        leg.status = "confirmed";
+      } catch (e) {
+        if (e?.code === "reverted") {
+          leg.status = "failed";
+          leg.error = "Failed on-chain (reverted)";
+          continue;
+        }
+        // Its nonce is not used yet: the next ones' cannot be either.
+        for (const l of legs.slice(i)) {
+          l.status = "unknown";
+          l.error = e instanceof Error ? e.message : String(e);
+        }
+        break;
+      }
+    }
+    return legs.every((l) => l.status === "confirmed");
+  }
+
+  /** The deployer's own: one that reverted ends the launch, one not confirmed in time stops it there. */
+  async function deployerLanded(chain, job, legs) {
+    if (await landed(chain, legs)) return true;
+    const failed = legs.find((l) => l.status === "failed");
+    if (failed) throw new LaunchError("launch_failed", `The deployer's ${failed.kind} did not land: ${failed.error}`, 422);
+    job.log.push(`The deployer's ${legs.find((l) => l.status === "unknown").kind} is not confirmed yet: look it up on the explorer before launching again`);
+    return false;
+  }
+
   async function runEvm(job, wallets, body, stillUnlocked) {
     const deployer = wallets[0];
     if (evmAddressOfKey(deployer.secret) !== deployer.address.toLowerCase()) {
@@ -508,16 +525,7 @@ export function createLaunch(config, deps) {
       job.legs[i].status = "sent";
     });
     job.stage = "confirm";
-    for (const leg of job.legs) {
-      try {
-        await evm.confirm("robinhood", leg.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
-        leg.status = "confirmed";
-      } catch (e) {
-        leg.status = "failed";
-        leg.error = e instanceof Error ? e.message : String(e);
-        break;
-      }
-    }
+    await deployerLanded("robinhood", job, job.legs);
   }
 
   /**
@@ -541,24 +549,14 @@ export function createLaunch(config, deps) {
       job.log.push(`Flap metadata pinned (${cid})`);
     }
     delete body.tokenMeta;
-    const send = async (wallet, txs, leg) => {
+    const send = async (wallet, txs) => {
       const hashes = await evm.signAndSend(chain, wallet, txs.map(({ to, data, value, gas }) => ({ to, data, value, gas })), {
         maxFeePerGas: txs[0].maxFeePerGas,
         maxPriorityFeePerGas: txs[0].maxPriorityFeePerGas,
       }, { stillUnlocked, what: (i) => `transaction ${i + 1} (${txs[i].stage})` });
-      const legs = txs.map((t, i) => ({ kind: t.stage, wallet: wallet.address, walletId: wallet.id, signature: hashes[i], version: 2, status: "sent", error: null, ...leg }));
+      const legs = txs.map((t, i) => ({ kind: t.stage, wallet: wallet.address, walletId: wallet.id, signature: hashes[i], version: 2, status: "sent", error: null }));
       job.legs.push(...legs);
-      for (const l of legs) {
-        try {
-          await evm.confirm(chain, l.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
-          l.status = "confirmed";
-        } catch (e) {
-          l.status = "failed";
-          l.error = e instanceof Error ? e.message : String(e);
-          return false;
-        }
-      }
-      return true;
+      return legs;
     };
 
     let coTxs = [];
@@ -575,10 +573,7 @@ export function createLaunch(config, deps) {
       if (!own.length) throw new LaunchError("bad_build", "The router built nothing for the deployer");
       if (!stillUnlocked()) throw new LaunchError("locked", "Locked: the launch stopped", 401);
       job.stage = "create";
-      const ok = await send(wallets[0], own);
-      if (!ok) {
-        throw new LaunchError("launch_failed", `The deployer's ${job.legs.at(-1)?.kind ?? "transaction"} did not land: ${job.legs.at(-1)?.error ?? "failed"}`, 422);
-      }
+      if (!(await deployerLanded(chain, job, await send(wallets[0], own)))) return;
       const launched = own.some((t) => !/^(approve|wrap)/i.test(t.stage));
       if (launched || !nextRound(data, plan.platform)) break;
       job.log.push(`${own.map((t) => t.stage).join(", ")} landed; building the launch`);
@@ -593,7 +588,7 @@ export function createLaunch(config, deps) {
       const w = byAddress.get(addr);
       if (!w) continue;
       try {
-        await send(w, txs);
+        await landed(chain, await send(w, txs));
       } catch (e) {
         job.legs.push({ kind: "buy", wallet: w.address, walletId: w.id, signature: null, version: 2, status: "failed", error: e instanceof Error ? e.message : String(e) });
       }

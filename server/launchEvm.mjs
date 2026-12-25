@@ -18,14 +18,15 @@
  *            is built again once they landed; the co-buyers' own buys only
  *            after the receipt of the launch says it succeeded.
  *
- * Not offered, with the reason shown: Four.meme and IGNIX need a create signed
- * by the launchpad's own service with its own API key; Montra's request is not
- * published by the router; co-buys that only exist as an EIP-7702 batch
- * (Flap) are not signed here: Trade UI never delegates a wallet's code.
+ * What is offered, and why some are not, is in launchpads.mjs. Co-buys that
+ * only exist as an EIP-7702 batch (Flap, LIFT on Robinhood Chain) are not
+ * signed here: Trade UI never delegates a wallet's code.
  */
 import { AppError } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
 import { EVM_CHAINS } from "./evm.mjs";
+import { IMAGE_TYPES, MEDIA_MAX_BYTES, sniffImage } from "./launchMedia.mjs";
+import { EVM_REFUSED, evmPad } from "./launchpads.mjs";
 
 const WEI = 10n ** 18n;
 const APPROVE = "0x095ea7b3";
@@ -34,43 +35,15 @@ const GAS_CEILING = { monad: 30_000_000n };
 const GAS_CEILING_DEFAULT = 16_000_000n;
 /** Rounds of build → send before the launch itself: approve or wrap first, then the launch. */
 export const MAX_ROUNDS = 3;
-const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 const FLAP_UPLOAD_URL = "https://funcs.flap.sh/api/upload";
 
 export class EvmLaunchError extends AppError {}
 const bad = (m) => new EvmLaunchError("bad_request", m, 400);
 const refuse = (why) => new EvmLaunchError("bad_build", `The launch router built something this Trade UI does not sign (${why})`, 502);
 
-/**
- * The launchpads offered, by the router's id. `coBuys`: how the other wallets
- * buy — `bundled` (inside the launch, paid by the deployer, the tokens to
- * each wallet), `after` (each wallet's own buy, sent once the launch landed),
- * `none` (the deployer's dev buy only). `quote`: what the amounts are in.
- */
-const EVM_LAUNCHPADS = {
-  flap: { label: "Flap", coBuys: "none", quote: "native", needs: [], note: "Bonding curve with a buy and sell tax to you; Flap pins the metadata" },
-  genius: { label: "Genius", coBuys: "none", quote: "genius", needs: ["image", "description"], note: "Bonding curve; quoted in BNB, USDT or USDC" },
-  clanker: { label: "Clanker", coBuys: "bundled", quote: "native", needs: ["image"], note: "Uniswap V4 pool; every wallet's buy inside the deploy" },
-  uniswapv2: { label: "Uniswap V2", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V2 pair with your liquidity" },
-  uniswapv3: { label: "Uniswap V3", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V3 pool with your liquidity" },
-  uniswapv4: { label: "Uniswap V4", coBuys: "after", quote: "native", needs: [], note: "Raze's own factory: a V4 pool with your liquidity" },
-  doppler: { label: "Doppler", coBuys: "after", quote: "native", needs: ["image"], note: "Doppler multicurve on Uniswap V4; the launch router pins the metadata" },
-  lift: { label: "LIFT", coBuys: "after", quote: "usdc", needs: ["image"], note: "LIFT on Uniswap V4, quoted in USDC; the launch router pins the metadata" },
-};
-
-/** Launchpads where the launch router pins the metadata JSON unless a URL is given. */
-const PINNED = { doppler: true, lift: true };
-
-/** Launchpads the router builds that this Trade UI cannot fill, and why. */
-const EVM_UNSUPPORTED = {
-  fourmeme: "needs a create signed by Four.meme's own API (their login), which Trade UI does not have",
-  ignix: "needs a launch signed by IGNIX's own service with an IGNIX API key, which Trade UI does not have",
-  montra: "the launch router does not publish Montra's request yet",
-};
-
-function num(v, what, { min = 0, max = 1_000_000 } = {}) {
+export function amount(v, what) {
   const n = Number(v ?? 0);
-  if (!Number.isFinite(n) || n < min || n > max) throw bad(`${what} is not an amount`);
+  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) throw bad(`${what} is not an amount`);
   return n;
 }
 
@@ -81,7 +54,7 @@ function bps(v, what, max) {
 }
 
 /** A whole number of `what` between `min` and `max`, or `fallback`. */
-function whole(v, what, min, max, fallback) {
+export function whole(v, what, min, max, fallback) {
   if (v == null || v === "") return fallback;
   const n = Number(v);
   if (!Number.isInteger(n) || n < min || n > max) throw bad(`${what} must be a whole number from ${min} to ${max}`);
@@ -109,15 +82,15 @@ export function evmLaunchBody(form, addresses, token) {
   const chain = String(form.chain || "");
   if (!Object.hasOwn(EVM_CHAINS, chain)) throw bad("Unknown chain");
   const platform = String(form.platform || "");
-  if (EVM_UNSUPPORTED[platform]) throw bad(`${platform}: ${EVM_UNSUPPORTED[platform]}`);
-  const pad = EVM_LAUNCHPADS[platform];
+  if (Object.hasOwn(EVM_REFUSED, platform)) throw bad(`${EVM_REFUSED[platform].label} ${EVM_REFUSED[platform].why}`);
+  const pad = evmPad(chain, platform);
   if (!pad) throw bad("Unknown launchpad");
-  const amounts = (Array.isArray(form.amounts) ? form.amounts : []).map((a, i) => num(a, `Amount ${i + 1}`));
+  const amounts = (Array.isArray(form.amounts) ? form.amounts : []).map((a, i) => amount(a, `Amount ${i + 1}`));
   if (amounts.length !== addresses.length) throw bad("One amount per wallet");
   if (pad.coBuys === "none" && amounts.slice(1).some((a) => a > 0)) {
     throw bad(`On ${pad.label} only the deployer buys in the launch: the other wallets buy after it, from the token page`);
   }
-  if (pad.needs.includes("image") && !token.image && !(platform in PINNED && token.metadataUri)) throw bad(`${pad.label} needs an image URL`);
+  if (pad.needs.includes("image") && !token.image && !(pad.pins && token.metadataUri)) throw bad(`${pad.label} needs an image URL`);
   if (pad.needs.includes("description") && !token.description) throw bad(`${pad.label} needs a description`);
   const coBuyers = amounts.slice(1).some((a) => a > 0);
   const slippageBps = whole(form.slippageBps, "Slippage", 0, 5000, coBuyers || amounts[0] > 0 ? 1500 : undefined);
@@ -172,7 +145,7 @@ export function evmLaunchBody(form, addresses, token) {
     case "uniswapv2":
     case "uniswapv3":
     case "uniswapv4": {
-      const liquidity = num(form.liquidity, "Liquidity");
+      const liquidity = amount(form.liquidity, "Liquidity");
       if (!(liquidity > 0)) throw bad("A pool needs liquidity: the native coin it opens with");
       Object.assign(body, {
         amounts,
@@ -191,7 +164,7 @@ export function evmLaunchBody(form, addresses, token) {
       if (token.metadataUri) body.metadataUri = token.metadataUri;
       if (slippageBps != null) body.slippageBps = slippageBps;
       if (coBuyers) body.coBuysAfterLaunch = true;
-      if (platform === "lift") body.quote = "usdc";
+      if (platform === "lift") body.quote = pad.quote === "usdc" ? "usdc" : "weth";
       break;
     }
     default:
@@ -325,14 +298,10 @@ async function fetchImage(url, { fetch: doFetch = fetch } = {}) {
   }
   if (!r.ok) throw bad(`The token image answered HTTP ${r.status}`);
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > IMAGE_MAX_BYTES) throw bad("Images up to 4 MB");
-  const type = buf[0] === 0x89 && buf[1] === 0x50 ? "image/png"
-    : buf[0] === 0xff && buf[1] === 0xd8 ? "image/jpeg"
-    : buf.subarray(0, 4).toString("latin1") === "GIF8" ? "image/gif"
-    : buf.subarray(0, 4).toString("latin1") === "RIFF" && buf.subarray(8, 12).toString("latin1") === "WEBP" ? "image/webp"
-    : null;
-  if (!type) throw bad("The token image must be a PNG, JPEG, GIF or WebP");
-  return { bytes: buf, type };
+  if (buf.length > MEDIA_MAX_BYTES) throw bad("Images up to 4 MB");
+  const ext = sniffImage(buf);
+  if (!ext) throw bad("The token image must be a PNG, JPEG, GIF or WebP");
+  return { bytes: buf, ext };
 }
 
 /**
@@ -342,9 +311,7 @@ async function fetchImage(url, { fetch: doFetch = fetch } = {}) {
  * Returns the CID the launch writes.
  */
 export async function flapMetadata(token, { fetch: doFetch = fetch, url = FLAP_UPLOAD_URL } = {}) {
-  if (!token.image) throw bad("Flap needs an image");
   const image = await fetchImage(token.image, { fetch: doFetch });
-  const ext = image.type.split("/")[1].replace("jpeg", "jpg");
   const form = new FormData();
   form.append("operations", JSON.stringify({
     query: MUTATION,
@@ -360,7 +327,7 @@ export async function flapMetadata(token, { fetch: doFetch = fetch, url = FLAP_U
     },
   }));
   form.append("map", JSON.stringify({ 0: ["variables.file"] }));
-  form.append("0", new Blob([image.bytes], { type: image.type }), `image.${ext}`);
+  form.append("0", new Blob([image.bytes], { type: IMAGE_TYPES[image.ext] }), `image.${image.ext}`);
   let r;
   try {
     r = await doFetch(url, { method: "POST", body: form, redirect: "error", signal: AbortSignal.timeout(30_000) });

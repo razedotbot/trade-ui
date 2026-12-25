@@ -17,6 +17,8 @@ import {
   signLaunchTx,
   toB64,
 } from "../server/launch.mjs";
+import { FEE_PROVIDERS } from "../server/launchpads.mjs";
+import { EvmError, evmAddressOfKey } from "../server/evm.mjs";
 
 const TOKEN = { name: "Test", symbol: "$TST", description: "a test", image: "https://example.com/i.png" };
 const pub = (k) => k.secret.subarray(32);
@@ -64,6 +66,12 @@ describe("launchBody", () => {
     assert.throws(() => launchBody({ chain: "sol", amounts: [1], token: TOKEN, mintKey: toBase58(new Uint8Array(32).fill(3)) }, addrs.slice(0, 1)), /64-byte/);
     assert.throws(() => launchBody({ chain: "sol", platform: "meteora", amounts: [1, 0], token: TOKEN }, addrs), /must buy/);
     assert.throws(() => launchBody({ chain: "sol", amounts: [-1], token: TOKEN }, addrs.slice(0, 1)), /not an amount/);
+  });
+
+  test("Bags: a share for every kind of account the page offers, and only the ones Bags takes", () => {
+    const with1 = (provider) => launchBody({ chain: "sol", platform: "meteora", amounts: [1], token: TOKEN, feeClaimers: [{ provider, username: "someone", bps: 500 }] }, addrs.slice(0, 1));
+    for (const provider of FEE_PROVIDERS) assert.deepEqual(with1(provider).feeClaimers, [{ provider, username: "someone", bps: 500 }]);
+    for (const provider of ["instagram", "onlyfans"]) assert.throws(() => with1(provider), /unknown provider/);
   });
 
   test("pons: the deployer's dev buy and the pair", () => {
@@ -203,5 +211,58 @@ describe("a launch job", () => {
     assert.equal(job.stage, "failed");
     assert.equal(sent.length, 1);
     assert.equal(job.legs[1].status, "skipped");
+  });
+});
+
+describe("an EVM launch job", () => {
+  const secret = Uint8Array.from(Array(32).fill(7));
+  const deployer = evmAddressOfKey(secret);
+  const FACTORY = `0x${"f".repeat(40)}`;
+  const HASHES = [`0x${"1".repeat(64)}`, `0x${"2".repeat(64)}`];
+
+  /** pons on Robinhood Chain: an approve and the launch; `outcome` is what the receipt of each says. */
+  async function run(outcome) {
+    const tx = (stage) => ({ stage, from: deployer, chainId: 4663, to: FACTORY, data: "0x01", value: "0x0", gas: "0x5208", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x0" });
+    const launch = createLaunch(
+      { launchBase: "https://router.test/launch", apiKey: "k", launchRpcUrl: "https://rpc.test", evmRpc: { robinhood: { http: "https://rpc.test" } } },
+      {
+        solana: {},
+        evm: {
+          signAndSend: async (_chain, _wallet, txs) => HASHES.slice(0, txs.length),
+          confirm: async (_chain, hash) => {
+            const code = outcome[HASHES.indexOf(hash)];
+            if (code) throw new EvmError(code, code === "timeout" ? "Not confirmed yet: check the explorer" : "The swap failed on-chain (reverted)");
+          },
+        },
+        fetch: async () => new Response(JSON.stringify({ ok: true, data: { factory: FACTORY, unsignedTxs: [tx("setup"), tx("launch")] } })),
+      },
+    );
+    const { id } = launch.start(
+      { chain: "robinhood", platform: "pons", amounts: [0], token: TOKEN },
+      [{ id: "w_0", family: "evm", address: deployer, secret: Uint8Array.from(secret) }],
+    );
+    let job;
+    for (let i = 0; i < 200 && !(job = launch.job(id)).done; i++) await new Promise((r) => setTimeout(r, 5));
+    return job;
+  }
+
+  test("both landed: done", async () => {
+    const job = await run([null, null]);
+    assert.equal(job.stage, "done", job.error);
+  });
+
+  test("no receipt in time is not a failure: the launch may still land", async () => {
+    const job = await run([null, "timeout"]);
+    assert.deepEqual(job.legs.map((l) => l.status), ["confirmed", "unknown"]);
+    assert.equal(job.stage, "partial");
+    assert.equal(job.error, null);
+    assert.match(job.log.at(-1), /not confirmed yet/);
+  });
+
+  test("a launch that reverted failed", async () => {
+    const job = await run([null, "reverted"]);
+    assert.deepEqual(job.legs.map((l) => l.status), ["confirmed", "failed"]);
+    assert.equal(job.stage, "failed");
+    assert.match(job.error, /launch did not land/);
   });
 });

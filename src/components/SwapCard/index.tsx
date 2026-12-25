@@ -15,7 +15,7 @@ import { useSolPrice } from "../../hooks/useSolPrice";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { explorerTxUrl } from "../../lib/chains";
 import { shortAddr } from "../../lib/format";
-import { FALLBACK_VENUES, fetchVenues, tokenBalanceRaw } from "../../lib/swap/client";
+import { fetchVenues, tokenBalanceRaw } from "../../lib/swap/client";
 import {
   executeSwap,
   swapErrorText,
@@ -33,7 +33,7 @@ import { useClientNav } from "../shell/ClientPages";
 import { TokenPicker } from "./TokenPicker";
 import { STABLES, tokenFor, type SwapToken } from "./tokens";
 import { useTokenImages } from "../../hooks/useTokenImages";
-import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SLIPPAGE_PRESETS, STAGE_LABEL, useDebounced } from "./parts";
+import { box, chip, DRow, fmtAmount, MAX_QUOTE_AGE_MS, micro, rawToText, SlippageChoice, STAGE_LABEL, useDebounced } from "./parts";
 
 /** Left in the wallet by "Max" on SOL: fees and a new token account's rent. */
 const SOL_RESERVE_LAMPORTS = 10_000_000n;
@@ -96,9 +96,8 @@ export function SwapCard() {
   const [amountText, setAmountText] = useState("0.1");
   const [debounced, setDebounced] = useDebounced(amountText);
   const [slippageBps, setSlippageBps] = useState(50);
-  const [slipCustom, setSlipCustom] = useState("");
   const [invertRate, setInvertRate] = useState(false);
-  const [venues, setVenues] = useState<VenueInfo[]>(FALLBACK_VENUES);
+  const [venues, setVenues] = useState<VenueInfo[]>([]);
   const [disabledDex, setDisabledDex] = useState<Set<string>>(new Set());
   const [dexOpen, setDexOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -108,9 +107,8 @@ export function SwapCard() {
   const [balance, setBalance] = useState<{ key: string; raw: bigint } | null>(null);
   const [balanceTick, setBalanceTick] = useState(0);
   useEffect(() => {
-    fetchVenues().then(setVenues).catch(() => { /* keep the fallback list */ });
+    fetchVenues().then(setVenues).catch(() => { /* no filter without the list */ });
   }, []);
-
 
   // ── who pays ──────────────────────────────────────────────────────────
   // The card shows on Solana only: the wallets are the vault's Solana ones.
@@ -215,25 +213,14 @@ export function SwapCard() {
     });
   };
 
-  const onSlipCustom = (txt: string) => {
-    const clean = txt.replace(/[^0-9.]/g, "");
-    setSlipCustom(clean);
-    const pct = Number(clean);
-    if (isFinite(pct) && pct > 0) setSlippageBps(Math.min(5000, Math.max(1, Math.round(pct * 100))));
-  };
-
   async function doSwap() {
     if (!signer || !quote || amountRaw === null) return;
-    if (Date.now() - q.updatedAt > MAX_QUOTE_AGE_MS) {
-      pushToast({ title: "STALE QUOTE", body: "Wait for a fresh quote, then swap.", tone: "sell" });
-      return;
-    }
     const what = `${fmtAmount(uiIn)} ${inTok.symbol} → ${fmtAmount(uiOut)} ${outTok.symbol}`;
     try {
       const res = await executeSwap(
         signer,
         { inputMint, outputMint, amount: amountRaw, swapMode: "ExactIn", slippageBps, excludeDexes },
-        { quote: quote.raw, onStage: setStage },
+        { quote: Date.now() - q.updatedAt < MAX_QUOTE_AGE_MS ? quote.raw : undefined, onStage: setStage },
       );
       pushToast({
         title: "SWAP CONFIRMED",
@@ -365,17 +352,8 @@ export function SwapCard() {
           </span>
         )}
         <span style={{ display: "inline-flex", gap: 4 }}>
-          {SLIPPAGE_PRESETS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => { setSlippageBps(s); setSlipCustom(""); }}
-              style={{ ...chip, ...(s === slippageBps && !slipCustom ? { color: "var(--ink-0)", background: "var(--accent)", borderColor: "var(--accent)" } : {}) }}
-            >
-              {s / 100}%
-            </button>
-          ))}
-          <button type="button" onClick={() => setDetailsOpen((v) => !v)} style={{ ...chip, ...(detailsOpen ? { borderColor: "var(--accent)" } : {}) }} aria-label="Details">⚙</button>
+          <SlippageChoice bps={slippageBps} onChange={setSlippageBps} />
+          <button type="button" onClick={() => setDetailsOpen((v) => !v)} style={{ ...chip, ...(detailsOpen ? { borderColor: "var(--accent)" } : {}) }} aria-label="Details" aria-expanded={detailsOpen}>⚙</button>
         </span>
       </div>
 
@@ -384,22 +362,9 @@ export function SwapCard() {
           <DRow label="Rate">{rate > 0 ? `1 ${inTok.symbol} = ${fmtAmount(rate)} ${outTok.symbol}` : "—"}</DRow>
           <DRow label="Price impact"><span style={{ color: impactColor(impactBps) }}>{quote ? `${(impactBps / 100).toFixed(2)}%` : "—"}</span></DRow>
           <DRow label="Min. received">{minReceived > 0 ? `${fmtAmount(minReceived)} ${outTok.symbol}` : "—"}</DRow>
-          <DRow label="Max slippage">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-              <input
-                inputMode="decimal"
-                value={slipCustom}
-                placeholder={String(slippageBps / 100)}
-                onChange={(e) => onSlipCustom(e.target.value)}
-                aria-label="Custom slippage %"
-                style={{ width: 52, padding: "2px 6px", background: "var(--ink-2)", border: "1px solid var(--line-soft)", borderRadius: 4, color: "var(--paper)", fontFamily: "var(--font-mono)", fontSize: 11 }}
-              />
-              %
-            </span>
-          </DRow>
           <DRow label="Route">{quote ? viaLabel(quote) : "—"}</DRow>
           {signer && <DRow label="Transaction">v1 · signed by this Trade UI's vault</DRow>}
-          <DRow label="Priority fee">router estimate, max 0.0005 SOL</DRow>
+          <DRow label="Priority fee">router estimate</DRow>
         </div>
       )}
 
@@ -446,7 +411,7 @@ export function SwapCard() {
       )}
 
       {/* route + DEX filter */}
-      <div style={{ ...box, padding: "10px 14px" }}>
+      {(legs.length > 0 || venues.length > 0) && <div style={{ ...box, padding: "10px 14px" }}>
         {legs.length > 0 && (
           <>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
@@ -475,16 +440,17 @@ export function SwapCard() {
             })}
           </>
         )}
-        <button
+        {venues.length > 0 && <button
           type="button"
           onClick={() => setDexOpen((v) => !v)}
+          aria-expanded={dexOpen}
           style={{ display: "flex", width: "100%", justifyContent: "space-between", alignItems: "center", background: "transparent", border: 0, padding: legs.length ? "8px 0 0" : 0, cursor: "pointer" }}
         >
           <span style={micro}>DEX routing</span>
           <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--paper-3)" }}>
             <b style={{ color: "var(--paper)" }}>{venues.length - disabledDex.size}</b>/{venues.length} {dexOpen ? "▴" : "▾"}
           </span>
-        </button>
+        </button>}
         {dexOpen && (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 5, paddingTop: 8 }}>
             {venues.map((v) => {
@@ -506,7 +472,7 @@ export function SwapCard() {
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       {q.error && q.status !== "error" && <div style={{ fontSize: 11.5, color: "var(--sell)" }}>{q.error}</div>}
 
