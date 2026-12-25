@@ -18,19 +18,20 @@ import React, {
 import { usePathname, useRouter } from "next/navigation";
 import { ClientPageVisibilityProvider } from "../../contexts/ClientPageVisibility";
 import { useIsMobile } from "../../hooks/useMediaQuery";
+import { chunks } from "../../lib/lazyChunks";
 import { parseTokenPath } from "../../lib/tokenHref";
 import { currentPath, withBasePath } from "../../lib/basePath";
 import { TokenPageHost } from "./TokenPageHost";
 import { PageSpinner } from "../atoms/Spinner";
 
 // ── lazy pages ──────────────────────────────────────────────────────────────
-const MonitorPage = lazy(() => import("../../app/trenches/page"));
-const DiscoverPage = lazy(() => import("../../app/discover/page"));
-const PortfolioPage = lazy(() => import("../../app/portfolio/page"));
-const SwapPage = lazy(() => import("../../app/swap/page"));
-const DeployPage = lazy(() => import("../../app/deploy/page"));
-const OrdersPage = lazy(() => import("../../app/orders/page"));
-const TrackerPage = lazy(() => import("../../app/tracker/page"));
+const MonitorPage = lazy(chunks.trenches);
+const DiscoverPage = lazy(chunks.discover);
+const PortfolioPage = lazy(chunks.portfolio);
+const SwapPage = lazy(chunks.swap);
+const DeployPage = lazy(chunks.deploy);
+const OrdersPage = lazy(chunks.orders);
+const TrackerPage = lazy(chunks.tracker);
 
 interface PageDef {
   id: string;

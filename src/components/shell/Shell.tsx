@@ -22,7 +22,7 @@ import { useApplyThemeMode } from "../../hooks/useThemeMode";
 import { useApplyThemeFont } from "../../hooks/useThemeFont";
 import { ThemeStudioModal } from "./ThemeStudioModal";
 import { NotificationsModal } from "./NotificationsModal";
-import { prefetchRoutes } from "../../lib/prefetchRoutes";
+import { prefetchChunks } from "../../lib/lazyChunks";
 import { ClientNavProvider, ClientPages } from "./ClientPages";
 import { PageLifecycleReload } from "./PageLifecycleReload";
 import { UpdateHost } from "../update/Updates";
@@ -68,7 +68,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function PrefetchOnMount() {
-  useEffect(() => { prefetchRoutes(); }, []);
+  useEffect(() => { prefetchChunks(); }, []);
   return null;
 }
 

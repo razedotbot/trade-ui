@@ -23,15 +23,16 @@ import { Modal, Btn, ModalHeader, ModalFooter } from "../atoms";
 import { viewportMaxWidth } from "../../lib/popover";
 import { useIsPhone, useTokenPageTabbed } from "../../hooks/useMediaQuery";
 import { getActiveChain, nativeSymbol, swapsOn } from "../../lib/chains";
+import { chunks } from "../../lib/lazyChunks";
 
 // TVChart is imported eagerly so the candles read and the chart start with
 // the token and trades reads. Other heavy panels stay lazy so the shell
 // still paints quickly.
-const TradesTable = lazy(() => import("../TradesTable").then(m => ({ default: m.TradesTable })));
-const HoldersTable = lazy(() => import("../HoldersTable").then(m => ({ default: m.HoldersTable })));
-const TopTradersTable = lazy(() => import("../TopTradersTable").then(m => ({ default: m.TopTradersTable })));
-const TradingPanel = lazy(() => import("../TradingPanel").then(m => ({ default: m.TradingPanel })));
-const PriceChangeStrip = lazy(() => import("../PriceChangeStrip").then(m => ({ default: m.PriceChangeStrip })));
+const TradesTable = lazy(() => chunks.trades().then(m => ({ default: m.TradesTable })));
+const HoldersTable = lazy(() => chunks.holders().then(m => ({ default: m.HoldersTable })));
+const TopTradersTable = lazy(() => chunks.topTraders().then(m => ({ default: m.TopTradersTable })));
+const TradingPanel = lazy(() => chunks.tradingPanel().then(m => ({ default: m.TradingPanel })));
+const PriceChangeStrip = lazy(() => chunks.priceChange().then(m => ({ default: m.PriceChangeStrip })));
 
 type Tab = "trades" | "holders" | "traders";
 type TradeCat = "dev" | "you";

@@ -5,12 +5,11 @@ import { lazy, Suspense, useEffect } from "react";
 import { SelectedTokenProvider } from "../../contexts/SelectedTokenContext";
 import { useChain } from "../../contexts/ChainContext";
 import { getActiveChain, isChainId, setActiveChain } from "../../lib/chains";
+import { chunks } from "../../lib/lazyChunks";
 import { parseTokenPath, tokenHref } from "../../lib/tokenHref";
 import { PageSpinner } from "../atoms/Spinner";
 
-const TokenLayout = lazy(() =>
-  import("../TokenLayout").then((m) => ({ default: m.TokenLayout })),
-);
+const TokenLayout = lazy(() => chunks.token().then((m) => ({ default: m.TokenLayout })));
 
 const Fallback = () => <PageSpinner />;
 
