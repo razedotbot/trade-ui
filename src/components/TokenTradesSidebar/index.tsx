@@ -109,7 +109,8 @@ export function TokenTradesSidebar({
           </div>
           {trades.map((t) => {
             const isBuy = t.transactionType === "buy";
-            const mcap = priceUsd(t, solPrice) * supply;
+            // "–" when the trade's price is not the token's market price.
+            const mcap = t.isThinPool ? 0 : priceUsd(t, solPrice) * supply;
             return (
               <div key={tradeKey(t)} style={{
                 display: "grid",

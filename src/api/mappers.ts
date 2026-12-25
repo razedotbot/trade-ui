@@ -206,6 +206,7 @@ export function apiTradeToTrade(row: Rec, fallbackMint = ""): Trade {
     isSniper: tags.includes("sniper"),
     isProTrader: tags.includes("pro"),
     tags,
+    isThinPool: row.isThinPool === true,
   };
 }
 
