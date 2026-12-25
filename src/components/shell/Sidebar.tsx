@@ -12,7 +12,7 @@ import { useHeldTokens, useUserWallets } from "../../hooks/useUserWallets";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickSell } from "../../hooks/useQuickSell";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
-import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useSolPrice } from "../../hooks/useSolPrice";
 import { useLiveTradePrices } from "../../hooks/useLiveTradePrices";
 import { useUserPreference } from "../../hooks/useUserPreference";
@@ -303,7 +303,7 @@ function HoldingsPage() {
 function WalletsPage() {
   const pathname = usePathname();
   const { userWallets, wallets, balances, refreshing, refresh } = useSidebarWallets();
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
 
   const activeMint = useMemo(() => {
     const parsed = pathname ? parseTokenPath(pathname) : null;

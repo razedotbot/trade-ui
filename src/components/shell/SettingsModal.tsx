@@ -1,12 +1,12 @@
 "use client";
 import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Icon, Switch, Tooltip } from "../atoms";
+import { Modal, Icon, PriorityFeeInput, SlippageInput, Switch, Tooltip } from "../atoms";
 import { useApp } from "../../contexts/AppContext";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useUserPreference } from "../../hooks/useUserPreference";
-import { DEFAULT_SLIPPAGE_BPS, MIN_TRANSACTIONS_FEE_LAMPORTS } from "../../hooks/useWalletTrade";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { PREF_KEYS } from "../TradingPanel/presets";
-import { quoteMints, defaultQuoteMint } from "../../lib/quoteMints";
+import { quoteMints } from "../../lib/quoteMints";
 import { shortAddr } from "../../lib/format";
 import { useIsMobile, useIsPhone } from "../../hooks/useMediaQuery";
 import { useClientNav } from "./ClientPages";
@@ -351,19 +351,7 @@ function GeneralPanel() {
 /* ───────── Trading ───────── */
 
 function TradingPanel() {
-  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
-  const [feeLamports, setFeeLamports] = useUserPreference<number>(
-    PREF_KEYS.transactionsFee, MIN_TRANSACTIONS_FEE_LAMPORTS,
-  );
-  const [quote, setQuote] = useUserPreference<string>(
-    PREF_KEYS.buyInputMint, defaultQuoteMint().label,
-  );
-  const [, setSellQuote] = useUserPreference<string>(
-    PREF_KEYS.sellOutputMint, defaultQuoteMint().label,
-  );
-
-  const slipPct = (slipBps / 100).toString();
-  const feeSol = (feeLamports / 1e9).toFixed(4);
+  const [quote, setQuote] = useQuoteMint();
 
   return (
     <Section>
@@ -372,8 +360,8 @@ function TradingPanel() {
         hint="The asset used to size buys and the asset received on sells."
       >
         <select
-          value={quote}
-          onChange={(e) => { setQuote(e.target.value); setSellQuote(e.target.value); }}
+          value={quote.label}
+          onChange={(e) => setQuote(e.target.value)}
           style={selectStyle}
         >
           {quoteMints().map((q) => (
@@ -385,35 +373,14 @@ function TradingPanel() {
         label="Default slippage"
         hint="Maximum price drift accepted on every order. Stored in basis points."
       >
-        <input
-          type="text"
-          inputMode="decimal"
-          value={slipPct}
-          onChange={(e) => {
-            const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
-            if (isFinite(v) && v >= 0) setSlipBps(Math.min(10_000, Math.max(0, Math.round(v * 100))));
-          }}
-          style={inputStyle}
-        />
+        <SlippageInput style={inputStyle} />
         <span className="mono" style={{ fontSize: 11, color: "var(--paper-3)" }}>%</span>
       </Row>
       <Row
         label="Priority fee"
-        hint="Tip paid to land the transaction. Higher means faster inclusion."
+        hint="Tip paid to land a Solana transaction. Higher means faster inclusion."
       >
-        <input
-          type="text"
-          inputMode="decimal"
-          value={feeSol}
-          onChange={(e) => {
-            const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
-            if (isFinite(v) && v >= 0) setFeeLamports(Math.floor(v * 1e9));
-          }}
-          onBlur={() => {
-            if (feeLamports < 100_000) setFeeLamports(100_000);
-          }}
-          style={inputStyle}
-        />
+        <PriorityFeeInput style={inputStyle} />
         <span className="mono" style={{ fontSize: 11, color: "var(--paper-3)" }}>SOL</span>
       </Row>
     </Section>

@@ -5,7 +5,7 @@
  */
 import { demoBlocked, isDemo } from "../lib/demo";
 import React, { useCallback, useMemo, useState } from "react";
-import { executeLocalTrade, type TradeBody } from "../api/localTrade";
+import { DEFAULT_SLIPPAGE_BPS, executeLocalTrade, type TradeBody } from "../api/localTrade";
 import { useApp } from "../contexts/AppContext";
 import { PREF_KEYS } from "../components/TradingPanel/presets";
 import { explorerTxUrl, getActiveChain, type ChainId } from "../lib/chains";
@@ -15,13 +15,15 @@ import { shortAddr } from "../lib/format";
 import { useUserPreference } from "./useUserPreference";
 import { activeWalletIdsFor, useUserWallets } from "./useUserWallets";
 
-export const DEFAULT_SLIPPAGE_BPS = 100;
-export const MIN_TRANSACTIONS_FEE_LAMPORTS = 100_000;
+export const MIN_PRIORITY_FEE_LAMPORTS = 100_000;
+
+export const useSlippage = () => useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
+export const usePriorityFee = () => useUserPreference<number>(PREF_KEYS.transactionsFee, MIN_PRIORITY_FEE_LAMPORTS);
 
 /** The slippage and priority fee set in Settings → Trading. */
 export function useTradeSettings() {
-  const [slippageBps] = useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
-  const [transactionsFeeLamports] = useUserPreference<number>(PREF_KEYS.transactionsFee, MIN_TRANSACTIONS_FEE_LAMPORTS);
+  const [slippageBps] = useSlippage();
+  const [transactionsFeeLamports] = usePriorityFee();
   return useMemo(() => ({ slippageBps, transactionsFeeLamports }), [slippageBps, transactionsFeeLamports]);
 }
 

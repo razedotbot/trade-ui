@@ -14,7 +14,7 @@ import { useChain } from "../../contexts/ChainContext";
 import { useRanking } from "../../hooks/useRanking";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
-import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useHiddenMints } from "../../lib/hiddenTokens";
 import { useClientNav } from "../../components/shell/ClientPages";
 import {
@@ -324,7 +324,7 @@ function Share({ label, value, risk, icon }: { label: string; value?: number; ri
 function QuickBuy({ mint }: { mint: string }) {
   const { run, busy } = useQuickBuy(mint);
   const [amount] = useQuickBuyAmount(QUICK_BUY_SCOPE);
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
   if (!(amount > 0)) return null;
   return (
     <button

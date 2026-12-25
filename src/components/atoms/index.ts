@@ -17,6 +17,7 @@ export { ColumnSearchInput } from "./ColumnSearchInput";
 export { ColumnQuickBuyInput } from "./ColumnQuickBuyInput";
 export { MayhemCountdown } from "./MayhemCountdown";
 export { QuoteAssetIcon, QuoteAmount } from "./QuoteAssetIcon";
+export { PriorityFeeInput, SlippageInput } from "./TradeSettingInputs";
 
 // Other modules add atoms used elsewhere — re-export here so consumers
 // don't need to know the file layout.

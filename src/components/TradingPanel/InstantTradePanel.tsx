@@ -29,9 +29,9 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   mint: string;
-  /** The quote buys spend (SOL, USDC, …): the buy amounts are in it. */
-  buyQuote: { label: string; mint: string | null };
-  /** This token's bought / sold / holding / PnL, in SOL (the trading panel's). */
+  /** What buys spend (SOL, USDC, …): the buy amounts are in it. */
+  quote: { label: string; mint: string | null };
+  /** This token's bought, sold, holding and PnL, in USD (the trading panel's). */
   pnl: TokenPnlData;
   onTrade: (side: TradeSide, amount: number, isPercentage: boolean) => Promise<void>;
 }
@@ -53,7 +53,7 @@ function padTo8(list: string[], fallbacks: string[]): string[] {
 
 function clamp(v: number, lo: number, hi: number) { return Math.min(hi, Math.max(lo, v)); }
 
-export function InstantTradePanel({ isOpen, onClose, mint, buyQuote, pnl, onTrade }: Props) {
+export function InstantTradePanel({ isOpen, onClose, mint, quote, pnl, onTrade }: Props) {
   const userWallets = useUserWallets();
   const { info } = useTokenInfo(mint);
 
@@ -101,13 +101,11 @@ export function InstantTradePanel({ isOpen, onClose, mint, buyQuote, pnl, onTrad
   useEffect(() => { activePresetRef.current = activePreset; }, [activePreset]);
 
   // ── Wallet data ──────────────────────────────────────────────────────
-  const activeWallets = userWallets.activeWallets.length
-    ? userWallets.activeWallets
-    : userWallets.wallets;
+  const activeWallets = userWallets.activeWallets;
   const quoteBalance = activeWallets.reduce((s, w) => {
     const bal = userWallets.balances[w.id];
     if (!bal) return s;
-    return s + (buyQuote.mint == null ? bal.sol : (bal.tokens[buyQuote.mint] ?? 0));
+    return s + (quote.mint == null ? bal.sol : (bal.tokens[quote.mint] ?? 0));
   }, 0);
   const tokenHolding = activeWallets.reduce((s, w) => s + (userWallets.balances[w.id]?.tokens[mint] ?? 0), 0);
   const activeWalletsCount = activeWallets.length;
@@ -364,7 +362,7 @@ export function InstantTradePanel({ isOpen, onClose, mint, buyQuote, pnl, onTrad
         {tradeError && (
           <div style={{ fontSize: 10, color: "#f87171", background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: 4, padding: "4px 8px", fontFamily: "var(--font-mono, monospace)" }}>{tradeError}</div>
         )}
-        <SectionHeader label="Buy" ticker={buyQuote.label} value={quoteBalance.toFixed(2)} />
+        <SectionHeader label="Buy" ticker={quote.label} value={quoteBalance.toFixed(2)} />
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8 }}>
           {currentPreset.buyAmounts.slice(0, 4).map((val, i) => (
             <PresetSlot key={`buy-${i}`} value={val} busy={tradingButton === `buy-${i}`} disabled={!!tradingButton} variant="buy" editing={editing} btnH={btnH} onClick={() => handleTrade("buy", val, `buy-${i}`)} onChange={(v) => editPreset("buy", i, v)} />
@@ -399,7 +397,7 @@ export function InstantTradePanel({ isOpen, onClose, mint, buyQuote, pnl, onTrad
   ), [
     activePreset, setActivePreset, editing, toggleEditing,
     settingsOpen, panelOpacity, setPanelOpacity,
-    tradingButton, tradeError, quoteBalance, buyQuote.label, tokenHolding, tickerLabel, pnl,
+    tradingButton, tradeError, quoteBalance, quote.label, tokenHolding, tickerLabel, pnl,
     activeWalletsCount, handleClose, handleTrade, editPreset,
     handleGripPointerDown, showExtraButtons, btnH, currentPreset,
   ]);

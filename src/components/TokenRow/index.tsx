@@ -9,7 +9,7 @@ import { useApp } from "../../contexts/AppContext";
 import { hideToken } from "../../lib/hiddenTokens";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
-import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { hideDev } from "../../lib/hiddenDevs";
 import { useCardStyle } from "../../contexts/CardStyleContext";
 import { useIsPhone } from "../../hooks/useMediaQuery";
@@ -693,7 +693,7 @@ const hideBtnStyle: React.CSSProperties = {
 function QuickBuyOverlay({ mint, scope }: { mint: string; scope?: string }) {
   const { run, busy } = useQuickBuy(mint);
   const [amount] = useQuickBuyAmount(scope);
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
   // Amount 0 = quick-buy disabled: don't surface the hover ⚡ overlay.
   if (!(amount > 0)) return null;
   return (

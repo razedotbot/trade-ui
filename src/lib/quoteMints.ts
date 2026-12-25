@@ -12,12 +12,13 @@
  * time and callers don't have to thread `chain` through. Do not read it at
  * module init: that runs once per page load, not per chain.
  */
-import { type ChainId, getActiveChain } from "./chains";
+import { type ChainId, getActiveChain } from "./chains.ts";
 
 export interface QuoteMint {
   /** UI label shown in the cycler. */
   label: string;
-  /** Mint/token address, or null for the chain's native asset. */
+  /** Mint/token address as the API spells it (EVM in lowercase: balances are
+   *  read by it), or null for the chain's native asset. */
   mint: string | null;
   /** Token decimals — used to convert UI amounts to raw units for buys. */
   decimals: number;
@@ -31,7 +32,7 @@ const QUOTE_MINTS_BY_CHAIN: Record<ChainId, QuoteMint[]> = {
   ],
   eth: [
     { label: "ETH", mint: null, decimals: 18 },
-    { label: "USDC", mint: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6 },
+    { label: "USDC", mint: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", decimals: 6 },
   ],
   bsc: [
     { label: "BNB", mint: null, decimals: 18 },
@@ -39,7 +40,7 @@ const QUOTE_MINTS_BY_CHAIN: Record<ChainId, QuoteMint[]> = {
   ],
   base: [
     { label: "ETH", mint: null, decimals: 18 },
-    { label: "USDC", mint: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
+    { label: "USDC", mint: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", decimals: 6 },
   ],
   robinhood: [
     { label: "ETH", mint: null, decimals: 18 },
@@ -51,11 +52,11 @@ const QUOTE_MINTS_BY_CHAIN: Record<ChainId, QuoteMint[]> = {
   ],
   xlayer: [
     { label: "OKB", mint: null, decimals: 18 },
-    { label: "USDT0", mint: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736", decimals: 6 },
+    { label: "USDT0", mint: "0x779ded0c9e1022225f8e0630b35a9b54be713736", decimals: 6 },
   ],
   monad: [
     { label: "MON", mint: null, decimals: 18 },
-    { label: "USDC", mint: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603", decimals: 6 },
+    { label: "USDC", mint: "0x754704bc059f8c67012fed69bc8a327a5aafb603", decimals: 6 },
   ],
   elysium: [
     { label: "HYPE", mint: null, decimals: 18 },

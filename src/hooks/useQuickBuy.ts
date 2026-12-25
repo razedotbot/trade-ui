@@ -1,14 +1,14 @@
 "use client";
 import { useCallback } from "react";
 import { useApp } from "../contexts/AppContext";
-import { useBuyQuoteMint } from "./useBuyQuoteMint";
+import { useQuoteMint } from "./useQuoteMint";
 import { useTradeSettings, useWalletTrade } from "./useWalletTrade";
 
 /** Buys `mint` for an amount of the quote asset picked in Settings (SOL,
  *  USDC, …), from `walletId` or the wallets selected in the top bar. */
 export function useQuickBuy(mint: string) {
   const { pushToast } = useApp();
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
   const settings = useTradeSettings();
   const { trade, busy } = useWalletTrade();
 

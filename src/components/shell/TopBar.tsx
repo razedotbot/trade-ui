@@ -8,10 +8,9 @@ import { ScrollHint, useScrollHints } from "../atoms/ScrollHint";
 import { useApp } from "../../contexts/AppContext";
 import { useChain } from "../../contexts/ChainContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
-import { useUserPreference } from "../../hooks/useUserPreference";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useIsPhone, useIsMobile } from "../../hooks/useMediaQuery";
-import { quoteMints, defaultQuoteMint, findQuoteMint } from "../../lib/quoteMints";
-import { PREF_KEYS } from "../TradingPanel/presets";
+import { quoteMints } from "../../lib/quoteMints";
 import { SettingsModal } from "./SettingsModal";
 import { WalletSelectorPopup } from "../TradingPanel/WalletSelectorPopup";
 import { lockNow } from "./LockGate";
@@ -625,17 +624,10 @@ function WalletBalanceMenu() {
   const { quoteBalances } = useActiveWalletBalances();
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLButtonElement | null>(null);
-  const [buyInputLabel, setBuyInputLabel] = useUserPreference<string>(PREF_KEYS.buyInputMint, defaultQuoteMint().label);
-  const [, setSellOutputLabel] = useUserPreference<string>(PREF_KEYS.sellOutputMint, defaultQuoteMint().label);
-  const activeQuote = findQuoteMint(buyInputLabel, chainId);
+  const [activeQuote, setQuote] = useQuoteMint();
   const quotes = quoteMints(chainId);
   const bal = quoteBalances[activeQuote.label];
   const balText = bal?.loading ? "…" : formatQuoteBalance(bal?.value ?? 0);
-
-  const selectQuote = (label: string) => {
-    setBuyInputLabel(label);
-    setSellOutputLabel(label);
-  };
 
   const payWith = quotes.length > 1 ? (
     <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0 }}>
@@ -650,7 +642,7 @@ function WalletBalanceMenu() {
             <button
               type="button"
               aria-pressed={active}
-              onClick={() => selectQuote(q.label)}
+              onClick={() => setQuote(q.label)}
               className="mono"
               style={{
                 display: "inline-flex", alignItems: "center", gap: 4,

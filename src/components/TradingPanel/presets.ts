@@ -83,8 +83,7 @@ export const PREF_KEYS = {
   instantSize: "trading.instantSize.v1",
   instantPos: "trading.instantPos.v1",
   instantOpacity: "trading.instantOpacity.v1",
-  buyInputMint: "trading.buyInputMint.v1",
-  sellOutputMint: "trading.sellOutputMint.v1",
+  quote: "trading.buyInputMint.v1",
   // Amount-input denomination for the manual field (market orders). Buy:
   // "quote" = spend the quote currency (exactIn, default) / "token" = receive an
   // exact token qty (exactOut). Sell: "token" = sell an exact token qty (exactIn,

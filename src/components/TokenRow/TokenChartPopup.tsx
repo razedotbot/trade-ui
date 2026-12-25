@@ -13,7 +13,7 @@ import { TokenIcon } from "../atoms/TokenIcon";
 import { fmtMcap, fmtNum, fmtUsd } from "../../lib/format";
 import { useQuickBuy } from "../../hooks/useQuickBuy";
 import { useQuickSell } from "../../hooks/useQuickSell";
-import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { swapsOn } from "../../lib/chains";
 import type { TokenEvent } from "../../types";
@@ -149,7 +149,7 @@ function TokenChartPopupContent({ token, holdingAmount, holdingUsd, onMouseEnter
   const [tf, setTf] = useState<ResolutionString>("1" as ResolutionString);
   const { run: buy, busy } = useQuickBuy(token.mint_address);
   const { run: sell, busy: sellBusy } = useQuickSell(token.mint_address);
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
   const canTrade = swapsOn();
   // The row under the pointer may know only the address: the token's own read
   // says the rest, live while the popup is open.

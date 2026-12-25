@@ -9,23 +9,23 @@
  * persist in this browser through useUserPreference.
  */
 import { isDemo } from "../../lib/demo";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useTokenInfo } from "../../hooks/useTokenInfo";
 import { useApp } from "../../contexts/AppContext";
 import { useUserWallets } from "../../hooks/useUserWallets";
 import { clampSlippageBps, type TradeBody } from "../../api/localTrade";
-import { DEFAULT_SLIPPAGE_BPS, MIN_TRANSACTIONS_FEE_LAMPORTS, useWalletTrade } from "../../hooks/useWalletTrade";
+import { useTradeSettings, useWalletTrade } from "../../hooks/useWalletTrade";
 import { useTokenPnl } from "../../hooks/useTokenPnl";
-import { Icon, Tooltip, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
+import { Icon, PriorityFeeInput, SlippageInput, Tooltip, QuoteAssetIcon, QuoteAmount, TokenIcon } from "../atoms";
 import { fmtNum, fmtSol, fmtUsd, shortAddr } from "../../lib/format";
-import { explorerAccountUrl, explorerName, getActiveChain, isEvmChain, nativeSymbol } from "../../lib/chains";
+import { explorerAccountUrl, explorerName, getActiveChain, isEvmChain } from "../../lib/chains";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useUserPreference } from "../../hooks/useUserPreference";
 import {
   defaultInstantPresets, PREF_KEYS, PRESET_KEYS,
   resolvePresetValue,
   type InstantPresets, type Side,
 } from "./presets";
-import { defaultQuoteMint, findQuoteMint } from "../../lib/quoteMints";
 import { PresetButton } from "./PresetButton";
 import { InstantTradePanel } from "./InstantTradePanel";
 import { TokenMetricsGrid } from "./TokenMetricsGrid";
@@ -52,27 +52,11 @@ export function TradingPanel({ mint }: Props) {
   const { pushToast } = useApp();
   const userWallets = useUserWallets();
   const chainId = getActiveChain();
-  const nat = nativeSymbol(chainId);
   const onSol = !isEvmChain(chainId);
 
   // ── User-persisted prefs ───────────────────────────────────────────
   const [instantPresets, setInstantPresets] = useUserPreference<InstantPresets>(PREF_KEYS.instantPresets, defaultInstantPresets);
   const [activePreset, setActivePreset] = useUserPreference<string>(PREF_KEYS.instantActivePreset, "1");
-
-  // One-time migration: strip any `label` fields that were briefly stored
-  // when labels were part of the InstantPreset shape. Runs on first mount
-  // and writes back only if stale data is found.
-  useEffect(() => {
-    const stale = Object.values(instantPresets) as Array<InstantPresets[string] & { label?: unknown }>;
-    if (!stale.some((s) => "label" in s)) return;
-    const cleaned: InstantPresets = {};
-    for (const [k, slot] of Object.entries(instantPresets)) {
-      const s = slot as InstantPresets[string] & { label?: unknown };
-      cleaned[k] = { buyAmounts: s.buyAmounts, sellAmounts: s.sellAmounts };
-    }
-    setInstantPresets(cleaned);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const [buyAmount, setBuyAmount] = useUserPreference<string>(PREF_KEYS.buyAmount, "");
   // Manual-amount denomination (market orders only). buy: "quote" = spend the
   // quote currency (SOL/USDC, exactIn — default) ⇄ "token" = receive an exact
@@ -80,40 +64,14 @@ export function TradingPanel({ mint }: Props) {
   // default) ⇄ "quote" = receive an exact quote-currency amount (exactOut).
   const [buyDenom, setBuyDenom] = useUserPreference<"quote" | "token">(PREF_KEYS.buyDenom, "quote");
   const [sellDenom, setSellDenom] = useUserPreference<"quote" | "token">(PREF_KEYS.sellDenom, "token");
-  const [slipBps, setSlipBps] = useUserPreference<number>(PREF_KEYS.slippageBps, DEFAULT_SLIPPAGE_BPS);
-  const [transactionsFeeLamports, setTransactionsFeeLamports] = useUserPreference<number>(
-    PREF_KEYS.transactionsFee,
-    MIN_TRANSACTIONS_FEE_LAMPORTS,
-  );
+  const settings = useTradeSettings();
   const [floatingOpen, setFloatingOpen] = useUserPreference<boolean>(PREF_KEYS.floatingOpen, false);
-  // Native (gas) asset for the active chain — labels the wallet-balance pill.
-  const nativeQuote = defaultQuoteMint();
-  // Quote currency the user picked in Settings → Trading (PREF_KEYS.buyInputMint
-  // / sellOutputMint, kept in sync there). The panel shows + trades this quote
-  // instead of hardcoding the chain's native asset.
-  const [buyInputLabel] = useUserPreference<string>(PREF_KEYS.buyInputMint, nativeQuote.label);
-  const [sellOutputLabel] = useUserPreference<string>(PREF_KEYS.sellOutputMint, nativeQuote.label);
-  const buyInputMint = findQuoteMint(buyInputLabel);
-  // Single quote currency ("Default quote currency" sizes buys AND is received on
-  // sells): Settings/TopBar write buyInputMint + sellOutputMint together, but a
-  // stale localStorage `sellOutputMint` (persisted before both prefs were kept in
-  // sync) can lag at the SOL default while the buy quote is USDC. That desync made
-  // a "USDC quote" sell send no `outputMint` → backend defaults to SOL → the user
-  // received SOL instead of USDC. Follow the buy quote when the sell pref is still
-  // the native default but the buy quote isn't, so buy + sell always route the
-  // same picked quote.
-  const sellOutputMint =
-    sellOutputLabel === nativeQuote.label && buyInputLabel !== nativeQuote.label
-      ? buyInputMint
-      : findQuoteMint(sellOutputLabel);
+  const [activeQuote] = useQuoteMint();
 
   // ── Local component state ──────────────────────────────────────────
   const [side, setSide] = useState<Side>("buy");
   // Market trades now; Limit and TP/SL are orders the server runs (server/orders/).
   const [mode, setMode] = useState<"market" | "limit" | "tpsl" | "alert">("market");
-  // Quote shown in the amount field + used for routing, per side. Both labels
-  // are kept in sync by Settings, so this reflects the user's active quote.
-  const activeQuote = side === "buy" ? buyInputMint : sellOutputMint;
   const [sellAmount, setSellAmount] = useState<string>("");
   const [editingPresets, setEditingPresets] = useState(false);
   const { trade, busy } = useWalletTrade();
@@ -154,16 +112,15 @@ export function TradingPanel({ mint }: Props) {
     }
     // Each wallet trades the amount (a percentage is of its own holding).
     const each = denom === "percent" ? Math.min(100, n) : n;
-    const q = thisSide === "buy" ? buyInputMint : sellOutputMint;
-    const common = { side: thisSide, mint, slippageBps: slipBps, transactionsFeeLamports };
+    const common = { side: thisSide, mint, ...settings };
     let body: Omit<TradeBody, "walletId">;
     if (thisSide === "buy") {
-      const pay = q.mint ? { inputMint: q.mint } : {};
+      const pay = activeQuote.mint ? { inputMint: activeQuote.mint } : {};
       body = denom === "token"
         ? { ...common, ...pay, swapMode: "exactOut", tokensAmount: each }
         : { ...common, ...pay, solAmount: each };
     } else {
-      const receive = q.mint ? { outputMint: q.mint } : {};
+      const receive = activeQuote.mint ? { outputMint: activeQuote.mint } : {};
       body = denom === "percent"
         ? { ...common, ...receive, percentage: each }
         : denom === "quote"
@@ -217,7 +174,7 @@ export function TradingPanel({ mint }: Props) {
     outputMint: previewReq?.outputMint ?? "",
     amount: previewReq?.amount ?? null,
     swapMode: previewReq?.swapMode,
-    slippageBps: clampSlippageBps(slipBps),
+    slippageBps: clampSlippageBps(settings.slippageBps),
     paused: tabHidden || busy,
     pollMs: 2_000,
   });
@@ -227,7 +184,7 @@ export function TradingPanel({ mint }: Props) {
   const evmToken = !onSol && isEvmAddress(mint) ? mint.toLowerCase() : null;
   const evmTokenDecimals = useEvmDecimals(chainId, evmToken);
   const evmExactOut = !onSol && (side === "buy") === (previewDenom === "token");
-  const evmQuoteToken = activeQuote.mint ? activeQuote.mint.toLowerCase() : "native";
+  const evmQuoteToken = activeQuote.mint ?? "native";
   const evmReq = useMemo(() => {
     if (onSol || !evmToken || evmExactOut) return null;
     const n = parseFloat(typed);
@@ -242,7 +199,7 @@ export function TradingPanel({ mint }: Props) {
     tokenIn: evmReq?.tokenIn ?? null,
     tokenOut: evmReq?.tokenOut ?? null,
     amountIn: evmReq?.amountIn ?? null,
-    slippageBps: clampSlippageBps(slipBps),
+    slippageBps: clampSlippageBps(settings.slippageBps),
     paused: tabHidden || busy,
   });
   const evmPreviewText = (() => {
@@ -274,10 +231,6 @@ export function TradingPanel({ mint }: Props) {
     const head = side === "buy" ? `${qt} ${activeQuote.label} → ${tok} ${symbolLabel}` : `${tok} ${symbolLabel} → ${qt} ${activeQuote.label}`;
     return `${head} · ${(pq.priceImpactBps / 100).toFixed(2)}% impact · ${viaLabel(pq)}`;
   })();
-
-  // Keep slip percentage display close to the wire format (bps).
-  const slipPct = (slipBps / 100).toFixed(slipBps < 100 ? 2 : 1);
-  const feeSol = (transactionsFeeLamports / 1e9).toFixed(4);
 
   // ── Preset edit helpers ─────────────────────────────────────────────
   function editBuyPreset(idx: number, val: string) {
@@ -599,38 +552,21 @@ export function TradingPanel({ mint }: Props) {
         <Tooltip content="Slippage tolerance">
           <span style={configChipStyle}>
             <FlameIcon size={11} />
-            <input
-              type="text"
-              value={slipPct}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
-                if (isFinite(v) && v >= 0) setSlipBps(clampSlippageBps(v * 100));
-              }}
-              style={configInputStyle}
-            />
+            <SlippageInput style={configInputStyle} />
             <span style={{ color: "var(--paper-4)" }}>%</span>
           </span>
         </Tooltip>
-        <span style={{ color: "var(--line)" }}>|</span>
-        <Tooltip content={`Priority fee (${nat})`}>
-          <span style={configChipStyle}>
-            <GasIcon size={11} />
-            <input
-              type="text"
-              value={feeSol}
-              onChange={(e) => {
-                const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ""));
-                if (isFinite(v) && v >= 0) setTransactionsFeeLamports(Math.floor(v * 1e9));
-              }}
-              onBlur={() => {
-                if (transactionsFeeLamports < MIN_TRANSACTIONS_FEE_LAMPORTS) {
-                  setTransactionsFeeLamports(MIN_TRANSACTIONS_FEE_LAMPORTS);
-                }
-              }}
-              style={{ ...configInputStyle, width: 44 }}
-            />
-          </span>
-        </Tooltip>
+        {onSol && (
+          <>
+            <span style={{ color: "var(--line)" }}>|</span>
+            <Tooltip content="Priority fee (SOL)">
+              <span style={configChipStyle}>
+                <GasIcon size={11} />
+                <PriorityFeeInput style={{ ...configInputStyle, width: 44 }} />
+              </span>
+            </Tooltip>
+          </>
+        )}
       </div>
 
       {previewText && (
@@ -721,7 +657,7 @@ export function TradingPanel({ mint }: Props) {
         isOpen={floatingOpen}
         onClose={() => setFloatingOpen(false)}
         mint={mint}
-        buyQuote={buyInputMint}
+        quote={activeQuote}
         pnl={tokenPnl}
         onTrade={async (s, amt, isPercentage) => {
           const asString = String(amt);

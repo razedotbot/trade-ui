@@ -3,14 +3,14 @@ import React, { useEffect, useState } from "react";
 import { Tooltip } from "./Tooltip";
 import { QuoteAssetIcon } from "./QuoteAssetIcon";
 import { useQuickBuyAmount } from "../../hooks/useQuickBuyAmount";
-import { useBuyQuoteMint } from "../../hooks/useBuyQuoteMint";
+import { useQuoteMint } from "../../hooks/useQuoteMint";
 import { useIsPhone } from "../../hooks/useMediaQuery";
 import { useChain } from "../../contexts/ChainContext";
 import { swapsOn } from "../../lib/chains";
 
 export function ColumnQuickBuyInput({ column }: { column?: string }) {
   const [amount, setAmount] = useQuickBuyAmount(column);
-  const [quote] = useBuyQuoteMint();
+  const [quote] = useQuoteMint();
   const isPhone = useIsPhone();
   const { chainId } = useChain();
   const [text, setText] = useState(String(amount));

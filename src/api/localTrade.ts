@@ -14,7 +14,7 @@ import { solanaWallet } from "./vaultWallets";
 
 export type { TradeBody };
 
-const DEFAULT_SLIPPAGE_BPS = 100;
+export const DEFAULT_SLIPPAGE_BPS = 100;
 
 /** A slippage setting as a trade takes it: whole bps, 0 to 100%. */
 export function clampSlippageBps(bps: number | undefined): number {
