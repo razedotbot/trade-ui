@@ -18,7 +18,7 @@ Newest version first. Say what changed for the person using Trade UI, not what
 was refactored. `code` and **bold** are shown as such.
 -->
 
-## 0.7.1 · 2026-12-25 · Trades with a big price impact
+## 0.7.1 · 2026-12-26 · Trades with a big price impact
 On Solana, a trade that loses more than 10% to its price impact was quoted but could not be sent, so a large holding of a small token could not be sold at once. Now it can.
 
 ### A big price impact is your call

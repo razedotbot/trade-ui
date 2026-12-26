@@ -220,6 +220,16 @@ async function setup({ solana = fakeSolana(), evm = fakeEvm(), rearmDelayMs = 0,
   return { vault: v, feed, quotes, solana, evm, engine, sol, ev };
 }
 
+/** Until `cond` holds. A step takes as long as the disk takes to save it: a
+ *  wait that gave up and went on would judge the engine too early. */
+async function until(cond) {
+  for (let i = 0; i < 2000; i++) {
+    if (await cond()) return;
+    await new Promise((r) => setTimeout(r, 2));
+  }
+  throw new Error(`never happened: ${cond}`);
+}
+
 /** Until no run or settle is in progress. */
 async function idle(engine) {
   for (let i = 0; i < 2000; i++) {
@@ -278,7 +288,7 @@ describe("orders fire once", () => {
     const a = await setup({ solana: first });
     const [o] = await a.engine.create(limitBuy(a.sol.id, 1));
     a.feed.tick("sol", TOKEN, 0.5);
-    for (let i = 0; i < 50 && (await onDisk(o.id)).status !== "sending"; i++) await new Promise((r) => setTimeout(r, 2));
+    await until(async () => (await onDisk(o.id)).status === "sending");
     assert.equal((await onDisk(o.id)).status, "sending");
     assert.equal((await onDisk(o.id)).tx.id, "sig1");
 
@@ -300,7 +310,7 @@ describe("orders fire once", () => {
     const a = await setup({ solana: first });
     const [o] = await a.engine.create(limitBuy(a.sol.id, 1));
     a.feed.tick("sol", TOKEN, 0.5);
-    for (let i = 0; i < 50 && (await onDisk(o.id)).status !== "triggered"; i++) await new Promise((r) => setTimeout(r, 2));
+    await until(async () => (await onDisk(o.id)).status === "triggered");
     assert.equal((await onDisk(o.id)).status, "triggered");
 
     const second = fakeSolana();
@@ -321,7 +331,7 @@ describe("orders fire once", () => {
     const s = await setup({ solana });
     const [o] = await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
-    for (let i = 0; i < 50 && s.engine.list()[0].status !== "triggered"; i++) await new Promise((r) => setTimeout(r, 2));
+    await until(() => s.engine.list()[0].status === "triggered");
     const c = await s.engine.cancel(o.id);
     assert.equal(c.status, "cancelled");
     release();
@@ -338,7 +348,7 @@ describe("orders fire once", () => {
     const s = await setup({ solana });
     const [o] = await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
-    for (let i = 0; i < 50 && s.engine.list()[0].status !== "sending"; i++) await new Promise((r) => setTimeout(r, 2));
+    await until(() => s.engine.list()[0].status === "sending");
     await assert.rejects(s.engine.cancel(o.id), (e) => e.code === "already_sent" && e.status === 409);
     await assert.rejects(s.engine.remove(o.id), (e) => e.code === "not_final");
     const [o2] = await s.engine.create(limitBuy(s.sol.id, 0.1));
@@ -357,7 +367,7 @@ describe("a locked vault signs nothing", () => {
     const [o] = await s.engine.create(limitBuy(s.sol.id, 1));
     s.feed.tick("sol", TOKEN, 0.5);
     // Wait for the run to reach the router's build (it prices the quote first).
-    for (let i = 0; i < 2000 && solana.builds === 0; i++) await new Promise((r) => setTimeout(r, 2));
+    await until(() => solana.builds > 0);
     // What Auth#lock does: the key goes, then the engine stops.
     s.vault.lock();
     s.engine.lock();
