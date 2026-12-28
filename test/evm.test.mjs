@@ -20,6 +20,7 @@ import {
   quoteQuery,
   rlp,
   signEip1559,
+  mintedToken,
 } from "../server/evm.mjs";
 
 const fixture = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
@@ -467,4 +468,16 @@ describe("confirmation and balances", () => {
     await assert.rejects(evm.balance("sol", owner, "native"), /Unknown EVM chain/);
     await assert.rejects(evm.balance("base", "0x12", USDC), /Bad owner/);
   });
+});
+
+test("mintedToken: the first ERC-20 minted, not a pool position (an NFT) nor a plain transfer", () => {
+  const T = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+  const zero = `0x${"0".repeat(64)}`;
+  const at = (c) => `0x${c.repeat(40)}`;
+  const word = (c) => `0x${c.repeat(64)}`;
+  const nft = { address: at("a"), topics: [T, zero, word("1"), word("2")] };
+  const moved = { address: at("b"), topics: [T, word("3"), word("1")] };
+  assert.equal(mintedToken([nft, moved, { address: at("c"), topics: [T, zero, word("1")] }]), at("c"));
+  assert.equal(mintedToken([nft, moved]), null);
+  assert.equal(mintedToken(undefined), null);
 });

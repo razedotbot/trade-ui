@@ -26,7 +26,7 @@ import { AppError } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
 import { EVM_CHAINS } from "./evm.mjs";
 import { IMAGE_TYPES, MEDIA_MAX_BYTES, sniffImage } from "./launchMedia.mjs";
-import { EVM_REFUSED, evmPad } from "./launchpads.mjs";
+import { EVM_REFUSED, evmPad, padOptions } from "./launchpads.mjs";
 
 const WEI = 10n ** 18n;
 const APPROVE = "0x095ea7b3";
@@ -61,11 +61,12 @@ export function whole(v, what, min, max, fallback) {
   return n;
 }
 
+/** A number's shortest decimal text ("0.3"), not its binary expansion. */
+const decimal = (x) => (typeof x === "number" && /e/i.test(String(x)) ? x.toFixed(18) : String(x));
+
 /** Native units (18 decimals) as wei, exactly from the decimal text. */
 export function toWei(x) {
-  // A number's shortest decimal text ("0.3"), not its binary expansion.
-  const s = typeof x === "number" ? (/e/i.test(String(x)) ? x.toFixed(18) : String(x)) : String(x);
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(s.trim());
+  const m = /^(\d+)(?:\.(\d+))?$/.exec(decimal(x).trim());
   if (!m) throw bad("Not an amount");
   return BigInt(m[1]) * WEI + BigInt((m[2] ?? "").slice(0, 18).padEnd(18, "0") || "0");
 }
@@ -91,6 +92,7 @@ export function evmLaunchBody(form, addresses, token) {
     throw bad(`On ${pad.label} only the deployer buys in the launch: the other wallets buy after it, from the token page`);
   }
   if (pad.needs.includes("image") && !token.image && !(pad.pins && token.metadataUri)) throw bad(`${pad.label} needs an image URL`);
+  if (pad.needs.includes("metadata") && !token.metadataUri) throw bad(`${pad.label} needs the URL of the token's metadata JSON`);
   if (pad.needs.includes("description") && !token.description) throw bad(`${pad.label} needs a description`);
   const coBuyers = amounts.slice(1).some((a) => a > 0);
   const slippageBps = whole(form.slippageBps, "Slippage", 0, 5000, coBuyers || amounts[0] > 0 ? 1500 : undefined);
@@ -101,6 +103,16 @@ export function evmLaunchBody(form, addresses, token) {
   /** Native wei each wallet may send, beyond the launch fee (the deployer's). */
   const budgets = amounts.map((a) => (pad.quote === "native" ? toWei(a) : 0n));
   let extra = 0n;
+  const own = padOptions(pad, form.options, bad);
+  /** Whole hundredths of a percent, as every launchpad counts a fee. */
+  const pctBps = (v) => Math.round(v * 100);
+  /** One wallet, its buy inside the launch, and the metadata URL when there is one. */
+  const single = () => {
+    Object.assign(body, { wallets: [addresses[0]], amounts: [amounts[0]] });
+    body.token = pad.noMetadata ? name : { ...name, description: token.description, image: token.image, ...socials };
+    if (token.metadataUri && (pad.pins || pad.needs.includes("metadata"))) body.metadataUri = token.metadataUri;
+    if (slippageBps != null && !pad.noSlippage) body.slippageBps = slippageBps;
+  };
 
   switch (platform) {
     case "flap": {
@@ -167,9 +179,47 @@ export function evmLaunchBody(form, addresses, token) {
       if (platform === "lift") body.quote = pad.quote === "usdc" ? "usdc" : "weth";
       break;
     }
+    case "clanker5": {
+      single();
+      delete body.amounts;
+      delete body.slippageBps;
+      delete body.metadataUri;
+      body.clanker5 = { buyTax: own.buyTax, sellTax: own.sellTax };
+      if (amounts[0] > 0) {
+        const slippage = slippageBps / 100;
+        if (!(slippage > 0 && slippage < 50)) throw bad("Clanker v5 slippage: above 0 and below 50%");
+        body.clanker5.devBuy = { amount: decimal(amounts[0]), slippage };
+      }
+      break;
+    }
+    case "stockereum":
+      single();
+      body.stockereum = { feePct: Number(own.fee), holderRewards: own.holderRewards };
+      break;
+    case "quadra":
+    case "ascend":
+      single();
+      body[platform] = { feePct: Number(own.fee) };
+      break;
+    case "evermor":
+      single();
+      body.evermor = { creatorFeeBps: pctBps(own.fee), rules: own.rules };
+      break;
+    case "montra":
+      single();
+      Object.assign(body, { wallets: addresses, amounts, montra: { feeTierPips: Number(own.fee) * 10_000, feeRoute: own.feeRoute } });
+      if (coBuyers) body.coBuys = "after";
+      break;
+    case "o1":
+    case "bags":
+    case "poolstrade":
+    case "nadfun":
+      single();
+      break;
     default:
       throw bad("Unknown launchpad");
   }
+  if (body.token) for (const k of Object.keys(body.token)) if (body.token[k] == null) delete body.token[k];
   budgets[0] += extra;
   return { body, plan: { chain, platform, pad, budgets, coBuyers: pad.coBuys === "after" && coBuyers } };
 }
@@ -199,7 +249,8 @@ function hexBig(v, what) {
 /** The launch's fee in wei, as the router states it (top level or in the launchpad's block). */
 export function launchFeeWei(data, platform) {
   const top = data?.launchFee;
-  if (typeof top === "string" && /^0x[0-9a-fA-F]{1,64}$/.test(top)) return BigInt(top);
+  // Hex on some launchpads, decimal on the others.
+  if (typeof top === "string" && /^(0x[0-9a-fA-F]{1,64}|[0-9]{1,40})$/.test(top)) return BigInt(top);
   const own = data?.[platform]?.launchFeeWei;
   if (typeof own === "string" && /^[0-9]{1,40}$/.test(own)) return BigInt(own);
   return 0n;
@@ -271,7 +322,7 @@ export function checkedEvmLaunchTxs(data, ctx) {
 
 /** Whether the router asks for a private send (Ethereum: from the public mempool anyone can block the launch). */
 export function needsPrivateSend(data, platform) {
-  const s = data?.[platform]?.send ?? data?.uniswap?.send ?? data?.send;
+  const s = data?.[platform]?.send ?? data?.hookPad?.send ?? data?.uniswap?.send ?? data?.send;
   if (s == null || s === false) return false;
   const t = typeof s === "string" ? s : JSON.stringify(s);
   return /private|flashbots|builder/i.test(t);
@@ -279,7 +330,8 @@ export function needsPrivateSend(data, platform) {
 
 /** The launchpad's own block of the answer says another build follows (an approve or a wrap landed first). */
 export function nextRound(data, platform) {
-  const n = data?.[platform]?.next ?? data?.next;
+  // The launchpads built by one factory call (Ascend) answer in `hookPad`.
+  const n = data?.[platform]?.next ?? data?.hookPad?.next ?? data?.next;
   return typeof n === "string" && n ? n : null;
 }
 

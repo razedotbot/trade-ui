@@ -73,6 +73,14 @@ export const EVM_CHAINS = {
   elysium: { chainId: 99901, native: "HYPE", rpc: "https://rpc.elysium.kinetiq.xyz", ws: "" },
 };
 
+const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+/** The first ERC-20 a transaction minted (its Transfer from the zero address), or null: a launch's token. */
+export function mintedToken(logs) {
+  const hit = (Array.isArray(logs) ? logs : []).find((l) => l?.topics?.length === 3 && l.topics[0] === TRANSFER && /^0x0{64}$/.test(l.topics[1]));
+  return isEvmAddress(hit?.address) ? hit.address : null;
+}
+
 /** Receipt reads that fail in a row before the wait gives up and says why. */
 const RECEIPT_ERRORS_MAX = 3;
 /** How far back nonceProof looks for the block that used a nonce. */
@@ -677,7 +685,8 @@ export function createEvm(config, deps = {}) {
               errors = 0;
               if (!rc) return;
               const block = rc.blockNumber ? Number(BigInt(rc.blockNumber)) : null;
-              if (rc.status === "0x1") finish(null, { status: "confirmed", block, gasUsed: rc.gasUsed ? BigInt(rc.gasUsed).toString() : null });
+              const minted = mintedToken(rc.logs);
+              if (rc.status === "0x1") finish(null, { status: "confirmed", block, gasUsed: rc.gasUsed ? BigInt(rc.gasUsed).toString() : null, ...(minted ? { minted } : {}) });
               else finish(new EvmError("reverted", "The swap failed on-chain (reverted)", 422));
             })
             .catch((e) => {

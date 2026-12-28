@@ -618,7 +618,7 @@ the vault signs, your RPC sends.
 
 | Chain | Launchpads | Who buys |
 | --- | --- | --- |
-| Solana | Pump.fun (SOL or USDC, Mayhem, holder rewards), Raydium LaunchLab (LetsBonk, Bonkers, Balanced, StonkFun), USD1, Bags (Meteora DBC, fee claimers) | The creator inside the create, then one buy per bundle wallet, up to 50 wallets |
+| Solana | Pump.fun (SOL or USDC, Mayhem, holder rewards), Raydium LaunchLab (LetsBonk, Bonkers, Balanced, StonkFun), USD1, Surge, Bags (Meteora DBC, fee claimers), Meteora DAMM v2 (a pool of its own: opening market cap, fee, lock), Meteora DBC (on a config of yours already on chain) | The creator inside the create, then one buy per bundle wallet, up to 50 wallets |
 | Robinhood Chain | pons.family V2 | The deployer only; the other wallets are exempt from the snipe tax |
 | BNB Chain, Base, Robinhood Chain, X Layer, Monad | Flap (a tax token: buy and sell tax to you, its duration, an anti-farmer window; Flap pins the metadata) | The deployer only |
 | BNB Chain | Genius (BNB, USDT or USDC) | The deployer only |
@@ -627,6 +627,13 @@ the vault signs, your RPC sends.
 | Ethereum, Base, Robinhood Chain | Doppler (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
 | Arc | LIFT, in USDC (Raze pins the metadata, or give your own URL) | The deployer in the launch, then each wallet's own buy |
 | Robinhood Chain | LIFT, in ETH (Raze pins the metadata, or give your own URL) | The deployer only |
+| BNB Chain, Base, Robinhood Chain, Arc, X Layer, Monad | Clanker v5 (buy and sell tax) | The deployer only |
+| BNB Chain, Base, Robinhood Chain, X Layer, Monad | o1 (Raze pins the metadata, or give your own URL) | The deployer only |
+| Ethereum / Base | Stockereum (fee, holder rewards) / Quadra (fee) | The deployer only |
+| Robinhood Chain | Bags (your metadata URL), pools.trade | The deployer only |
+| Monad | nad.fun (your metadata URL) | The deployer only |
+| Elysium | Montra (fee, who gets it; your metadata URL) | The deployer in the launch, then each wallet's own buy (16 wallets at most) |
+| Elysium | Evermor (creator fee, Fair launch rules), Ascend (fee; only the name and the ticker go on chain) | The deployer only |
 
 On the EVM chains the server checks every transaction the router built before
 a key signs it: from a wallet of this launch, on this chain, a plain EIP-1559
@@ -638,8 +645,9 @@ landed; the other wallets' buys go only after the launch's receipt says it
 succeeded. Not offered: Four.meme and IGNIX (they need a create signed by
 their own service and API key), co-buys that exist only as an EIP-7702 batch
 (Trade UI never delegates a wallet's code), and Ethereum launches that must go
-through a private relay. The page names the other launchpads the router builds
-on the chain and Trade UI does not launch on yet.
+through a private relay. A launchpad the router adds later is named on the page
+until Trade UI launches on it. A LaunchLab platform its admin has closed
+(Bonkers, on 2026-12-28) is refused by the router before anything is signed.
 
 1. **Token** — name, ticker, an image URL (public http(s) or ipfs: Raze
    downloads it and uploads image and metadata to IPFS), description, links;

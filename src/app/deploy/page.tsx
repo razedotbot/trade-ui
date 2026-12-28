@@ -19,7 +19,7 @@ import { CHAINS, explorerAccountUrl, explorerTxUrl, type ChainId } from "../../l
 import { shortAddr } from "../../lib/format";
 import { USDC_MINT } from "../../lib/swap/quote";
 import { tokenHref } from "../../lib/tokenHref";
-import { BONK_TYPES, EVM_REFUSED, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS, evmPad } from "../../../server/launchpads.mjs";
+import { BONK_TYPES, EVM_REFUSED, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS, evmPad, padOptions, type PadOption } from "../../../server/launchpads.mjs";
 import {
   ApiError,
   auth,
@@ -160,6 +160,31 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (v
   );
 }
 
+/** A launchpad's own settings (server/launchpads.mjs `options`). */
+function PadOptions({ options, values, onChange }: {
+  options: PadOption[]; values: Record<string, string | boolean>; onChange: (id: string, v: string | boolean) => void;
+}) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, alignItems: "start" }}>
+      {options.map((o) => {
+        const v = values[o.id] ?? o.value;
+        if (o.kind === "check") return <Check key={o.id} checked={v === true} onChange={(on) => onChange(o.id, on)}>{o.label}</Check>;
+        return (
+          <Label key={o.id} text={o.label} hint={o.hint}>
+            {o.kind === "choice" ? (
+              <Seg value={String(v)} options={o.choices ?? []} onChange={(id) => onChange(o.id, id)} />
+            ) : (
+              <input value={String(v)} inputMode={o.kind === "number" ? "decimal" : "text"} spellCheck={false}
+                onChange={(e) => onChange(o.id, o.kind === "number" ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value.trim())}
+                style={{ ...input, ...mono }} />
+            )}
+          </Label>
+        );
+      })}
+    </div>
+  );
+}
+
 // ── amounts ─────────────────────────────────────────────────────────────
 
 function parseAmount(t: string): number | null {
@@ -207,6 +232,8 @@ interface Draft {
   geniusQuote: "bnb" | "usdt" | "usdc";
   liquidity: string;
   lp: "burn" | "creator";
+  /** Each launchpad's own settings, by launchpad. */
+  padOptions: Record<string, Record<string, string | boolean>>;
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -236,6 +263,7 @@ const EMPTY_DRAFT: Draft = {
   geniusQuote: "bnb",
   liquidity: "0.5",
   lp: "burn",
+  padOptions: {},
 };
 
 function loadDraft(): Draft {
@@ -327,6 +355,20 @@ export default function DeployPage() {
   const isPons = evmPlatform === "pons" && isEvm;
   const hasBuilder = !isEvm || offered.length > 0;
   const platform: string = isEvm ? evmPlatform : draft.platform;
+  const solPad = isEvm ? null : SOL_PADS.find((p) => p.id === draft.platform) ?? null;
+  /** The metadata URL is the token's only metadata here: asked for next to the name. */
+  const ownMetadata = isEvm ? pad?.needs.includes("metadata") ?? false : solPad?.ownMetadata ?? false;
+  const anyPad = isEvm ? pad : solPad;
+  /** Image, description and links reach the token here (Montra writes them next to the URL). */
+  const showDetails = !pad?.noMetadata && (!ownMetadata || platform === "montra");
+  const slippageDefault = isEvm ? "15" : solPad?.slippage ?? "99";
+  const optionValues = draft.padOptions[platform] ?? {};
+  let optionError: string | null = null;
+  try {
+    if (anyPad) padOptions(anyPad, optionValues, (m: string) => new Error(m));
+  } catch (e) {
+    optionError = errorText(e);
+  }
   /** The other wallets buy in (or right after) the launch: their amounts count. */
   const withBuys = !isEvm || pad?.coBuys === "bundled" || pad?.coBuys === "after";
   const liquidity = pad && /^uniswapv/.test(evmPlatform) ? parseAmount(draft.liquidity) : 0;
@@ -343,7 +385,7 @@ export default function DeployPage() {
 
   const native = CHAINS[chainId].symbol;
   const quoteLabel = !isEvm
-    ? draft.platform === "usd1" ? "USD1" : draft.platform === "pump" && draft.quoteUsdc ? "USDC" : "SOL"
+    ? draft.platform === "usd1" ? "USD1" : draft.platform === "meteoradbc" ? "config's quote" : draft.platform === "pump" && draft.quoteUsdc ? "USDC" : "SOL"
     : pad?.quote === "pons" ? (draft.pairToken.toLowerCase() === "eth" ? "ETH" : draft.pairToken.toUpperCase())
     : pad?.quote === "usdc" ? "USDC"
     : pad?.quote === "genius" ? draft.geniusQuote.toUpperCase()
@@ -372,12 +414,13 @@ export default function DeployPage() {
   if (!creator) missing.push("a creator wallet");
   if (!draft.name.trim()) missing.push("a name");
   if (!draft.symbol.trim()) missing.push("a ticker");
-  const needs = isEvm ? pad?.needs ?? [] : ["image" as const];
+  const needs = isEvm ? pad?.needs ?? [] : ownMetadata ? [] : ["image" as const];
+  if (ownMetadata && !metadataUri.trim()) missing.push("the metadata URL");
   if (needs.includes("image") && !draft.image.trim() && !((!isEvm || pad?.pins) && metadataUri.trim())) missing.push("an image URL");
   if (needs.includes("description") && !draft.description.trim()) missing.push("a description");
   if (liquidity === null || (pad && /^uniswapv/.test(evmPlatform) && !(liquidity > 0))) missing.push("the pool's liquidity");
   if (evmPlatform === "flap" && isEvm && !(Number(draft.flapBuyTaxPct) > 0 || Number(draft.flapSellTaxPct) > 0)) missing.push("a buy or a sell tax");
-  const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !running;
+  const canLaunch = hasBuilder && !missing.length && !badAmount && !tooMany && !bagsZero && !optionError && !running;
 
   const setRow = (id: string, patch: Partial<Row>) =>
     setRows((r) => ({ ...r, [id]: { on: r[id]?.on ?? false, amount: r[id]?.amount ?? bulkAmount, ...patch } }));
@@ -450,6 +493,7 @@ export default function DeployPage() {
       slippageBps: slip != null && Number.isFinite(slip) ? slip : undefined,
       sendMode: draft.sendMode,
     };
+    if (anyPad?.options) f.options = optionValues;
     if (isPons) {
       f.pairToken = draft.pairToken.trim() || "eth";
       f.creatorTaxBps = Math.round((Number(draft.creatorTaxPct) || 0) * 100);
@@ -629,6 +673,10 @@ export default function DeployPage() {
                   </span>
                 </div>
               )}
+              {anyPad?.options && (
+                <PadOptions options={anyPad.options} values={optionValues}
+                  onChange={(id, v) => setDraft((d) => ({ ...d, padOptions: { ...d.padOptions, [platform]: { ...d.padOptions[platform], [id]: v } } }))} />
+              )}
               {isEvm && evmPlatform === "flap" && (
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 10 }}>
                   <Label text="Buy tax" hint="%">
@@ -674,17 +722,19 @@ export default function DeployPage() {
           </Section>
 
           <Section title="Token">
-            <div style={{ display: "grid", gridTemplateColumns: "72px 1fr", gap: 12 }}>
-              <LogoPicker
-                image={draft.image}
-                canUpload={uploads === true}
-                onUploaded={(url) => { setImageNote(null); set("image", url); }}
-                onError={setImageNote}
-                onUnavailable={() => {
-                  setImageNote(NO_UPLOAD_NOTE);
-                  imageUrlRef.current?.focus();
-                }}
-              />
+            <div style={{ display: "grid", gridTemplateColumns: showDetails ? "72px 1fr" : "1fr", gap: 12 }}>
+              {showDetails && (
+                <LogoPicker
+                  image={draft.image}
+                  canUpload={uploads === true}
+                  onUploaded={(url) => { setImageNote(null); set("image", url); }}
+                  onError={setImageNote}
+                  onUnavailable={() => {
+                    setImageNote(NO_UPLOAD_NOTE);
+                    imageUrlRef.current?.focus();
+                  }}
+                />
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 120px", gap: 10, alignContent: "start" }}>
                 <Label text="Name">
                   <input value={draft.name} maxLength={32} onChange={(e) => set("name", e.target.value)} style={input} placeholder="My Token" />
@@ -695,40 +745,49 @@ export default function DeployPage() {
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
-              {imageNote && (
-                <div role="alert" style={{ fontSize: 11.5, color: uploads === false ? "var(--paper-3)" : "var(--sell)", lineHeight: 1.5 }}>
-                  {imageNote}
-                </div>
+              {ownMetadata && (
+                <Label text="Metadata URL" hint={`required on ${anyPad?.label}: a JSON of yours with name, symbol, description and image`}>
+                  <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
+                </Label>
               )}
-              <Label
-                text="Image URL"
-                hint={isEvm
-                  ? evmPlatform === "flap"
-                    ? "a public https URL; pinned on Flap's IPFS with the description and links"
-                    : pad?.pins
-                    ? uploads ? "click the logo to upload, or a public http(s) / ipfs URL; Raze pins it on IPFS with the description and links" : "a public http(s) or ipfs URL; Raze pins it on IPFS with the description and links"
-                    : uploads ? "click the logo to upload, or a public http(s) / ipfs URL" : "a public http(s) or ipfs URL"
-                  : uploads
-                    ? "click the logo to upload, or a public http(s) / ipfs URL; Raze puts it on IPFS"
-                    : "a public http(s) or ipfs URL; Raze downloads it and puts it on IPFS"}
-              >
-                <input
-                  ref={imageUrlRef}
-                  value={draft.image}
-                  onChange={(e) => { setImageNote(null); set("image", e.target.value); }}
-                  style={input}
-                  placeholder="https://…/logo.png"
-                />
-              </Label>
-              <Label text="Description" hint={pad?.needs.includes("description") ? `required on ${pad.label}` : "optional"}>
-                <textarea value={draft.description} rows={3} maxLength={1000} onChange={(e) => set("description", e.target.value)}
-                  style={{ ...input, resize: "vertical", fontFamily: "inherit" }} />
-              </Label>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
-                <Label text="X"><input value={draft.twitter} onChange={(e) => set("twitter", e.target.value)} style={input} placeholder="https://x.com/…" /></Label>
-                <Label text="Telegram"><input value={draft.telegram} onChange={(e) => set("telegram", e.target.value)} style={input} placeholder="https://t.me/…" /></Label>
-                <Label text="Website"><input value={draft.website} onChange={(e) => set("website", e.target.value)} style={input} placeholder="https://…" /></Label>
-              </div>
+              {showDetails && (
+                <>
+                  {imageNote && (
+                    <div role="alert" style={{ fontSize: 11.5, color: uploads === false ? "var(--paper-3)" : "var(--sell)", lineHeight: 1.5 }}>
+                      {imageNote}
+                    </div>
+                  )}
+                  <Label
+                    text="Image URL"
+                    hint={isEvm
+                      ? evmPlatform === "flap"
+                        ? "a public https URL; pinned on Flap's IPFS with the description and links"
+                        : pad?.pins
+                        ? uploads ? "click the logo to upload, or a public http(s) / ipfs URL; Raze pins it on IPFS with the description and links" : "a public http(s) or ipfs URL; Raze pins it on IPFS with the description and links"
+                        : uploads ? "click the logo to upload, or a public http(s) / ipfs URL" : "a public http(s) or ipfs URL"
+                      : uploads
+                        ? "click the logo to upload, or a public http(s) / ipfs URL; Raze puts it on IPFS"
+                        : "a public http(s) or ipfs URL; Raze downloads it and puts it on IPFS"}
+                  >
+                    <input
+                      ref={imageUrlRef}
+                      value={draft.image}
+                      onChange={(e) => { setImageNote(null); set("image", e.target.value); }}
+                      style={input}
+                      placeholder="https://…/logo.png"
+                    />
+                  </Label>
+                  <Label text="Description" hint={pad?.needs.includes("description") ? `required on ${pad.label}` : "optional"}>
+                    <textarea value={draft.description} rows={3} maxLength={1000} onChange={(e) => set("description", e.target.value)}
+                      style={{ ...input, resize: "vertical", fontFamily: "inherit" }} />
+                  </Label>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+                    <Label text="X"><input value={draft.twitter} onChange={(e) => set("twitter", e.target.value)} style={input} placeholder="https://x.com/…" /></Label>
+                    <Label text="Telegram"><input value={draft.telegram} onChange={(e) => set("telegram", e.target.value)} style={input} placeholder="https://t.me/…" /></Label>
+                    <Label text="Website"><input value={draft.website} onChange={(e) => set("website", e.target.value)} style={input} placeholder="https://…" /></Label>
+                  </div>
+                </>
+              )}
             </div>
           </Section>
 
@@ -755,10 +814,17 @@ export default function DeployPage() {
                 </Label>
               )}
               <div style={{ display: "grid", gridTemplateColumns: isEvm ? "1fr" : "1fr 1fr", gap: 10 }}>
-                <Label text="Slippage" hint={isEvm ? "% (default 15)" : "% (default 99)"}>
-                  <input value={draft.slippagePct} inputMode="decimal" placeholder={isEvm ? "15" : "99"}
-                    onChange={(e) => set("slippagePct", e.target.value.replace(/[^0-9.]/g, ""))} style={{ ...input, ...mono }} />
-                </Label>
+                {pad?.noSlippage && (
+                  <span style={{ fontSize: 11, color: "var(--paper-4)", lineHeight: 1.5 }}>
+                    No slippage to set: your buy is the first one, inside the launch itself.
+                  </span>
+                )}
+                {!pad?.noSlippage && (
+                  <Label text="Slippage" hint={`% (default ${slippageDefault})`}>
+                    <input value={draft.slippagePct} inputMode="decimal" placeholder={slippageDefault}
+                      onChange={(e) => set("slippagePct", e.target.value.replace(/[^0-9.]/g, ""))} style={{ ...input, ...mono }} />
+                  </Label>
+                )}
                 {!isEvm && (
                   <Label text="Priority">
                     <Seg value={draft.priority} options={PRIORITY.map((p) => ({ id: p.id, label: p.label }))} onChange={(v) => set("priority", v)} />
@@ -767,7 +833,7 @@ export default function DeployPage() {
               </div>
               {showAdvanced && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  {(!isEvm || pad?.pins) && <Label text="Metadata URI" hint="skips Raze's IPFS upload">
+                  {(!isEvm || pad?.pins) && !ownMetadata && <Label text="Metadata URI" hint="skips Raze's IPFS upload">
                     <input value={metadataUri} onChange={(e) => setMetadataUri(e.target.value)} style={input} placeholder="https://… or ipfs://…" />
                   </Label>}
                   {!isEvm && draft.platform !== "meteora" && (
@@ -906,6 +972,7 @@ export default function DeployPage() {
             {isEvm && <SRow label="Plus">the launch fee and gas, in {native}</SRow>}
             {tooMany && <Warn>At most {maxWallets} wallets, the creator included.</Warn>}
             {bagsZero && <Warn>On Bags every bundle wallet must buy more than 0.</Warn>}
+            {optionError && <Warn>{optionError}.</Warn>}
             {missing.length > 0 && <div style={{ fontSize: 11, color: "var(--paper-4)", marginTop: 6 }}>Needs {missing.join(", ")}.</div>}
             <button
               type="button"

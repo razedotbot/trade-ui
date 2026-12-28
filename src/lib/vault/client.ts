@@ -294,6 +294,8 @@ export interface LaunchForm {
   /** Raze's Uniswap factory: the native coin the pool opens with, and who gets the LP. */
   liquidity?: number;
   lp?: "burn" | "creator";
+  /** The launchpad's own settings (server/launchpads.mjs `options`). */
+  options?: Record<string, string | boolean>;
 }
 
 export const launchApi = {

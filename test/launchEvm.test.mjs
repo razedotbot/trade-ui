@@ -2,7 +2,7 @@
  * EVM launches on the other launchpads (server/launchEvm.mjs): the request
  * each one gets, and the checks every router-built transaction passes before
  * a vault key signs it. Fixtures are real answers of router.raze.bot/launch
- * (11-12-2026, LIFT on Robinhood Chain 25-12-2026) for a test address: nothing
+ * (11-12-2026, LIFT on Robinhood Chain 25-12-2026, o1 28-12-2026) for a test address: nothing
  * was signed or sent.
  * Run: `npm test` (or `node --test test/launchEvm.test.mjs`).
  */
@@ -71,6 +71,35 @@ describe("evmLaunchBody", () => {
     assert.throws(() => evmLaunchBody({ chain: "xlayer", platform: "ignix", amounts: [0] }, [D], TOKEN), /IGNIX/);
   });
 
+  test("the launchpads with settings of their own: the router's block, one wallet, the default where the form says nothing", () => {
+    const of = (chain, platform, more = {}) => evmLaunchBody({ chain, platform, amounts: [0.001], slippageBps: 1000, ...more }, [D], TOKEN).body;
+    const c5 = of("bsc", "clanker5", { options: { sellTax: "2.5", other: "x" } });
+    assert.deepEqual(c5.clanker5, { buyTax: 1, sellTax: 2.5, devBuy: { amount: "0.001", slippage: 10 } });
+    assert.equal("slippageBps" in c5 || "amounts" in c5, false);
+    assert.deepEqual(of("eth", "stockereum", { options: { fee: "3", holderRewards: true } }).stockereum, { feePct: 3, holderRewards: true });
+    const quadra = of("base", "quadra");
+    assert.deepEqual(quadra.quadra, { feePct: 1 });
+    assert.equal("slippageBps" in quadra, false);
+    assert.deepEqual(of("elysium", "evermor", { options: { fee: "2.5", rules: "fair" } }).evermor, { creatorFeeBps: 250, rules: "fair" });
+    // Ascend writes the name and the ticker only, and refuses the rest.
+    assert.deepEqual(of("elysium", "ascend").token, { name: "Raze Test", symbol: "RZT" });
+    assert.throws(() => of("bsc", "clanker5", { options: { buyTax: "11" } }), /buy tax: 1 to 10/);
+    assert.throws(() => of("bsc", "clanker5", { options: { buyTax: "" } }), /buy tax/);
+    assert.throws(() => of("base", "quadra", { options: { fee: "2" } }), /unknown trading fee/);
+    assert.throws(() => evmLaunchBody({ chain: "bsc", platform: "o1", amounts: [0, 1] }, [D, B], TOKEN), /only the deployer buys/);
+  });
+
+  test("Bags, nad.fun and Montra take a metadata URL of yours; Montra's other wallets buy after the launch", () => {
+    for (const [chain, platform] of [["robinhood", "bags"], ["monad", "nadfun"], ["elysium", "montra"]]) {
+      assert.throws(() => evmLaunchBody({ chain, platform, amounts: [0] }, [D], TOKEN), /metadata JSON/);
+    }
+    const { body, plan } = evmLaunchBody({ chain: "elysium", platform: "montra", amounts: [1, 2], options: { fee: "5" } }, [D, B], { ...TOKEN, metadataUri: "ipfs://x" });
+    assert.deepEqual(body.montra, { feeTierPips: 50_000, feeRoute: "creator" });
+    assert.equal(body.coBuys, "after");
+    assert.equal(plan.coBuyers, true);
+    assert.deepEqual(plan.budgets, [toWei(1), toWei(2)]);
+  });
+
   test("toWei is exact", () => {
     assert.equal(toWei("0.1"), 100000000000000000n);
     assert.equal(toWei(0.3), 300000000000000000n);
@@ -93,6 +122,14 @@ describe("checkedEvmLaunchTxs on real router answers", () => {
     const txs = checkedEvmLaunchTxs(answer, { chain: "bsc", platform: "genius", wallets: [D], budgets: [toWei("0.001")], catalog });
     assert.equal(txs[0].stage, "launchAndBuy");
     assert.throws(() => checkedEvmLaunchTxs(answer, { chain: "base", platform: "genius", wallets: [D], budgets: [toWei("0.001")], catalog }), /another chain/);
+  });
+
+  test("o1 on Robinhood: the launch fee, which the router writes in decimal, next to the dev buy", () => {
+    const { answer, catalog } = fx("o1-robinhood");
+    assert.equal(launchFeeWei(answer, "o1"), toWei("0.001"));
+    const ctx = { chain: "robinhood", platform: "o1", wallets: [D], budgets: [toWei("0.001")], catalog };
+    assert.equal(checkedEvmLaunchTxs(answer, ctx)[0].value, toWei("0.002"));
+    assert.throws(() => checkedEvmLaunchTxs(answer, { ...ctx, budgets: [0n] }), /more than that wallet/);
   });
 
   test("LIFT on Arc: the USDC approve to the factory first, then another build", () => {

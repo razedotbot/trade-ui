@@ -67,6 +67,24 @@ describe("launchBody", () => {
     assert.throws(() => launchBody({ chain: "sol", amounts: [-1], token: TOKEN }, addrs.slice(0, 1)), /not an amount/);
   });
 
+  test("Meteora DAMM v2: the pool opens at the market cap asked for; DBC: a config of yours", () => {
+    const own = { ...TOKEN, image: "", metadataUri: "https://example.com/m.json" };
+    const damm = (options, token = own) => launchBody({ chain: "sol", platform: "meteoradamm", amounts: [1], token, options }, addrs.slice(0, 1));
+    const b = damm({ marketCap: "30", fee: "2" });
+    // 30 SOL over 1e15 atoms, as the square root of a price in Q64.64.
+    assert.ok(Math.abs((Number(b.pool.sqrtMinPrice) / 2 ** 64) ** 2 * 1e15 - 30e9) < 1);
+    assert.equal(b.pool.baseFee.cliffFeeNumerator, 20_000_000);
+    assert.deepEqual(b.lock, { kind: "permanent" });
+    assert.equal("lock" in damm({ lock: "none" }), false);
+    assert.throws(() => damm({ marketCap: "0" }), /market cap: 0.1 to/);
+    assert.throws(() => damm({}, TOKEN), /metadata JSON/);
+    const dbc = (config) => launchBody({ chain: "sol", platform: "meteoradbc", amounts: [1], token: own, options: { config } }, addrs.slice(0, 1));
+    const config = generateKey("sol").address;
+    assert.equal(dbc(config).configAddress, config);
+    assert.throws(() => dbc(""), /DBC config/);
+    assert.throws(() => dbc("0x12"), /Solana address/);
+  });
+
   test("Bags: a share for every kind of account the page offers, and only the ones Bags takes", () => {
     const with1 = (provider) => launchBody({ chain: "sol", platform: "meteora", amounts: [1], token: TOKEN, feeClaimers: [{ provider, username: "someone", bps: 500 }] }, addrs.slice(0, 1));
     for (const provider of FEE_PROVIDERS) assert.deepEqual(with1(provider).feeClaimers, [{ provider, username: "someone", bps: 500 }]);
@@ -260,6 +278,35 @@ describe("an EVM launch job", () => {
     assert.equal(job.stage, "partial");
     assert.equal(job.error, null);
     assert.match(job.log.at(-1), /not confirmed yet/);
+  });
+
+  test("Ascend: wrap and approve, then the same launch by its salt", async () => {
+    const bodies = [];
+    const tx = (stage) => ({ stage, from: deployer, chainId: 99901, to: FACTORY, data: "0x01", value: "0x0", gas: "0x5208", maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x0" });
+    const launch = createLaunch(
+      { launchBase: "https://router.test/launch", apiKey: "k", launchRpcUrl: "https://rpc.test", evmRpc: { elysium: { http: "https://rpc.test" } } },
+      {
+        solana: {},
+        evm: { signAndSend: async (_c, _w, txs) => HASHES.slice(0, txs.length), confirm: async () => ({}) },
+        fetch: async (_url, init) => {
+          if (!init?.body) return new Response(JSON.stringify({ ok: true, data: { platforms: [] } }));
+          bodies.push(JSON.parse(init.body));
+          const first = bodies.length === 1;
+          return new Response(JSON.stringify({ ok: true, data: {
+            factory: FACTORY, salt: "0xabc", hookPad: { next: first ? "launch" : null }, unsignedTxs: first ? [tx("wrap"), tx("approve")] : [tx("launch")],
+          } }));
+        },
+      },
+    );
+    const { id } = launch.start(
+      { chain: "elysium", platform: "ascend", amounts: [0], token: TOKEN },
+      [{ id: "w_0", family: "evm", address: deployer, secret: Uint8Array.from(secret) }],
+    );
+    let job;
+    for (let i = 0; i < 200 && !(job = launch.job(id)).done; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(job.stage, "done", job.error);
+    assert.deepEqual(job.legs.map((l) => l.kind), ["wrap", "approve", "launch"]);
+    assert.deepEqual(bodies.map((b) => b.salt), [undefined, "0xabc"]);
   });
 
   test("a launch that reverted failed", async () => {

@@ -27,7 +27,7 @@ import { AppError, askRouter } from "./common.mjs";
 import { fromBase58, isEvmAddress, isSolanaAddress, solanaSign, toBase58 } from "./keys.mjs";
 import { EVM_CHAINS, evmAddressOfKey } from "./evm.mjs";
 import { EvmLaunchError, MAX_ROUNDS, amount, checkedEvmLaunchTxs, evmLaunchBody, flapMetadata, needsPrivateSend, nextRound, whole } from "./launchEvm.mjs";
-import { BONK_TYPES, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS } from "./launchpads.mjs";
+import { BONK_TYPES, FEE_PROVIDERS, MAX_WALLETS, SOL_PADS, padOptions } from "./launchpads.mjs";
 
 const BUILD_TIMEOUT_MS = 95_000;
 const CONFIRM_TIMEOUT_MS = 75_000;
@@ -110,7 +110,8 @@ export function launchBody(form, addresses) {
   const amounts = (Array.isArray(form.amounts) ? form.amounts : []).map((a, i) => amount(a, `Amount ${i + 1}`));
   if (amounts.length !== addresses.length) throw bad("One amount per wallet");
   if (isGenericEvm(form)) return evmLaunchBody(form, addresses, tokenOf(form.token, { image: false })).body;
-  const token = tokenOf(form.token);
+  const solPad = chain === "sol" ? SOL_PADS.find((p) => p.id === String(form.platform || "pump")) : null;
+  const token = tokenOf(form.token, { image: !solPad?.ownMetadata });
   const slippageBps = whole(form.slippageBps, "Slippage", 0, 10_000, undefined);
 
   if (chain === "robinhood") {
@@ -132,7 +133,8 @@ export function launchBody(form, addresses) {
   }
 
   const platform = String(form.platform || "pump");
-  if (!SOL_PADS.some((p) => p.id === platform)) throw bad("Unknown launchpad");
+  if (!solPad) throw bad("Unknown launchpad");
+  if (solPad.ownMetadata && !token.metadataUri) throw bad(`${solPad.label} needs the URL of the token's metadata JSON`);
   const body = { platform, wallets: addresses, amounts, token, encoding: "base64" };
   if (slippageBps != null) body.slippageBps = slippageBps;
   const cuPrice = whole(form.computeUnitPrice, "Priority price", 0, 50_000_000, undefined);
@@ -172,8 +174,51 @@ export function launchBody(form, addresses) {
     });
     if (total > 10_000) throw bad("Fee claimers share more than 100%");
     if (!body.feeClaimers.length) delete body.feeClaimers;
+  } else if (platform === "meteoradbc") {
+    body.configAddress = padOptions(solPad, form.options, bad).config;
+    if (!isSolanaAddress(body.configAddress)) throw bad("The DBC config is a Solana address");
+  } else if (platform === "meteoradamm") {
+    Object.assign(body, dammPool(padOptions(solPad, form.options, bad)));
   }
   return body;
+}
+
+const DAMM_DECIMALS = 6;
+const DAMM_SUPPLY = 1_000_000_000n * 10n ** BigInt(DAMM_DECIMALS);
+/** DAMM v2's MAX_SQRT_PRICE. */
+const DAMM_MAX_SQRT_PRICE = "79226673521066979257578248091";
+
+/** Integer square root (Newton). */
+function isqrt(n) {
+  if (n < 2n) return n;
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+}
+
+/**
+ * A DAMM v2 pool that holds the whole supply and opens at `marketCap` SOL:
+ * a flat fee taken in SOL, from the opening price up.
+ */
+function dammPool({ marketCap, fee, lock }) {
+  const lamports = BigInt(Math.round(marketCap * 1e9));
+  return {
+    decimals: DAMM_DECIMALS,
+    supply: Number(DAMM_SUPPLY),
+    pool: {
+      baseFee: { mode: "timeLinear", cliffFeeNumerator: Math.round(fee * 1e7), numberOfPeriod: 0, periodFrequency: 0, reductionFactor: 0 },
+      activationType: "timestamp",
+      collectFeeMode: "quote",
+      // sqrt(lamports per token atom), Q64.64.
+      sqrtMinPrice: isqrt((lamports << 128n) / DAMM_SUPPLY).toString(),
+      sqrtMaxPrice: DAMM_MAX_SQRT_PRICE,
+      baseAmount: DAMM_SUPPLY.toString(),
+    },
+    ...(lock === "permanent" ? { lock: { kind: "permanent" } } : {}),
+  };
 }
 
 // ── signing ─────────────────────────────────────────────────────────────
@@ -433,8 +478,9 @@ export function createLaunch(config, deps) {
   async function landed(chain, legs) {
     for (const [i, leg] of legs.entries()) {
       try {
-        await evm.confirm(chain, leg.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
+        const rc = await evm.confirm(chain, leg.signature, { timeoutMs: CONFIRM_TIMEOUT_MS });
         leg.status = "confirmed";
+        if (rc?.minted) leg.minted = rc.minted;
       } catch (e) {
         if (e?.code === "reverted") {
           leg.status = "failed";
@@ -532,9 +578,13 @@ export function createLaunch(config, deps) {
       if (!stillUnlocked()) throw new LaunchError("locked", "Locked: the launch stopped", 401);
       job.stage = "create";
       if (!(await deployerLanded(chain, job, await send(wallets[0], own)))) return;
+      // Bags and Evermor choose the token's address in the launch itself (a wrap can mint too: not that one).
+      job.mint = job.mint ?? job.legs.find((l) => l.minted && !/^(approve|wrap)/i.test(l.kind))?.minted ?? null;
       const launched = own.some((t) => !/^(approve|wrap)/i.test(t.stage));
       if (launched || !nextRound(data, plan.platform)) break;
       job.log.push(`${own.map((t) => t.stage).join(", ")} landed; building the launch`);
+      // Ascend approved the amounts of this very launch: the next build is the same one.
+      if (plan.platform === "ascend" && typeof data.salt === "string") body = { ...body, salt: data.salt };
       coTxs = [];
     }
     if (!plan.coBuyers || !coTxs.length) return;
