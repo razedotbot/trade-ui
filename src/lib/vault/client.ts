@@ -249,7 +249,7 @@ export interface LaunchJob {
   platform: string;
   mode: "safe" | "fast";
   /** `lost`: written by the page when the server no longer knows the job. */
-  stage: "queued" | "metadata" | "build" | "provision" | "sign" | "create" | "buys" | "confirm" | "done" | "partial" | "failed" | "lost";
+  stage: "queued" | "metadata" | "build" | "sign" | "create" | "buys" | "confirm" | "done" | "partial" | "failed" | "lost";
   mint: string | null;
   pool: string | null;
   legs: LaunchLeg[];

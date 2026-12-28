@@ -1106,7 +1106,7 @@ const STAGES: Array<{ id: LaunchJob["stage"]; label: string }> = [
 ];
 
 /** Stages the bar shows inside Build, and what they do. */
-const BEFORE_BUILD: Partial<Record<LaunchJob["stage"], string>> = { provision: "Bags config", metadata: "Flap metadata" };
+const BEFORE_BUILD: Partial<Record<LaunchJob["stage"], string>> = { metadata: "Flap metadata" };
 
 const STATUS_COLOR: Record<LaunchLegStatus, string> = {
   signed: "var(--paper-3)",

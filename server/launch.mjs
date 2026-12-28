@@ -348,38 +348,10 @@ export function createLaunch(config, deps) {
     return sig;
   }
 
-  /** Sign and land a Bags provisioning stage (the fee-share config). */
-  async function landStage(job, txs, keys, stillUnlocked) {
-    const signed = txs.map((t) => signLaunchTx(t, keys));
-    for (const s of signed) {
-      if (!stillUnlocked()) throw new LaunchError("locked", "Locked: the launch stopped", 401);
-      await sendSol(s.signed);
-    }
-    let failed = null;
-    await confirmAll(signed.map((s) => s.signature), (_sig, status, error) => {
-      if (status !== "confirmed") failed = error || status;
-    }, stillUnlocked);
-    if (failed) throw new LaunchError("launch_failed", `The Bags fee-share config did not land: ${failed}`);
-    job.log.push(`Bags config landed (${signed.length} transaction${signed.length > 1 ? "s" : ""})`);
-  }
-
   async function runSolana(job, wallets, body, mode, stillUnlocked) {
     const keys = new Map(wallets.map((w) => [w.address, w.secret]));
     job.stage = "build";
-    let data = await router("/sol", body);
-    if (body.platform === "meteora" && Array.isArray(data?.stages) && !(data.transactions?.length)) {
-      job.stage = "provision";
-      job.mint = data.mint ?? null;
-      const stageTxs = data.stages.flatMap((s) => (Array.isArray(s?.transactions) ? s.transactions : []));
-      await landStage(job, stageTxs, keys, stillUnlocked);
-      job.stage = "build";
-      data = await router("/sol", {
-        ...body,
-        feeShareConfigKey: data.config,
-        mintPubkey: data.mint,
-        token: { ...body.token, metadataUri: data.metadataUri },
-      });
-    }
+    const data = await router("/sol", body);
     const txs = Array.isArray(data?.transactions) ? data.transactions : [];
     if (!txs.length) throw new LaunchError("bad_build", "The router answered no transactions");
     if (txs.length > MAX_WALLETS + 2) throw new LaunchError("bad_build", "The router answered too many transactions");
