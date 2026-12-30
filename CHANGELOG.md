@@ -18,6 +18,24 @@ Newest version first. Say what changed for the person using Trade UI, not what
 was refactored. `code` and **bold** are shown as such.
 -->
 
+## 0.8.0 · 2026-12-31 · Every launchpad on the Deploy page
+The Deploy page now launches on 13 more launchpads across Solana and the EVM chains. A live connection that keeps dropping no longer eats your plan's credits.
+
+### Launch almost anywhere
+headline: 13 more launchpads
+chips: Solana, EVM, Elysium
+New on Solana: Surge, Meteora DAMM v2 and Meteora DBC. New on the EVM chains: Clanker v5, o1, Stockereum, Quadra, Bags, pools.trade, nad.fun, Montra, Evermor and Ascend, each on its own chains. Pick one and its settings appear: taxes, trading fee, opening market cap, who gets the creator fees.
+
+### Know before you sign
+headline: Clear refusals
+chips: Bonkers, LaunchLab, Deploy
+Bonkers has closed launches in SOL on its side. A launch there is now refused with that reason before anything is signed. It used to be signed and then fail. When the chain cannot be read for a moment, it says to try again.
+
+### A bad connection costs less
+headline: Fewer credits
+chips: WebSocket, Reconnect, Credits
+When the live connection kept dropping, each tab opened it again about 24 times a minute, and every time was billed. It now waits longer after each drop, up to about half a minute: in our test a token page went from 184 credits a minute to 13. With a steady connection nothing changes.
+
 ## 0.7.1 · 2026-12-26 · Trades with a big price impact
 On Solana, a trade that loses more than 10% to its price impact was quoted but could not be sent, so a large holding of a small token could not be sold at once. Now it can.
 
