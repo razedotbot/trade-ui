@@ -18,6 +18,7 @@ import {
   type Rec,
 } from "./mappers";
 import { fetchNativePrices, nativeUsdSync, setNativePrices } from "./native";
+import { ReconnectWaits } from "./reconnect";
 
 /**
  * Events the UI listens to. Every live source is one channel of the API's
@@ -187,7 +188,7 @@ export class RazeWebSocket {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private opening = false;
-  private attempts = 0;
+  private waits = new ReconnectWaits();
   private pricesHeld = false;
   private overCapWarned = false;
 
@@ -226,7 +227,7 @@ export class RazeWebSocket {
 
   private resetConnection(): void {
     this.closeSocket();
-    this.attempts = 0;
+    this.waits.reset();
     this.ensureSocket();
   }
 
@@ -248,8 +249,13 @@ export class RazeWebSocket {
     const url = sameOriginWsUrl();
     const socket = url ? await this.tryWs(url, 6_000) : null;
     await Promise.race([primed, new Promise((r) => setTimeout(r, 1_500))]);
-    if (socket) {
+    if (socket?.readyState === WebSocket.OPEN) {
       this.bindSocket(socket);
+      return;
+    }
+    // It opened and dropped while the prices were read: a drop like the others.
+    if (socket) {
+      this.scheduleReconnect();
       return;
     }
     // No socket: stream the channels that asked for it over SSE (through
@@ -260,12 +266,10 @@ export class RazeWebSocket {
 
   private scheduleReconnect(): void {
     if (this.reconnectTimer) return;
-    this.attempts += 1;
-    const delay = Math.min(30_000, 1_500 * 2 ** Math.min(this.attempts - 1, 5));
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.ensureSocket();
-    }, delay);
+    }, this.waits.next());
   }
 
   private tryWs(url: string, ms: number): Promise<WebSocket | null> {
@@ -301,7 +305,7 @@ export class RazeWebSocket {
     socket.onerror = null;
     this.abortAllSse();
     this.socket = socket;
-    this.attempts = 0;
+    const openedAt = Date.now();
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = setInterval(() => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ op: "ping" }));
@@ -315,8 +319,9 @@ export class RazeWebSocket {
       if (this.socket !== socket) return;
       this.socket = null;
       if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
-      // Reconnect at once; every channel re-sends its snapshot on subscribe,
-      // which is what fills the gap.
+      // Soon after a socket that held, later and later after ones that did not;
+      // every channel re-sends its snapshot on subscribe, which fills the gap.
+      this.waits.closedAfter(Date.now() - openedAt);
       this.scheduleReconnect();
     };
     this.replay();
