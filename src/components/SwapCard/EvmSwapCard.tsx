@@ -165,7 +165,7 @@ export function EvmSwapCard({ chain }: { chain: ChainId }) {
         : null;
       if (!quoteToken) {
         setStage("quote");
-        quoteToken = (await evmRoutes.quote({ chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountRaw.toString(), slippageBps })).quoteToken;
+        quoteToken = (await evmRoutes.quote({ chain, inputMint: tokenIn, outputMint: tokenOut, amount: amountRaw.toString(), slippageBps, trade: "1" })).quoteToken;
       }
       setStage("sign");
       const { signature } = await vault.swap(chosen.id, quoteToken);

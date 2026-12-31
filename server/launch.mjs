@@ -347,7 +347,7 @@ export function createLaunch(config, deps) {
 
   async function router(path, body) {
     const { status, j, timedOut } = await askRouter(`${config.launchBase}${path}`, {
-      apiKey: config.apiKey, body, timeoutMs: body ? BUILD_TIMEOUT_MS : 15_000, rank: 1, fetch: doFetch,
+      apiKey: config.apiKey, body, timeoutMs: body ? BUILD_TIMEOUT_MS : 15_000, rank: 2, fetch: doFetch,
     });
     if (status === 0) {
       throw timedOut

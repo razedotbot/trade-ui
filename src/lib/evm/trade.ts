@@ -40,6 +40,7 @@ export async function executeEvmTrade(chain: ChainId, body: TradeBody): Promise<
     outputMint: plan.tokenOut,
     amount: plan.amountIn.toString(),
     slippageBps: body.slippageBps ?? 100,
+    trade: "1",
   });
   const { signature } = await vault.swap(w.id, quote.quoteToken);
   await evmRoutes.confirm(chain, signature);

@@ -384,8 +384,9 @@ export function evmRouteLabel(q: EvmQuote): string {
 }
 
 export const evmRoutes = {
-  /** `inputMint` / `outputMint`: `native` or a 0x address; `amount` raw. */
-  quote: (q: { chain: string; inputMint: string; outputMint: string; amount: string; slippageBps: number }, signal?: AbortSignal) =>
+  /** `inputMint` / `outputMint`: `native` or a 0x address; `amount` raw.
+   *  `trade`: an order waits for it, it goes ahead of the quotes on screen. */
+  quote: (q: { chain: string; inputMint: string; outputMint: string; amount: string; slippageBps: number; trade?: "1" }, signal?: AbortSignal) =>
     request<EvmQuote>("GET", `/api/evm/quote?${new URLSearchParams({ ...q, slippageBps: String(q.slippageBps) })}`, undefined, signal),
   /** `owner`'s balance of `token` (`native` or a 0x address), raw, and its
    *  decimals; with `owner` empty, the decimals only. */

@@ -40,7 +40,7 @@ function connectUpgrade(socket, head, target, track, allowed = () => true, clien
   const gone = new AbortController();
   socket.once("close", () => gone.abort());
   const refuse = (status, message) => rejectUpgrade(socket, status, message);
-  paced(() => tryUpgrade(socket, head, target, track, allowed, clientFilter), { rank: 2, signal: gone.signal })
+  paced(() => tryUpgrade(socket, head, target, track, allowed, clientFilter), { rank: 3, signal: gone.signal })
     .then(({ status, message }) => { if (status !== 101) refuse(status, message); }, () => refuse(502, "Bad Gateway"));
 }
 

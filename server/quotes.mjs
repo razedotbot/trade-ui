@@ -14,7 +14,7 @@
 import crypto from "node:crypto";
 import { AppError } from "./common.mjs";
 import { isSolanaAddress } from "./keys.mjs";
-import { leaving, paced } from "./pace.mjs";
+import { leaving, paced, quoteRank } from "./pace.mjs";
 
 /** Venue labels as `GET /venues` spells them ("Raydium AMM V4", "SolFi V2"). */
 const DEX_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
@@ -162,7 +162,7 @@ export function createQuotes(config, deps = {}) {
           headers,
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
-        }), { rank: 2, signal: leaving(res) });
+        }), { rank: quoteRank(searchParams, res), signal: leaving(res) });
       } catch {
         return unreachable;
       }
@@ -193,7 +193,7 @@ export function createQuotes(config, deps = {}) {
             redirect: "error",
             signal: ctl.signal,
           });
-        }, { rank: 2, signal: ctl.signal });
+        }, { rank: 1, signal: ctl.signal });
         if (!String(r.headers.get("content-type")).startsWith("text/event-stream")) return await answer(r);
         res.writeHead(200, {
           "content-type": "text/event-stream; charset=utf-8",

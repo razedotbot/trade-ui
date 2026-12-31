@@ -23,14 +23,14 @@ export function cleanText(v, max) {
  * Ask a Raze router, with the key: a GET, or a POST of `body`. → its status and
  * its JSON (null when it sent none). One that does not answer is status 0,
  * `timedOut` when it was only too slow. Over the key's rate it waits its turn,
- * with its `rank` (pace.mjs): 2, a trade, unless told. `signal`: whoever asked
+ * with its `rank` (pace.mjs): 3, a trade, unless told. `signal`: whoever asked
  * is gone, it leaves the queue unasked.
  *
  * @param {string} url
  * @param {{ apiKey?: string, body?: object | null, timeoutMs?: number, rank?: number, signal?: AbortSignal, fetch?: typeof fetch }} [opts]
  * @returns {Promise<{ status: number, j: any, timedOut?: boolean }>}
  */
-export async function askRouter(url, { apiKey, body, timeoutMs = 15_000, rank = 2, signal, fetch: doFetch = fetch } = {}) {
+export async function askRouter(url, { apiKey, body, timeoutMs = 15_000, rank = 3, signal, fetch: doFetch = fetch } = {}) {
   const headers = { accept: "application/json" };
   if (body) headers["content-type"] = "application/json";
   if (apiKey) headers["x-api-key"] = apiKey;

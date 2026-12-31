@@ -25,7 +25,7 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { AppError, askRouter } from "./common.mjs";
 import { isEvmAddress } from "./keys.mjs";
-import { leaving } from "./pace.mjs";
+import { leaving, quoteRank } from "./pace.mjs";
 import { QuoteBook } from "./quotes.mjs";
 
 const U256_MAX = (1n << 256n) - 1n;
@@ -424,10 +424,10 @@ export function createEvm(config, deps = {}) {
   }
 
   /** A GET with `query`, or a POST of `body`; the chain is in the URL of both. */
-  function router(path, chain, { query, body, signal } = {}) {
+  function router(path, chain, { query, body, rank, signal } = {}) {
     const search = new URLSearchParams(query);
     search.set("chain", chain);
-    return askRouter(`${config.routerEvmBase}${path}?${search}`, { apiKey: config.apiKey, body, signal, fetch: doFetch });
+    return askRouter(`${config.routerEvmBase}${path}?${search}`, { apiKey: config.apiKey, body, rank, signal, fetch: doFetch });
   }
 
   function serial(address, fn) {
@@ -589,7 +589,7 @@ export function createEvm(config, deps = {}) {
     async quote(searchParams, res) {
       const query = quoteQuery(searchParams, { maxSlippageBps: config.maxSlippageBps });
       const chain = query.get("chain");
-      const { status, j } = await router("/quote", chain, { query, signal: leaving(res) });
+      const { status, j } = await router("/quote", chain, { query, rank: quoteRank(searchParams, res), signal: leaving(res) });
       if (status === 0) return { status: 502, body: { error: { code: "upstream_unavailable", message: "The EVM router is unreachable" } } };
       if (status !== 200) {
         // The router's own code (`no_route`, `not_ready`, …), a sentence to show.

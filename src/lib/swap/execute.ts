@@ -63,6 +63,7 @@ export async function executeSwap(
       swapMode: req.swapMode,
       slippageBps: req.slippageBps,
       excludeDexes: req.excludeDexes,
+      trade: true,
     });
     if (!r.ok) throw new Error(classifyQuoteError(r.status, r.body).message);
     raw = r.quote;

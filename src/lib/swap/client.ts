@@ -24,6 +24,8 @@ interface QuoteRequest {
   slippageBps: number;
   /** venue labels to keep out of the route */
   excludeDexes?: string[];
+  /** an order waits for it: it goes ahead of the quotes on screen */
+  trade?: boolean;
 }
 
 type QuoteResult =
@@ -39,6 +41,7 @@ function quoteParams(req: QuoteRequest): URLSearchParams {
   });
   if (req.swapMode === "ExactOut") q.set("swapMode", "ExactOut");
   if (req.excludeDexes?.length) q.set("excludeDexes", req.excludeDexes.join(","));
+  if (req.trade) q.set("trade", "1");
   return q;
 }
 
