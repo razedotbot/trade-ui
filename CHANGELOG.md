@@ -18,6 +18,29 @@ Newest version first. Say what changed for the person using Trade UI, not what
 was refactored. `code` and **bold** are shown as such.
 -->
 
+## 0.8.1 · 2026-12-31 · Every plan's rate, without errors
+When Trade UI asks for more than your plan's requests a second, the requests now wait their turn. Pages used to show errors instead, above all on the Free plan.
+
+### Pages wait instead of failing
+headline: No more 429
+chips: Free plan, Pages, Live data
+A page that opens with many requests at once used to show "too many requests" in some of its panels. They now go through one queue, as fast as your plan allows, and the page fills in a little later. A refused request costs no credits. One that has waited 45 seconds still shows the error.
+
+### Your trades go first
+headline: Trades first
+chips: Buy, Sell, Launch
+When requests are waiting, buys and sells go ahead of everything else, and launches come right after. Quotes on screen share the rest with the pages, so a window left open on a quote does not keep another one empty.
+
+### Quotes you no longer need
+headline: Fewer credits
+chips: Quotes, Amount
+Type a new amount while the last quote is still waiting its turn, and that one is dropped before it is asked, so you do not pay for it.
+
+### The right limit
+headline: Clear refusals
+chips: Deploy, API key
+A launch refused by your plan's requests a second now says so. "At most 10 a minute" appears only when you reach that limit.
+
 ## 0.8.0 · 2026-12-31 · Every launchpad on the Deploy page
 The Deploy page now launches on 13 more launchpads across Solana and the EVM chains. A live connection that keeps dropping no longer eats your plan's credits.
 
