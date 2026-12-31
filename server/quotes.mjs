@@ -14,7 +14,7 @@
 import crypto from "node:crypto";
 import { AppError } from "./common.mjs";
 import { isSolanaAddress } from "./keys.mjs";
-import { paced } from "./pace.mjs";
+import { leaving, paced } from "./pace.mjs";
 
 /** Venue labels as `GET /venues` spells them ("Raydium AMM V4", "SolFi V2"). */
 const DEX_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
@@ -152,8 +152,9 @@ export function createQuotes(config, deps = {}) {
   return {
     book,
 
-    /** → router `GET /quote`. Resolves `{ status, body }` to send as JSON. */
-    async quote(searchParams) {
+    /** → router `GET /quote`. Resolves `{ status, body }` to send as JSON on
+     *  `res`: once that is closed, a quote still in the queue is not asked. */
+    async quote(searchParams, res) {
       const query = ask(searchParams);
       let r;
       try {
@@ -161,7 +162,7 @@ export function createQuotes(config, deps = {}) {
           headers,
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
-        }), { rank: 2 });
+        }), { rank: 2, signal: leaving(res) });
       } catch {
         return unreachable;
       }

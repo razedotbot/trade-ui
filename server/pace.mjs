@@ -31,6 +31,13 @@ const KEY = Symbol.for("trade-ui.pace");
 /** @returns {{ waiting: any[], timer: any, count: number }} */
 const shared = () => (globalThis[KEY] ??= { waiting: [], timer: null, count: 0 });
 
+/** Aborted when the browser that asked for `res` has left. */
+export function leaving(res) {
+  const gone = new AbortController();
+  res?.once("close", () => gone.abort());
+  return gone.signal;
+}
+
 /**
  * `send` asks once and resolves with something that has a `status`; it is called
  * again when the key's rate refused it. `rank`: 2 a trade, its quote or the live

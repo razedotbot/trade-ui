@@ -353,7 +353,7 @@ export function createApi({ vault, auth, solana, quotes, evm, launch, media, con
   async function evmQuote(req, res) {
     requireSession(req);
     const url = new URL(req.url || "/", "http://local");
-    const out = await evm.quote(url.searchParams);
+    const out = await evm.quote(url.searchParams, res);
     sendJson(res, out.status, out.body);
   }
 
