@@ -302,6 +302,8 @@ export function checkedEvmLaunch(data, { deployer, devBuy }) {
 /** What a refused build says, from the launch envelope or the key gate. */
 export function describeLaunchError(status, j) {
   if (status === 401 || status === 403) return "The router refused the API key: check RAZE_API_KEY";
+  // Launch's own limit answers `ok: false`; the key's rate, before it, does not.
+  if (status === 429 && j?.ok !== false) return "Too many requests for this API key: wait a moment";
   if (status === 429) return "Too many launches for this API key: at most 10 a minute";
   if (status === 501) return "This launchpad has no builder on the router yet";
   const e = j?.error;

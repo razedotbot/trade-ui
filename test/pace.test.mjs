@@ -5,6 +5,7 @@ import { createApi } from "../server/api.mjs";
 import { askRouter } from "../server/common.mjs";
 import { createEvm } from "../server/evm.mjs";
 import { paced } from "../server/pace.mjs";
+import { describeLaunchError } from "../server/launch.mjs";
 import { createQuotes } from "../server/quotes.mjs";
 
 /** An API at `rate` requests a second (one, on Free), two seconds' worth at
@@ -139,3 +140,11 @@ for (const [chain, path] of [["Solana", SOLANA], ["EVM", EVM]]) {
     assert.deepEqual(api.served, ["1000", "2000", "10000"]);
   });
 }
+
+test("only launch's own limit says 10 launches a minute", () => {
+  const own = { ok: false, error: { code: "rate_limited", message: "at most 10 launches a minute from one client" } };
+  assert.match(describeLaunchError(429, own), /at most 10 a minute/);
+  for (const other of [{ error: { code: "rate_limited", message: "too many requests" } }, null]) {
+    assert.equal(describeLaunchError(429, other), "Too many requests for this API key: wait a moment");
+  }
+});
