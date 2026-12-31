@@ -161,7 +161,7 @@ export function createQuotes(config, deps = {}) {
           headers,
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
-        }), { first: true });
+        }), { rank: 2 });
       } catch {
         return unreachable;
       }
@@ -192,7 +192,7 @@ export function createQuotes(config, deps = {}) {
             redirect: "error",
             signal: ctl.signal,
           });
-        }, { first: true, signal: ctl.signal });
+        }, { rank: 2, signal: ctl.signal });
         if (!String(r.headers.get("content-type")).startsWith("text/event-stream")) return await answer(r);
         res.writeHead(200, {
           "content-type": "text/event-stream; charset=utf-8",

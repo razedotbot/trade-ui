@@ -14,6 +14,18 @@ const STEP_MS = 250;
 /** The longest wait, then the 429 is the answer. */
 const LONGEST_MS = 45_000;
 
+/**
+ * Whether the key's rate refused it: `{ error: { code: "rate_limited" } }`. A
+ * service behind the key has 429s of its own (launch: `ok: false`, so many a
+ * minute), and those are the answer: the key let them in, so each try is paid.
+ */
+async function refused(r) {
+  if (r.status !== 429) return false;
+  if (typeof r.clone !== "function") return true;
+  const j = await r.clone().json().catch(() => null);
+  return j?.error?.code === "rate_limited" && !("ok" in j);
+}
+
 const KEY = Symbol.for("trade-ui.pace");
 
 /** @returns {{ waiting: any[], timer: any, count: number }} */
@@ -21,32 +33,33 @@ const shared = () => (globalThis[KEY] ??= { waiting: [], timer: null, count: 0 }
 
 /**
  * `send` asks once and resolves with something that has a `status`; it is called
- * again after a 429. `first`: a trade or the live socket, before any reading.
+ * again when the key's rate refused it. `rank`: 2 a trade, its quote or the live
+ * socket, 1 a launch, 0 anything read; the higher goes first.
  * `signal`: whoever asked is gone, drop it.
  *
  * @template {{ status: number }} T
  * @param {() => Promise<T>} send
- * @param {{ first?: boolean, signal?: AbortSignal | null }} [opts]
+ * @param {{ rank?: number, signal?: AbortSignal | null }} [opts]
  * @returns {Promise<T>}
  */
-export async function paced(send, { first = false, signal } = {}) {
+export async function paced(send, { rank = 0, signal } = {}) {
   const q = shared();
   const since = Date.now();
   const n = (q.count += 1);
   if (!q.waiting.length) {
     const r = await send();
-    if (r.status !== 429) return r;
+    if (!await refused(r)) return r;
   }
   return new Promise((resolve, reject) => {
-    const item = { send, first, signal, n, since, resolve, reject };
+    const item = { send, rank, signal, n, since, resolve, reject };
     put(q, item);
     q.timer ??= setInterval(() => step(q), STEP_MS);
   });
 }
 
-/** In the order they came, the `first` ones ahead. */
+/** The higher rank ahead, each rank in the order it came. */
 function put(q, item) {
-  const at = q.waiting.findIndex((o) => (item.first && !o.first) || (item.first === o.first && item.n < o.n));
+  const at = q.waiting.findIndex((o) => item.rank > o.rank || (item.rank === o.rank && item.n < o.n));
   if (at < 0) q.waiting.push(item);
   else q.waiting.splice(at, 0, item);
 }
@@ -62,8 +75,8 @@ function step(q) {
     q.timer = null;
     return;
   }
-  item.send().then((r) => {
-    if (r.status !== 429 || Date.now() - item.since > LONGEST_MS) return item.resolve(r);
+  item.send().then(async (r) => {
+    if (!await refused(r) || Date.now() - item.since > LONGEST_MS) return item.resolve(r);
     put(q, item);
     q.timer ??= setInterval(() => step(q), STEP_MS);
   }, item.reject);
