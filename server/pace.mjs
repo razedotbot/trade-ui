@@ -5,8 +5,9 @@
  * page fills in a little later instead of showing errors.
  *
  * Nothing waits until something is refused. Then everything goes through the
- * queue, one try every `STEP_MS`, until it is empty: a refused try costs neither
- * credits nor rate, so this follows the rate of any plan without knowing it.
+ * queue until it is empty: one try every `STEP_MS`, and two more at once for each
+ * one let in, so it runs at the plan's rate without knowing it. A refused try
+ * costs neither credits nor rate.
  *
  * One queue for the whole process: Next.js bundles its own copy of this file.
  */
@@ -83,8 +84,10 @@ function step(q) {
     return;
   }
   item.send().then(async (r) => {
-    if (!await refused(r) || Date.now() - item.since > LONGEST_MS) return item.resolve(r);
-    put(q, item);
-    q.timer ??= setInterval(() => step(q), STEP_MS);
+    const over = await refused(r);
+    if (!over || Date.now() - item.since > LONGEST_MS) item.resolve(r);
+    else put(q, item);
+    if (!over) for (let more = 0; more < 2 && q.waiting.length; more++) step(q);
+    if (q.waiting.length) q.timer ??= setInterval(() => step(q), STEP_MS);
   }, item.reject);
 }

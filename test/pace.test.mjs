@@ -7,14 +7,15 @@ import { createEvm } from "../server/evm.mjs";
 import { paced } from "../server/pace.mjs";
 import { createQuotes } from "../server/quotes.mjs";
 
-/** An API at one request a second, two at once after a quiet spell. */
-function freeKey() {
-  let tokens = 2;
+/** An API at `rate` requests a second (one, on Free), two seconds' worth at
+ *  once after a quiet spell. */
+function freeKey(rate = 1) {
+  let tokens = 2 * rate;
   let at = Date.now();
   const served = [];
   const ask = (name) => async () => {
     const now = Date.now();
-    tokens = Math.min(2, tokens + (now - at) / 1000);
+    tokens = Math.min(2 * rate, tokens + ((now - at) * rate) / 1000);
     at = now;
     if (tokens < 1) return { status: 429 };
     tokens -= 1;
@@ -45,6 +46,27 @@ test("whoever left is dropped, and an answer that is not a 429 comes back as it 
   assert.deepEqual(api.served, ["a", "b", "c"]);
   assert.equal((await paced(async () => ({ status: 503 }))).status, 503);
   await assert.rejects(paced(async () => { throw new Error("down"); }), /down/);
+});
+
+test("after a refusal the queue goes on at the plan's rate, and asks a small plan little more than before", { timeout: 60_000 }, async () => {
+  const drain = async (rate, asks) => {
+    const api = freeKey(rate);
+    let tries = 0;
+    const from = Date.now();
+    await Promise.all(Array.from({ length: asks }, (_, i) => paced(async () => {
+      tries += 1;
+      await new Promise((r) => setTimeout(r, 40));
+      return api.ask(i)();
+    })));
+    assert.equal(api.served.length, asks);
+    return { s: (Date.now() - from) / 1000, tries };
+  };
+  // 60 at once, the other 60 at 30 a second: 2 s at best.
+  const pro = await drain(30, 120);
+  assert.ok(pro.s < 3.5, `${pro.s} s`);
+  // 2 at once, the other 5 at one a second.
+  const free = await drain(1, 7);
+  assert.ok(free.s < 6 && free.tries < 45, JSON.stringify(free));
 });
 
 /** Raze's door: a key at one request a second, then launch, whose own limit
