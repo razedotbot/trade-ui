@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { gateClosed } from "../../../../lib/server/gate";
+import { paced } from "../../../../../server/pace.mjs";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -77,7 +78,6 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path?: string[] 
     headers,
     cache: "no-store",
     redirect: "manual",
-    signal: AbortSignal.timeout(20_000),
   };
   if (req.method !== "GET" && req.method !== "HEAD") {
     if (Number(req.headers.get("content-length") || 0) > MAX_BODY) {
@@ -90,7 +90,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path?: string[] 
 
   let upstreamRes: Response;
   try {
-    upstreamRes = await fetch(url, init);
+    // Over the key's rate it waits its turn; the time to answer starts when it is sent.
+    upstreamRes = await paced(() => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }), { signal: req.signal });
   } catch (e) {
     const timedOut =
       e instanceof Error && (e.name === "TimeoutError" || /timed out/i.test(e.message));
@@ -142,13 +143,13 @@ async function proxySse(req: NextRequest, url: URL, headers: Headers): Promise<N
   headers.set("accept", "text/event-stream");
   let upstream: Response;
   try {
-    upstream = await fetch(url, {
+    upstream = await paced(() => fetch(url, {
       method: "GET",
       headers,
       cache: "no-store",
       redirect: "manual",
       signal: ctrl.signal,
-    });
+    }), { signal: ctrl.signal });
   } catch {
     release();
     return new NextResponse("retry: 4000\n\n", {

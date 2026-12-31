@@ -14,6 +14,7 @@
 import crypto from "node:crypto";
 import { AppError } from "./common.mjs";
 import { isSolanaAddress } from "./keys.mjs";
+import { paced } from "./pace.mjs";
 
 /** Venue labels as `GET /venues` spells them ("Raydium AMM V4", "SolFi V2"). */
 const DEX_RE = /^[A-Za-z0-9 ._-]{1,40}$/;
@@ -156,11 +157,11 @@ export function createQuotes(config, deps = {}) {
       const query = ask(searchParams);
       let r;
       try {
-        r = await doFetch(`${config.routerBase}/quote?chain=sol&${query}`, {
+        r = await paced(() => doFetch(`${config.routerBase}/quote?chain=sol&${query}`, {
           headers,
           redirect: "error",
           signal: AbortSignal.timeout(10_000),
-        });
+        }), { first: true });
       } catch {
         return unreachable;
       }
@@ -183,13 +184,15 @@ export function createQuotes(config, deps = {}) {
         clearTimeout(silence);
         silence = setTimeout(() => ctl.abort(), SILENCE_MS);
       };
-      heard();
       try {
-        const r = await doFetch(`${config.routerBase}/quote/stream?chain=sol&${query}${pace}`, {
-          headers: { ...headers, accept: "text/event-stream" },
-          redirect: "error",
-          signal: ctl.signal,
-        });
+        const r = await paced(() => {
+          heard();
+          return doFetch(`${config.routerBase}/quote/stream?chain=sol&${query}${pace}`, {
+            headers: { ...headers, accept: "text/event-stream" },
+            redirect: "error",
+            signal: ctl.signal,
+          });
+        }, { first: true, signal: ctl.signal });
         if (!String(r.headers.get("content-type")).startsWith("text/event-stream")) return await answer(r);
         res.writeHead(200, {
           "content-type": "text/event-stream; charset=utf-8",

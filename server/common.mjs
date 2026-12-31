@@ -1,4 +1,5 @@
 /** What every module of this server shares. */
+import { paced } from "./pace.mjs";
 
 /** An error the browser is told about: `code` for the page, `status` for HTTP.
  *  Any other error is logged here and answered as a plain 500 (api.mjs). */
@@ -21,7 +22,8 @@ export function cleanText(v, max) {
 /**
  * Ask a Raze router, with the key: a GET, or a POST of `body`. → its status and
  * its JSON (null when it sent none). One that does not answer is status 0,
- * `timedOut` when it was only too slow.
+ * `timedOut` when it was only too slow. Over the key's rate it waits its turn,
+ * ahead of the pages' reads (pace.mjs).
  *
  * @param {string} url
  * @param {{ apiKey?: string, body?: object | null, timeoutMs?: number, fetch?: typeof fetch }} [opts]
@@ -33,14 +35,14 @@ export async function askRouter(url, { apiKey, body, timeoutMs = 15_000, fetch: 
   if (apiKey) headers["x-api-key"] = apiKey;
   let r;
   try {
-    r = await doFetch(url, {
+    r = await paced(() => doFetch(url, {
       method: body ? "POST" : "GET",
       headers,
       body: body ? JSON.stringify(body) : undefined,
       // A redirect would carry the key and the body elsewhere.
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
-    });
+    }), { first: true });
   } catch (e) {
     return { status: 0, j: null, timedOut: e instanceof Error && e.name === "TimeoutError" };
   }

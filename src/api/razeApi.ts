@@ -24,12 +24,13 @@ class ApiError extends Error {
 /**
  * GET an API route through the same-origin proxy (`/api/raze/*`, which adds
  * the key), e.g. `/tokens/sol/<mint>`. `nextCursor` is the page's `next`, to pass back as
- * `cursor`.
+ * `cursor`. The server lets a call over the key's rate wait up to 45 s for its
+ * turn and gives the API 20 s to answer.
  */
 export async function apiGet<T>(
   path: string,
   params: Record<string, string | number | boolean | undefined | null> = {},
-  { timeout = 25_000 } = {},
+  { timeout = 70_000 } = {},
 ): Promise<{ data: T; nextCursor: string | null; status: number; native?: unknown }> {
   const url = new URL(path.startsWith("http") ? path : `/api/raze${path.startsWith("/") ? path : `/${path}`}`,
     typeof window === "undefined" ? "http://127.0.0.1" : window.location.origin);

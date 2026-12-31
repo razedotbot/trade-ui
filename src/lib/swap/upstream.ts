@@ -8,6 +8,7 @@
  *   SOLANA_RPC_URL              the RPC that answers balance and status reads. Default
  *                               https://api.mainnet-beta.solana.com.
  */
+import { paced } from "../../../server/pace.mjs";
 
 const trim = (s: string) => s.trim().replace(/\/+$/, "");
 
@@ -39,7 +40,7 @@ export async function fetchUp(
   init: { method?: string; body?: unknown; timeout?: number } = {},
 ): Promise<Upstream> {
   try {
-    const r = await fetch(url, {
+    const r = await paced(() => fetch(url, {
       method: init.method || "GET",
       headers: routerHeaders(init.body !== undefined),
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -47,7 +48,7 @@ export async function fetchUp(
       // A redirect would carry the API key elsewhere.
       redirect: "error",
       signal: AbortSignal.timeout(init.timeout ?? 10_000),
-    });
+    }));
     return { status: r.status, text: await r.text() };
   } catch {
     return { status: 0, text: "" };

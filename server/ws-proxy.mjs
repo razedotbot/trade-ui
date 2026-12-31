@@ -4,6 +4,7 @@
  */
 import http from "node:http";
 import https from "node:https";
+import { paced } from "./pace.mjs";
 
 export function rejectUpgrade(socket, status, message) {
   try {
@@ -31,8 +32,23 @@ function forwardHeaders(req) {
  * Open the upstream WebSocket and splice the two hops together. `track`
  * receives the upstream socket once the upgrade succeeded (so a lock can
  * close it); `allowed` is asked again at that moment.
+ *
+ * Over the key's rate (429) it waits its turn (pace.mjs): refused, the page
+ * would fall back to one stream per channel, which asks and costs more.
  */
-function connectUpgrade(socket, head, { secure, hostname, port, path, headers }, track, allowed = () => true, clientFilter = null) {
+function connectUpgrade(socket, head, target, track, allowed = () => true, clientFilter = null) {
+  const gone = new AbortController();
+  socket.once("close", () => gone.abort());
+  const refuse = (status, message) => rejectUpgrade(socket, status, message);
+  paced(() => tryUpgrade(socket, head, target, track, allowed, clientFilter), { first: true, signal: gone.signal })
+    .then(({ status, message }) => { if (status !== 101) refuse(status, message); }, () => refuse(502, "Bad Gateway"));
+}
+
+/** One try, resolved with the upstream's status: 101 and the hops are spliced;
+ *  anything else and nothing was written to the browser. */
+function tryUpgrade(socket, head, { secure, hostname, port, path, headers }, track, allowed, clientFilter) {
+  let done;
+  const answer = new Promise((resolve) => { done = resolve; });
   const upstream = (secure ? https : http).request({
     protocol: secure ? "https:" : "http:",
     hostname,
@@ -48,11 +64,13 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
   const fail = (status, message) => {
     if (settled) return;
     settled = true;
-    rejectUpgrade(socket, status, message);
+    socket.off("close", closed);
+    done({ status, message });
   };
-  socket.on("error", () => { try { upstream.destroy(); } catch { /* ignore */ } });
   // The browser's hop closed (or a lock closed it) before the upstream answered.
-  socket.once("close", () => { if (!settled) { settled = true; try { upstream.destroy(); } catch { /* ignore */ } } });
+  const closed = () => { fail(499, "Closed"); try { upstream.destroy(); } catch { /* ignore */ } };
+  if (socket.destroyed) fail(499, "Closed");
+  else socket.once("close", closed);
   upstream.on("timeout", () => {
     upstream.destroy();
     fail(504, "Gateway Timeout");
@@ -66,12 +84,14 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
   });
   upstream.on("upgrade", (res, upSocket, upHead) => {
     if (settled || socket.destroyed || !allowed()) {
-      settled = true;
+      fail(499, "Closed");
       upSocket.destroy();
       try { socket.destroy(); } catch { /* ignore */ }
       return;
     }
     settled = true;
+    socket.off("close", closed);
+    done({ status: 101 });
     let out = "HTTP/1.1 101 Switching Protocols\r\n";
     const raw = res.rawHeaders || [];
     for (let i = 0; i < raw.length; i += 2) out += `${raw[i]}: ${raw[i + 1]}\r\n`;
@@ -106,6 +126,7 @@ function connectUpgrade(socket, head, { secure, hostname, port, path, headers },
     } else socket.pipe(upSocket);
   });
   upstream.end();
+  return answer;
 }
 
 /**
