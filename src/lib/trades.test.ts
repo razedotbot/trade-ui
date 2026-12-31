@@ -15,6 +15,7 @@ import {
   dropRetracted,
   mergeTradeBatch,
   mergeTradeLists,
+  pageReads,
   tradeIdentityKey,
   tradeKey,
   tradeKeyAcrossTokens,
@@ -138,6 +139,31 @@ test("a tags frame puts the wallet that signed, and its name, on the row", () =>
   const unknown = applyTradeTags(rows, [{ id: "a", signer: "", identity: null, tags: [] }]);
   assert.equal(unknown[0].signer, "");
   assert.equal(unknown[0].identity, null);
+});
+
+test("a page asked before a tags frame and landed after it keeps what the frame said", async () => {
+  const relay = "0x00000000000000000000000000000000000000c5";
+  const row = (id: string) => trade({ id, signature: EVM_TX, signer: relay, tags: ["kol"] });
+  const pages = pageReads();
+  const lands: ((rows: Trade[]) => void)[] = [];
+  const ask = () => pages.read(() => new Promise<{ data: Trade[] }>((done) => lands.push((data) => done({ data }))));
+  const says = (id: string, signer: string) => [{ id, signer, identity: null, tags: [] }];
+
+  pages.learn(says("b", OWNER)); // before the page was asked: the page knows better
+  const first = ask();
+  pages.learn(says("a", COSIGNER));
+  const second = ask();
+  pages.learn(says("a", EVM_MAKER));
+  lands[0]([row("a"), row("b")]);
+  assert.deepEqual((await first).data.map((t) => t.signer), [EVM_MAKER, relay]);
+  assert.deepEqual((await first).data[0].tags, []);
+  // The next page, still awaited, has the frames that came since it was asked.
+  lands[1]([row("a")]);
+  assert.equal((await second).data[0].signer, EVM_MAKER);
+  // Nothing is kept once no page is awaited.
+  const third = ask();
+  lands[2]([row("a")]);
+  assert.equal((await third).data[0].signer, relay);
 });
 
 // ── lists merged for display ──────────────────────────────────────────

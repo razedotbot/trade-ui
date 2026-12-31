@@ -131,6 +131,32 @@ export function applyTradeTags(prev: Trade[], rows: TradeTagsRow[]): Trade[] {
 }
 
 /**
+ * Reads pages of a list that `tags` frames also change. A page may be read
+ * before a frame and land after it: the frames that came meanwhile (`learn`)
+ * are put on its rows, so it does not undo them.
+ */
+export function pageReads() {
+  let awaited = 0;
+  let learnt: TradeTagsRow[] = [];
+  return {
+    learn(rows: TradeTagsRow[]): void {
+      if (awaited) learnt.push(...rows);
+    },
+    async read<P extends { data: Trade[] }>(ask: () => Promise<P>): Promise<P> {
+      const from = learnt.length;
+      awaited++;
+      try {
+        const page = await ask();
+        return { ...page, data: applyTradeTags(page.data, learnt.slice(from)) };
+      } finally {
+        awaited--;
+        if (!awaited) learnt = [];
+      }
+    },
+  };
+}
+
+/**
  * Drops the rows of a Solana slot whose fork was lost (the API's `retract`
  * frame names them by id). Those rows never executed; the copy from the slot
  * where the transaction landed, if any, comes later as a new trade.

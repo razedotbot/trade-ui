@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTrades } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { friendlyFetchError } from "../api/chainError";
-import { addLiveTrade, applyTradeTags, dropRetracted, mergeTradeBatch, type TradeTagsRow } from "../lib/trades";
+import { addLiveTrade, applyTradeTags, dropRetracted, mergeTradeBatch, pageReads, type TradeTagsRow } from "../lib/trades";
 import type { Trade } from "../types";
 
 const PAGE = 50;
@@ -47,6 +47,7 @@ export function useTrades(
   // Counts the first pages asked: an answer (first page or next) that lands
   // after the wallet or the range changed belongs to another list.
   const genRef = useRef(0);
+  const [pages] = useState(pageReads);
   const prevMint = useRef<string | null>(null);
   const timeFilterActive = timeRangeActive(timeRange);
 
@@ -85,7 +86,7 @@ export function useTrades(
     setError(null);
     cursorRef.current = null;
 
-    fetchTrades(mint, { limit: PAGE, wallet: signer, timeRange })
+    pages.read(() => fetchTrades(mint, { limit: PAGE, wallet: signer, timeRange }))
       .then((res) => {
         if (gen !== genRef.current) return;
         setTrades((prev) => merged(prev, res.data));
@@ -95,7 +96,7 @@ export function useTrades(
       .catch((e) => { if (gen === genRef.current) setError(friendlyFetchError(e)); })
       .finally(() => { if (gen === genRef.current) setLoading(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mint, signer, timeRange?.fromMs, timeRange?.toMs, clearPause]);
+  }, [mint, signer, timeRange?.fromMs, timeRange?.toMs, clearPause, pages]);
 
   // The next page, older.
   const loadMore = useCallback(async () => {
@@ -104,7 +105,7 @@ export function useTrades(
     setLoadingMore(true);
     try {
       // A cursor carries its time range.
-      const res = await fetchTrades(mint, { limit: PAGE, wallet: signer, cursor: cursorRef.current });
+      const res = await pages.read(() => fetchTrades(mint, { limit: PAGE, wallet: signer, cursor: cursorRef.current }));
       if (gen !== genRef.current) return;
       // The page is the authority for the transactions it names (overlap at
       // the page boundary included).
@@ -125,7 +126,7 @@ export function useTrades(
     } finally {
       if (gen === genRef.current) setLoadingMore(false);
     }
-  }, [mint, signer, loadingMore, morePaused, hasMore]);
+  }, [mint, signer, loadingMore, morePaused, hasMore, pages]);
 
   // Live updates, except under a wallet or time filter (historical drill-down).
   useEffect(() => {
@@ -181,6 +182,7 @@ export function useTrades(
     function handleTags(msg: Record<string, unknown>) {
       if (msg.tokenMint !== mint || !Array.isArray(msg.rows)) return;
       const rows = msg.rows as TradeTagsRow[];
+      pages.learn(rows);
       amend((prev) => applyTradeTags(prev, rows));
     }
 
@@ -197,7 +199,7 @@ export function useTrades(
       ws.unsubscribeToken(mint, ["trades"], { sse: true });
       prevMint.current = null;
     };
-  }, [mint, signer, timeFilterActive]);
+  }, [mint, signer, timeFilterActive, pages]);
 
   // At the cap an older page would be cut as it lands: nothing more to ask.
   return { trades, loading, loadingMore, hasMore: hasMore && trades.length < CAP, morePaused, error, loadMore };

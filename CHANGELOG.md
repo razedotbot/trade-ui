@@ -24,7 +24,7 @@ On Ethereum, Base, BNB Chain and Robinhood, live trades now settle on the wallet
 ### Who really traded
 headline: The real trader
 chips: Trades, EVM chains, Live
-Some swaps go through a bot's contract, and the live list used to keep that contract as the trader until you opened the page again. The row now changes to the wallet that signed, usually within a second, so filters, labels and the wallet you open from it are the right ones. While nobody knows who signed, the row shows "–".
+Some swaps go through a bot's contract, and the live list used to keep that contract as the trader until you opened the page again. The row now changes to the wallet that signed, usually within a second, so filters, labels and the wallet you open from it are the right ones. A list of trades that was still loading when the wallet changed no longer brings the contract back. While nobody knows who signed, the row shows "–".
 
 ## 0.8.1 · 2026-12-31 · Every plan's rate, without errors
 When Trade UI asks for more than your plan's requests a second, the requests now wait their turn. Pages used to show errors instead, above all on the Free plan.
