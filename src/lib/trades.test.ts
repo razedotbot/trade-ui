@@ -116,12 +116,28 @@ test("a later copy of a row (the frame of a row a page holds) updates it in plac
 
 test("a tags frame replaces the tags of the rows it names", () => {
   const rows = mergeTradeBatch([], [trade({ id: "a", tags: ["bundle"], isBundle: true }), trade({ id: "b" })]);
-  const after = applyTradeTags(rows, [{ id: "a", tags: ["sniper"] }]);
+  const after = applyTradeTags(rows, [{ id: "a", signer: OWNER, identity: null, tags: ["sniper"] }]);
   assert.deepEqual(after[0].tags, ["sniper"]);
   assert.equal(after[0].isBundle, false);
   assert.equal(after[0].isSniper, true);
   assert.equal(after[1], rows[1]);
-  assert.equal(applyTradeTags(rows, [{ id: "zzz", tags: ["sniper"] }]), rows);
+  assert.equal(applyTradeTags(rows, [{ id: "zzz", signer: OWNER, identity: null, tags: ["sniper"] }]), rows);
+});
+
+test("a tags frame puts the wallet that signed, and its name, on the row", () => {
+  const relay = "0x00000000000000000000000000000000000000c5";
+  const rows = mergeTradeBatch([], [
+    trade({ id: "a", signature: EVM_TX, signer: relay, identity: { name: "relay" }, tags: ["kol"] }),
+  ]);
+  const signed = applyTradeTags(rows, [{ id: "a", signer: EVM_MAKER, identity: { xHandle: "maker" }, tags: [] }]);
+  assert.equal(signed.length, 1);
+  assert.equal(signed[0].signer, EVM_MAKER);
+  assert.deepEqual(signed[0].identity, { xHandle: "maker" });
+  assert.deepEqual(signed[0].tags, []);
+  // Nobody known: the wrong account and its name go all the same.
+  const unknown = applyTradeTags(rows, [{ id: "a", signer: "", identity: null, tags: [] }]);
+  assert.equal(unknown[0].signer, "");
+  assert.equal(unknown[0].identity, null);
 });
 
 // ── lists merged for display ──────────────────────────────────────────

@@ -9,7 +9,7 @@
 import { getActiveChain, isChainId, nativeSymbol } from "../lib/chains";
 import { rememberToken } from "../lib/recentTokens";
 import { imageSrc } from "./razeApi";
-import type { Holder, TokenEvent, TokenWindow, TopTrader, Trade, WindowKey } from "../types";
+import type { Holder, TokenEvent, TokenWindow, TopTrader, Trade, WalletIdentity, WindowKey } from "../types";
 
 export type Rec = Record<string, unknown>;
 
@@ -207,6 +207,7 @@ export function apiTradeToTrade(row: Rec, fallbackMint = ""): Trade {
     isSniper: tags.includes("sniper"),
     isProTrader: tags.includes("pro"),
     tags,
+    identity: asRecord(row.identity) as WalletIdentity | null,
     isThinPool: row.isThinPool === true,
   };
 }

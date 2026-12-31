@@ -4,6 +4,7 @@ import { isEvmAddress, isSolAddress } from "../lib/address";
 import { withBasePath } from "../lib/basePath";
 import { CHAIN_CHANGED_EVENT, getActiveChain } from "../lib/chains";
 import { preloadTokenImage } from "../lib/tokenImages";
+import type { TradeTagsRow } from "../lib/trades";
 
 /** How many rows of a board snapshot get their logos preloaded. */
 const SNAPSHOT_PRELOAD = 30;
@@ -32,7 +33,7 @@ import { ReconnectWaits } from "./reconnect";
  * | `trade`          | trades                     | a Trade, flat                                        |
  * | `trade_snapshot` | trades                     | `{tokenMint, trades}` newest first, on (re)subscribe  |
  * | `trade_retract`  | trades                     | `{tokenMint, rows: [{id, signature, wallet}]}`: rows of a slot whose fork was lost |
- * | `trade_tags`     | trades                     | `{tokenMint, rows: [{id, tags}]}`: tags the API learnt after sending the rows |
+ * | `trade_tags`     | trades                     | `{tokenMint, rows: [{id, signer, identity, tags}]}`: tags and wallet the API learnt after sending the rows |
  * | `candle`         | candles                    | `{tokenMint, interval, unit, currency, kind, candles | candle}` |
  * | `token`          | token                      | `{tokenMint, token: TokenEvent, raw}` (snapshot)      |
  * | `tick`           | token                      | `{tokenMint, time, priceUsd, marketCapUsd, liquidityUsd, lastPrice}` |
@@ -608,10 +609,10 @@ export class RazeWebSocket {
         if (type === "tags") {
           const rows = (Array.isArray(f.data) ? f.data : [])
             .map((r) => asRecord(r) ?? {})
-            .map((r) => ({
-              id: String(r.id ?? ""),
-              tags: Array.isArray(r.tags) ? r.tags.map((t) => String(t).toLowerCase()) : [],
-            }))
+            .map((r): TradeTagsRow => {
+              const { signer, identity = null, tags = [] } = apiTradeToTrade(r, mint);
+              return { id: String(r.id ?? ""), signer, identity, tags };
+            })
             .filter((r) => r.id);
           if (rows.length) this.dispatch("trade_tags", { type: "trade_tags", tokenMint: mint, rows });
           return;

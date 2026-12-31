@@ -99,20 +99,28 @@ export function addLiveTrade(prev: Trade[], frame: Trade): Trade[] {
   return out;
 }
 
+/** One row of a `tags` frame. `signer` is "" and `identity` null when the API
+ *  knows none: what the row had goes. */
+export type TradeTagsRow = Required<Pick<Trade, "signer" | "tags" | "identity">> & { id: string };
+
 /**
- * Replaces the tags of the rows a `tags` frame names (by id): the API learnt
- * their makers' tags after it sent them.
+ * Replaces the tags, the wallet and its name on the rows a `tags` frame names
+ * (by id): the API learnt them after it sent the rows (on EVM, who signed a
+ * swap that went through another account).
  */
-export function applyTradeTags(prev: Trade[], rows: { id: string; tags: string[] }[]): Trade[] {
+export function applyTradeTags(prev: Trade[], rows: TradeTagsRow[]): Trade[] {
   if (!rows.length) return prev;
-  const byId = new Map(rows.map((r) => [r.id, r.tags]));
+  const byId = new Map(rows.map((r) => [r.id, r]));
   let changed = false;
   const out = prev.map((t) => {
-    const tags = t.id ? byId.get(t.id) : undefined;
-    if (!tags) return t;
+    const row = t.id ? byId.get(t.id) : undefined;
+    if (!row) return t;
     changed = true;
+    const { signer, identity, tags } = row;
     return {
       ...t,
+      signer,
+      identity,
       tags,
       isBundle: tags.includes("bundle"),
       isSniper: tags.includes("sniper"),

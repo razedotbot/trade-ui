@@ -81,6 +81,16 @@ export interface TokenEvent {
   quoteKind?: string;
 }
 
+/** A wallet's X account, or its name in a directory (openapi `WalletIdentity`). */
+export interface WalletIdentity {
+  xHandle?: string | null;
+  xName?: string | null;
+  name?: string | null;
+  avatar?: string | null;
+  xVerified?: boolean | null;
+  xFollowers?: number | null;
+}
+
 export interface Trade {
   /** The API's row key (openapi `Trade.id`): the same on REST pages, the
    *  trades snapshot, live frames and retracts. None on a row the UI makes. */
@@ -104,6 +114,8 @@ export interface Trade {
   isProTrader?: boolean;
   /** The API's maker tags for the row, lowercase (openapi `Trade.tags`). */
   tags?: string[];
+  /** Who `signer` is, null when no source names it (openapi `Trade.identity`). */
+  identity?: WalletIdentity | null;
   /** The trade happened, but its price is not the token's market price
    *  (openapi `Trade.isThinPool`): listed, never a last price or market cap. */
   isThinPool?: boolean;

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTrades } from "../api/client";
 import { RazeWebSocket } from "../api/websocket";
 import { friendlyFetchError } from "../api/chainError";
-import { addLiveTrade, applyTradeTags, dropRetracted, mergeTradeBatch } from "../lib/trades";
+import { addLiveTrade, applyTradeTags, dropRetracted, mergeTradeBatch, type TradeTagsRow } from "../lib/trades";
 import type { Trade } from "../types";
 
 const PAGE = 50;
@@ -177,10 +177,10 @@ export function useTrades(
       amend((prev) => dropRetracted(prev, gone));
     }
 
-    // Tags the API learnt after it sent the rows (late flags, a maker's tags).
+    // What the API learnt after it sent the rows: late flags, a maker's tags, who signed.
     function handleTags(msg: Record<string, unknown>) {
       if (msg.tokenMint !== mint || !Array.isArray(msg.rows)) return;
-      const rows = msg.rows as { id: string; tags: string[] }[];
+      const rows = msg.rows as TradeTagsRow[];
       amend((prev) => applyTradeTags(prev, rows));
     }
 

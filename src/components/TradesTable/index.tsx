@@ -132,7 +132,7 @@ export function TradesTable({
 
   const tradesByWallet = useMemo(() => {
     const map = new Map<string, number>();
-    for (const t of trades) map.set(t.signer, (map.get(t.signer) ?? 0) + 1);
+    for (const t of trades) if (t.signer) map.set(t.signer, (map.get(t.signer) ?? 0) + 1);
     return map;
   }, [trades]);
 
@@ -408,6 +408,7 @@ const TradeRow = React.memo(function TradeRow({
             <button
               type="button"
               className={`${styles.addrText} ${styles.addrBtn}`}
+              disabled={!addr}
               onClick={(e) => { e.stopPropagation(); openWalletModal(addr); }}
             >
               {addr ? <WalletLabel address={addr} chars={3} /> : "–"}
